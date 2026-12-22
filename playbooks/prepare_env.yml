@@ -289,25 +289,32 @@
       # evidence of absence. A running container, by contrast, cannot exist
       # without its image, and image GC will not reclaim an image that backs
       # one. Ready 1/1 therefore answers the question exactly.
+      #
+      # THE STATUS IS RESOLVED WITHOUT INDEXING [0] (#834). ansible-core 2.19+
+      # templates success_msg and fail_msg even when the assert fails, so with
+      # no keeper a bare resources[0] crashed and hid the message below.
+      vars:
+        prep_keeper_status: >-
+          {{ (prep_keeper.resources | default([]) | first | default({})).status | default({}) }}
       ansible.builtin.assert:
         that:
           - prep_keeper.resources | default([]) | length > 0
-          - (prep_keeper.resources[0].status.desiredNumberScheduled | default(0)) > 0
-          - (prep_keeper.resources[0].status.numberReady | default(0))
-            == (prep_keeper.resources[0].status.desiredNumberScheduled | default(0))
+          - (prep_keeper_status.desiredNumberScheduled | default(0)) > 0
+          - (prep_keeper_status.numberReady | default(0))
+            == (prep_keeper_status.desiredNumberScheduled | default(0))
         fail_msg: >-
           The EE keeper {{ prep_keeper_name }} is not Ready in
           {{ prep_aap_namespace }}
-          ({{ prep_keeper.resources[0].status.numberReady | default(0) }}/{{
-             prep_keeper.resources[0].status.desiredNumberScheduled | default(0) }}).
+          ({{ prep_keeper_status.numberReady | default(0) }}/{{
+             prep_keeper_status.desiredNumberScheduled | default(0) }}).
           Without it the execution environment is garbage collected between
           sessions and the demo's first job pays a 3.06 GB cold pull that has
-          been measured evicting that same job. Run
-          playbooks/ensure_shared_objects.yml to create it.
+          been measured evicting that same job. Run playbooks/prime_ee.yml
+          to create it.
         success_msg: >-
           EE keeper Ready on
-          {{ prep_keeper.resources[0].status.numberReady }}/{{
-             prep_keeper.resources[0].status.desiredNumberScheduled }} nodes —
+          {{ prep_keeper_status.numberReady | default(0) }}/{{
+             prep_keeper_status.desiredNumberScheduled | default(0) }} nodes —
           the EE is pinned resident.
         quiet: true
 
