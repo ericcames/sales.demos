@@ -19,7 +19,9 @@
 # environment. Enter it once; press Enter on later runs to keep it.
 #
 # And the environment's AWS keys (#920), for an RHDP order that comes with an
-# AWS open environment: aws_access_key_id and aws_secret_access_key. They are
+# AWS open environment. The prompts use the RHDP page's own labels, "AWS Access
+# Key" and "AWS Secret Key"; the vault keys are aws_access_key_id and
+# aws_secret_access_key. They are
 # PER ENVIRONMENT, because they live and die with it (#244), and OPTIONAL:
 # press Enter on both if yours has no AWS. They are one pair, so entering only
 # one is refused rather than leaving a new key ID beside an old secret.
@@ -130,8 +132,8 @@ echo "Setting RHDP passwords for '$ENV_NAME'. Enter keeps the current value."
 read_secret NEW_AAP_PASSWORD "  aap_password: "
 read_secret NEW_KUBEADMIN_PASSWORD "  kubeadmin_password: "
 read_secret NEW_LITEMAAS_API_KEY "  litemaas_api_key (all environments): "
-read_secret NEW_AWS_ACCESS_KEY_ID "  aws_access_key_id (optional): "
-read_secret NEW_AWS_SECRET_ACCESS_KEY "  aws_secret_access_key (optional): "
+read_secret NEW_AWS_ACCESS_KEY_ID "  AWS Access Key (optional): "
+read_secret NEW_AWS_SECRET_ACCESS_KEY "  AWS Secret Key (optional): "
 
 if [[ -n "$NEW_AWS_ACCESS_KEY_ID" && -z "$NEW_AWS_SECRET_ACCESS_KEY" ]] \
   || [[ -z "$NEW_AWS_ACCESS_KEY_ID" && -n "$NEW_AWS_SECRET_ACCESS_KEY" ]]; then

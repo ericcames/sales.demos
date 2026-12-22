@@ -1,0 +1,14 @@
+---
+# ============================================================================
+# group_vars/aap/aws.yml — AWS settings shared by every environment (#922, #244).
+# Not credentials: the keys are env_secrets.<env>.aws_access_key_id and
+# aws_secret_access_key in the vault (#920).
+#
+# WHY us-east-1: Red Hat's hosted Image Builder puts its AMIs there
+# (OSBUILD_AWS_REGION in osbuild/image-builder-crc, templates/image-builder.yml).
+# An AMI is regional, so using the same region means an image built by
+# image.builder.pipeline can be launched without copying it first.
+#
+# Override in group_vars/<env>/local.yml.
+# ============================================================================
+aws_region: "us-east-1"
