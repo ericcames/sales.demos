@@ -18,6 +18,12 @@
 # the vault, not per environment, because one personal key serves every
 # environment. Enter it once; press Enter on later runs to keep it.
 #
+# And the environment's AWS keys (#920), for an RHDP order that comes with an
+# AWS open environment: aws_access_key_id and aws_secret_access_key. They are
+# PER ENVIRONMENT, because they live and die with it (#244), and OPTIONAL:
+# press Enter on both if yours has no AWS. They are one pair, so entering only
+# one is refused rather than leaving a new key ID beside an old secret.
+#
 # openshift_api_token is NOT asked for — derive-ocp-token.sh derives it from
 # kubeadmin_password (#559). --derive-token runs that afterwards, which only
 # works once local.yml already points at the new cluster.
@@ -124,8 +130,17 @@ echo "Setting RHDP passwords for '$ENV_NAME'. Enter keeps the current value."
 read_secret NEW_AAP_PASSWORD "  aap_password: "
 read_secret NEW_KUBEADMIN_PASSWORD "  kubeadmin_password: "
 read_secret NEW_LITEMAAS_API_KEY "  litemaas_api_key (all environments): "
+read_secret NEW_AWS_ACCESS_KEY_ID "  aws_access_key_id (optional): "
+read_secret NEW_AWS_SECRET_ACCESS_KEY "  aws_secret_access_key (optional): "
 
-if [[ -z "$NEW_AAP_PASSWORD" && -z "$NEW_KUBEADMIN_PASSWORD" && -z "$NEW_LITEMAAS_API_KEY" ]]; then
+if [[ -n "$NEW_AWS_ACCESS_KEY_ID" && -z "$NEW_AWS_SECRET_ACCESS_KEY" ]] \
+  || [[ -z "$NEW_AWS_ACCESS_KEY_ID" && -n "$NEW_AWS_SECRET_ACCESS_KEY" ]]; then
+  echo "❌ the AWS keys are a pair — enter both, or neither. Vault unchanged." >&2
+  exit 1
+fi
+
+if [[ -z "$NEW_AAP_PASSWORD" && -z "$NEW_KUBEADMIN_PASSWORD" && -z "$NEW_LITEMAAS_API_KEY" \
+  && -z "$NEW_AWS_ACCESS_KEY_ID" ]]; then
   echo "Nothing entered — vault unchanged."
 else
   umask 077
@@ -137,12 +152,16 @@ else
       NEW_AAP_PASSWORD="$NEW_AAP_PASSWORD" \
       NEW_KUBEADMIN_PASSWORD="$NEW_KUBEADMIN_PASSWORD" \
       NEW_LITEMAAS_API_KEY="$NEW_LITEMAAS_API_KEY" \
+      NEW_AWS_ACCESS_KEY_ID="$NEW_AWS_ACCESS_KEY_ID" \
+      NEW_AWS_SECRET_ACCESS_KEY="$NEW_AWS_SECRET_ACCESS_KEY" \
       python3 -c "
 import sys, yaml, os
 data = yaml.safe_load(sys.stdin)
 env = data.setdefault('env_secrets', {}).setdefault(os.environ['ENV_NAME'], {})
 for key, var in (('aap_password', 'NEW_AAP_PASSWORD'),
-                 ('kubeadmin_password', 'NEW_KUBEADMIN_PASSWORD')):
+                 ('kubeadmin_password', 'NEW_KUBEADMIN_PASSWORD'),
+                 ('aws_access_key_id', 'NEW_AWS_ACCESS_KEY_ID'),
+                 ('aws_secret_access_key', 'NEW_AWS_SECRET_ACCESS_KEY')):
     if os.environ[var]:
         env[key] = os.environ[var]
 if os.environ['NEW_LITEMAAS_API_KEY']:
@@ -154,7 +173,8 @@ yaml.dump(data, sys.stdout, default_flow_style=False, sort_keys=False, width=200
   cp "$TMPFILE" "$SECRETS_FILE"
   chmod 600 "$SECRETS_FILE"
 fi
-unset NEW_AAP_PASSWORD NEW_KUBEADMIN_PASSWORD NEW_LITEMAAS_API_KEY
+unset NEW_AAP_PASSWORD NEW_KUBEADMIN_PASSWORD NEW_LITEMAAS_API_KEY \
+  NEW_AWS_ACCESS_KEY_ID NEW_AWS_SECRET_ACCESS_KEY
 
 # ── Report what the vault now holds — presence only, never values ─────
 MISSING="$(ansible-vault view "$SECRETS_FILE" --vault-id "$VAULT_ID" 2>/dev/null \
@@ -175,6 +195,12 @@ if key and 'CHANGEME' not in key:
     print('  ✅ litemaas_api_key: present (all environments)', file=sys.stderr)
 else:
     print('  ⚠️  litemaas_api_key: MISSING -- setup stage 11 (LiteMaaS + Lightspeed) will fail; create a never-expiring key in the LiteMaaS portal', file=sys.stderr)
+# Also reported, not counted: only the AWS provider (#244) needs these.
+aws = [str(env.get(k) or '') for k in ('aws_access_key_id', 'aws_secret_access_key')]
+if all(v and 'CHANGEME' not in v for v in aws):
+    print('  ✅ aws keys: present', file=sys.stderr)
+else:
+    print('  ➖ aws keys: not set (optional)', file=sys.stderr)
 print(missing)
 ")"
 
