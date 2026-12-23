@@ -49,7 +49,7 @@ Its `APP_*` settings live in the `ao-admin-settings` ConfigMap, which the
 operator does not own, so they should survive the upgrade — but that is
 untested until one is taken, and re-running proves it (#608, #621).
 
-## Three databases, not two — the thing that will waste your afternoon
+## Four databases, not two — the thing that will waste your afternoon
 
 The CRD requires exactly two secretRefs, `backendDatabase` and
 `temporalDatabase`. Build two and `ao-temporal-migration` crash-loops forever:
@@ -61,8 +61,13 @@ pq: database "temporal_visibility" does not exist
 Temporal keeps its visibility store in a **separate** database with a **fixed**
 name — literally `temporal_visibility`, not a suffix of whatever you called the
 temporal database. Nothing in the CRD, the sample CR, or the operator
-description mentions it. The playbook creates all three. **Do not remove the
-third because the CRD only asks for two.**
+description mentions it.
+
+Since operator v2026.8 a fourth is needed too, for the **execution plane**
+(#926). The CRD calls it optional, but the operator creates no pods without it. Its name
+is fixed as well, literally `execution_plane`.
+The playbook creates all four. **Do not remove any because the CRD only asks
+for two.**
 
 ## Why it gets its own database
 
@@ -203,7 +208,8 @@ the URL.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `ao-temporal-migration` pods in `Error`, everything else waiting | The `temporal_visibility` database is missing | Re-run — the playbook creates all three. If it persists, check the `Database` resources report `status.applied: true` |
+| `ao-temporal-migration` pods in `Error`, everything else waiting | The `temporal_visibility` database is missing | Re-run — the playbook creates all four. If it persists, check the `Database` resources report `status.applied: true` |
+| No AO pods at all; the CR says `ConfigurationValid=False`, `SecretNotFound` | The operator wants a secret this repo does not create, as in #926 | The message names the secret. Compare `spec.postgres` in the CRD with `install_ao.yml` |
 | `401` / `Unauthorized` on the first task | RHDP bearer token expired | Refresh `openshift_api_token` in the vault, re-run `make-kubeconfig.sh` |
 | CSV wait times out | Wrong catalog for this cluster | CNPG is in `certified-operators`, AO in `redhat-operators`. Run the catalog check above |
 | `no matches for kind "Cluster" in version postgresql.cnpg.io/v1` | CNPG CRDs not established yet, or you are looking at ODF's | ODF ships a vendored CNPG under `postgresql.cnpg.noobaa.io` — a different API group that will not serve these. Wait for the real CRDs |
