@@ -25,8 +25,8 @@ failed each time, not the one that looked fine:
 | `ao-worker` allows AAP through AO's SSRF check | `printenv` **inside the pod** | #621 |
 | The workflow's AAP credential works for the user running this | AO's organizations proxy **with** that `credential_id` — the check the MCP never made | #622 |
 | The workflow exists | by name — `Windows Day 2 - Compliance Remediation (as code)` | #474 |
-| The Windows guest is up | the `VirtualMachine`'s status | |
-| `windemo` holds exactly one host | AAP's API — a stale host makes every Windows job fail | #616 |
+| One Windows server is chosen | AAP's `windemo` group; with several, pass `ao_rehearse_host` | #941 |
+| An OpenShift guest is up | the `VirtualMachine`'s status; skipped for an AWS server | |
 
 ## Three modes
 
@@ -78,6 +78,7 @@ AAP directly and fails with the fix.
 | `ENV` (inventory limit) | `sandbox` | `sandbox`, `demo`, or `edge` |
 | `ao_rehearse_run` | `false` | Start the workflow and stop at its approval |
 | `ao_rehearse_break` | `true` | Break compliance first — without it a compliant guest ends the run at the condition |
+| `ao_rehearse_host` | the only Windows server | AAP host name; required when an OpenShift and an AWS server are both up |
 | `ao_rehearse_report_execution` | — | An execution ID to report on instead |
 | `ao_rehearse_workflow` | `Windows Day 2 - Compliance Remediation (as code)` | Pass another name to rehearse a workflow built on the canvas |
 
@@ -131,5 +132,5 @@ The playbook's failure messages name the fix. The usual ones:
 | No single workflow named … | `/sales-demos-orchestrator-workflow` (#474), or pass `ao_rehearse_workflow` |
 | AO refused the workflow's AAP credential | The credential belongs to another AO user (#622) — load the workflow as code, or run as its creator |
 | VM is not Running | Build it with the Windows Day 1 - 0 Workflow |
-| windemo holds N hosts | Delete the dead host in AAP (#616) |
+| Several Windows servers are registered | Pass `ao_rehearse_host=<name>`; delete a dead host in AAP (#616) |
 | Run completed without reaching an approval | The guest was already compliant — don't pass `ao_rehearse_break=false` |

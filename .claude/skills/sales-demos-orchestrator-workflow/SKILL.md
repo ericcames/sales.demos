@@ -140,7 +140,7 @@ From AAP, launch **AAP Ecosystem - Load Automation Orchestrator Workflows**.
    canvas, which the loader never touches.
 2. `ao-<env>` `workflow_get` — the stored definition has nodes `scan`,
    `compliance_check`, `security_approval`, `fix`, `rescan`; the condition is
-   `${activity_scan.artifacts.windows_compliance.fail} > 0`; and each AAP step's
+   `${activity_scan.artifacts.windows_compliance.strong_key_off} > 0`; and each AAP step's
    `job_template_id` matches this environment's AAP (`aap-<env>`
    `job_templates_list`).
 3. **The real proof is a run.** With the guest non-compliant

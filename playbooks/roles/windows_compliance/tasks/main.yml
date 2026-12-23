@@ -123,6 +123,27 @@
            if (web_url | default('', true) | length > 0)
            else 'Summary JSON: <web_url>/compliance/summary.json' }}
 
+- name: Find the servers where the demo's control is off
+  # AAP keeps ONE artifact per job, so with two servers the last one to report
+  # wins (#941). These cover every server scanned, so each reports the same.
+  # 2.3.6.6 is what "Windows Day 2 - Break Compliance" turns off.
+  ansible.builtin.set_fact:
+    windows_compliance_strong_key_off_hosts: >-
+      {% set off = [] -%}
+      {% for h in ansible_play_hosts -%}
+      {% for c in hostvars[h].windows_compliance_results | default([]) if c.rule == '2.3.6.6' and c.status != 'compliant' -%}
+      {% set _ = off.append(h) -%}
+      {% endfor -%}
+      {% endfor -%}
+      {{ off }}
+    windows_compliance_summary: >-
+      {% set lines = [] -%}
+      {% for h in ansible_play_hosts if hostvars[h].windows_compliance_fail is defined -%}
+      {% set _ = lines.append(h ~ ' ' ~ hostvars[h].windows_compliance_fail ~ ' failed control(s), score '
+                              ~ hostvars[h].windows_compliance_score ~ '%') -%}
+      {% endfor -%}
+      {{ lines | join('; ') }}
+
 - name: Publish the result as job artifacts
   # SO A DOWNSTREAM STEP CAN BRANCH ON IT (#613). An Automation Orchestrator
   # workflow reads an AAP step's `artifacts` -- whatever set_stats published --
@@ -148,7 +169,10 @@
              'errors': windows_compliance_errors | int,
              'score': windows_compliance_score | int,
              'compliant': (windows_compliance_fail | int) == 0
-                          and (windows_compliance_notconfigured | int) == 0
+                          and (windows_compliance_notconfigured | int) == 0,
+             'strong_key_off': windows_compliance_strong_key_off_hosts | length,
+             'strong_key_off_hosts': windows_compliance_strong_key_off_hosts | join(', '),
+             'summary': windows_compliance_summary
            } }}
 
 - name: Fail on any non-compliant control
