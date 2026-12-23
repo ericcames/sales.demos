@@ -70,6 +70,24 @@
     portal_wait_retries: 60
     portal_wait_delay: 15
 
+    # The chart names its catalog provider with this Helm template string, which
+    # renders to `production`. Overriding it needs the same string: writing
+    # `production` renders the key twice (#642). Built in pieces so that Ansible
+    # does not read it as Jinja.
+    portal_provider_key: "{{ '{' ~ '{- include \"catalog.providers.env\" . }' ~ '}' }}"
+    portal_provider_config:
+      orgs: "{{ aap_org_names }}"
+      sync:
+        orgsUsersTeams:
+          schedule:
+            frequency:
+              minutes: 1
+        jobTemplates:
+          enabled: true
+          schedule:
+            frequency:
+              minutes: 1
+
   tasks:
 
     # -------------------------------------------------------------------
@@ -460,6 +478,66 @@
             msg: "Portal bootstrap failed during OCP setup. Portal service token has been cleaned up."
 
     # -------------------------------------------------------------------
+    # Org sync — configure the portal to show all AAP organizations
+    # -------------------------------------------------------------------
+
+    - name: Get all organizations from AAP
+      ansible.builtin.uri:
+        url: "https://{{ aap_hostname }}/api/controller/v2/organizations/?page_size=200"
+        method: GET
+        url_username: "{{ aap_username }}"
+        url_password: "{{ aap_password }}"
+        force_basic_auth: true
+        validate_certs: "{{ aap_validate_certs }}"
+      register: org_response
+
+    - name: Build org name list
+      ansible.builtin.set_fact:
+        aap_org_names: "{{ org_response.json.results | map(attribute='name') | list }}"
+
+    - name: Show orgs that will be configured
+      ansible.builtin.debug:
+        msg: "Configuring portal for orgs: {{ aap_org_names }}"
+
+    # -------------------------------------------------------------------
+    # A PORTAL INSTALLED BEFORE #642 NEEDS THIS ONCE. This playbook used to
+    # patch the chart's app-config ConfigMap after the install. That made the
+    # Kubernetes Python client (field manager "OpenAPI-Generator") the owner of
+    # the field, and Helm 4 refuses to apply over another owner. Dropping that
+    # ownership record changes no data. It is a no-op on a new portal.
+    # -------------------------------------------------------------------
+    - name: Read who owns the portal app-config
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: ConfigMap
+        name: rhaap-portal-app-config
+        namespace: "{{ portal_namespace }}"
+        hidden_fields: []
+      register: portal_app_config_cm
+      no_log: true
+
+    - name: Give the portal app-config back to Helm
+      kubernetes.core.k8s_json_patch:
+        api_version: v1
+        kind: ConfigMap
+        name: rhaap-portal-app-config
+        namespace: "{{ portal_namespace }}"
+        patch:
+          - op: test
+            path: "/metadata/managedFields/{{ portal_foreign_owner }}/manager"
+            value: OpenAPI-Generator
+          - op: remove
+            path: "/metadata/managedFields/{{ portal_foreign_owner }}"
+      vars:
+        portal_owners: >-
+          {{ portal_app_config_cm.resources | default([])
+             | map(attribute='metadata.managedFields', default=[]) | flatten
+             | map(attribute='manager') | list }}
+        portal_foreign_owner: "{{ portal_owners.index('OpenAPI-Generator') if 'OpenAPI-Generator' in portal_owners else 0 }}"
+      when: "'OpenAPI-Generator' in portal_owners"
+      no_log: true
+
+    # -------------------------------------------------------------------
     # Helm chart deployment
     # -------------------------------------------------------------------
 
@@ -774,7 +852,68 @@
                         mountPath: /tmp
                       - name: api-catalog
                         mountPath: /opt/app-root/src/api-catalog
+                    # ALL PORTAL CONFIG GOES HERE. NEVER PATCH THE ConfigMap
+                    # (#642). Patching rhaap-portal-app-config after the install
+                    # takes the field from Helm, and every later run then fails
+                    # with "conflict with OpenAPI-Generator". The chart restarts
+                    # the pod when this block changes, and portal_mcp_token
+                    # changes it on every run, so the pod also picks up the new
+                    # OAuth and AAP credentials.
+                    #
+                    # Not extraAppConfig: the chart loads those files BEFORE its
+                    # own app config, so the chart's defaults would win.
                     appConfig:
+                      app:
+                        branding:
+                          theme:
+                            defaultMode: dark
+                        sidebar:
+                          settings: true
+                      ansible:
+                        feedback:
+                          enabled: true
+                      permission:
+                        enabled: false
+                      dynamicPlugins:
+                        frontend:
+                          default.main-menu-items:
+                            menuItems:
+                              default.ee:
+                                enabled: true
+                              default.learning-path:
+                                enabled: true
+                                title: Learning Paths
+                              default.home:
+                                title: Home
+                                to: /home
+                                priority: 130
+                              default.mycatalog:
+                                title: ""
+                              default.apis:
+                                title: ""
+                      catalog:
+                        # A list, so the chart's three entries are carried here
+                        # from 2.1.0 with the API catalog (#767) appended. A
+                        # CHART BUMP MUST RE-COPY THEM.
+                        locations:
+                          - type: url
+                            target: https://github.com/ansible/ansible-rhdh-templates/blob/v1.0.2/templates/ee-start-from-scratch.yaml
+                            rules:
+                              - allow: [Template]
+                          - type: url
+                            target: https://github.com/ansible/ansible-rhdh-templates/blob/v1.0.2/templates/ee-cloud-automation.yaml
+                            rules:
+                              - allow: [Template]
+                          - type: url
+                            target: https://github.com/ansible/ansible-rhdh-templates/blob/v1.0.2/templates/ee-network-automation.yaml
+                            rules:
+                              - allow: [Template]
+                          - type: file
+                            target: /opt/app-root/src/api-catalog/apis.yaml
+                            rules:
+                              - allow: [API]
+                        providers:
+                          rhaap: "{{ {portal_provider_key: portal_provider_config} }}"
                       integrations:
                         github: []
                         gitlab: []
@@ -865,127 +1004,6 @@
         redirect_uris:
           - "{{ portal_url }}/api/auth/rhaap/handler/frame"
         state: present
-
-    # -------------------------------------------------------------------
-    # Org sync — configure the portal to show all AAP organizations
-    # -------------------------------------------------------------------
-
-    - name: Get all organizations from AAP
-      ansible.builtin.uri:
-        url: "https://{{ aap_hostname }}/api/controller/v2/organizations/?page_size=200"
-        method: GET
-        url_username: "{{ aap_username }}"
-        url_password: "{{ aap_password }}"
-        force_basic_auth: true
-        validate_certs: "{{ aap_validate_certs }}"
-      register: org_response
-
-    - name: Build org name list
-      ansible.builtin.set_fact:
-        aap_org_names: "{{ org_response.json.results | map(attribute='name') | list }}"
-
-    - name: Show orgs that will be configured
-      ansible.builtin.debug:
-        msg: "Configuring portal for orgs: {{ aap_org_names }}"
-
-    - name: Get current portal app-config configmap
-      kubernetes.core.k8s_info:
-        api_version: v1
-        kind: ConfigMap
-        name: rhaap-portal-app-config
-        namespace: "{{ portal_namespace }}"
-      register: app_config_cm
-
-    - name: Fail if portal configmap not found
-      ansible.builtin.fail:
-        msg: "rhaap-portal-app-config not found in {{ portal_namespace }}. The Helm deployment may have failed."
-      when: app_config_cm.resources | length == 0
-
-    - name: Parse current app-config
-      ansible.builtin.set_fact:
-        current_app_config: "{{ app_config_cm.resources[0].data['app-config.yaml'] | from_yaml }}"
-
-    - name: Build updated app-config with orgs, sync, permissions, branding, menu items, API catalog, and feedback (#767)
-      ansible.builtin.set_fact:
-        updated_app_config: >-
-          {{ current_app_config | combine(
-            {
-              'catalog': {
-                'providers': {'rhaap': {'production': {
-                  'orgs': aap_org_names,
-                  'sync': {
-                    'orgsUsersTeams': {'schedule': {'frequency': {'minutes': 1}}},
-                    'jobTemplates': {'enabled': true, 'schedule': {'frequency': {'minutes': 1}}}
-                  }
-                }}},
-                'locations': current_app_config.catalog.locations | default([]) + [
-                  {'type': 'file', 'target': '/opt/app-root/src/api-catalog/apis.yaml',
-                   'rules': [{'allow': ['API']}]}
-                ]
-              },
-              'permission': {'enabled': false},
-              'ansible': {'feedback': {'enabled': true}},
-              'app': {'branding': {'theme': {'defaultMode': 'dark'}}, 'sidebar': {'settings': true}},
-              'dynamicPlugins': {'frontend': {'default.main-menu-items': {'menuItems': {
-                'default.ee': {'enabled': true},
-                'default.learning-path': {'enabled': true, 'title': 'Learning Paths'},
-                'default.home': {'title': 'Home', 'to': '/home', 'priority': 130},
-                'default.mycatalog': {'title': ''},
-                'default.apis': {'title': ''}
-              }}}}
-            },
-            recursive=True
-          ) }}
-
-    - name: Patch portal app-config configmap
-      kubernetes.core.k8s:
-        state: present
-        definition:
-          apiVersion: v1
-          kind: ConfigMap
-          metadata:
-            name: rhaap-portal-app-config
-            namespace: "{{ portal_namespace }}"
-          data:
-            app-config.yaml: "{{ updated_app_config | to_nice_yaml(indent=2) }}"
-      register: configmap_patch
-
-    # -------------------------------------------------------------------
-    # Restart portal to apply new config (only when configmap changed)
-    # -------------------------------------------------------------------
-
-    - name: Restart portal deployment to pick up new config
-      kubernetes.core.k8s:
-        state: patched
-        api_version: apps/v1
-        kind: Deployment
-        name: rhaap-portal
-        namespace: "{{ portal_namespace }}"
-        definition:
-          spec:
-            template:
-              metadata:
-                annotations:
-                  kubectl.kubernetes.io/restartedAt: "{{ now(utc=True, fmt='%Y-%m-%dT%H:%M:%SZ') }}"
-      when: configmap_patch.changed
-
-    - name: Wait for portal rollout to complete
-      kubernetes.core.k8s_info:
-        api_version: apps/v1
-        kind: Deployment
-        name: rhaap-portal
-        namespace: "{{ portal_namespace }}"
-      register: portal_rollout
-      until:
-        - portal_rollout.resources | length > 0
-        - (portal_rollout.resources[0].status.updatedReplicas | default(0)) | int
-            == (portal_rollout.resources[0].status.replicas | default(1)) | int
-        - (portal_rollout.resources[0].status.availableReplicas | default(0)) | int
-            == (portal_rollout.resources[0].status.replicas | default(1)) | int
-        - (portal_rollout.resources[0].status.unavailableReplicas | default(0)) | int == 0
-      retries: "{{ portal_wait_retries }}"
-      delay: "{{ portal_wait_delay }}"
-      when: configmap_patch.changed
 
     # -------------------------------------------------------------------
     # Summary
