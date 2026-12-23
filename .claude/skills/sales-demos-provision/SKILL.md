@@ -60,12 +60,11 @@ as `cloud-user`, using the environment's `windows_admin_password`. Set `rdp_from
 to your own address (<https://checkip.amazonaws.com>). To change it, run
 `Windows Day 1 - 1 Provision` again; the server is not rebuilt.
 
-**`os_type=windows` or `both` requires that the environment is linked to the
+**`os_type=windows` on OpenShift requires that the environment is linked to the
 published CIS L1 hardened Windows golden image.** CNV ships `win2k22` as an empty
 DataSource placeholder; on a new environment, run `sales-demos-windows-image` first
-to fill it. The playbook preflights that DataSource and **warns rather than
-refuses**, because `os_type=both` still gets a working Linux guest and linking a
-minute later fixes the Windows half without re-provisioning.
+to fill it. The playbook checks that DataSource and **fails before creating
+anything** when it is not Ready (#615).
 
 ## Preflight Check
 
