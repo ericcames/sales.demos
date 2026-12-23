@@ -92,6 +92,9 @@ mock_modules:
   # again: ansible.platform has no module that launches or waits on a job.
   - ansible.controller.job_launch
   - ansible.controller.job_wait
+  # Rehearsing the drift demo (#722, playbooks/ao_rehearse_drift.yml) asks and
+  # breaks the guest with ad-hoc commands. Controller-domain, as above.
+  - ansible.controller.ad_hoc_command
   # Guest configuration (Phase 4, playbooks/run_demo.yml).
   - ansible.posix.firewalld
   # Agentic drift remediation (#665, playbooks/remediate_selinux.yml).

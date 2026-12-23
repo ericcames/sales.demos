@@ -1,0 +1,562 @@
+---
+# ===========================================================================
+# ao_rehearse_drift.yml — rehearse the five-product Linux drift demo (#722).
+#
+#   ansible-playbook playbooks/ao_rehearse_drift.yml -i inventory \
+#     --limit sandbox -e target_env=sandbox \
+#     --vault-id sales.demos@~/secrets/.vault_pass_sales_demos
+#
+#   -e ao_rehearse_drift_run=true                also inject the drift, and
+#                                                stop at the approval
+#   -e ao_rehearse_drift_report_execution=<id>   report a finished run
+#
+# auditd detects → EDA catches → AO orchestrates → AI decides (agentic node)
+# → a person approves → AAP fixes.
+#
+# THE DEFAULT CHANGES NOTHING, unlike ao_rehearse.yml (#623). There, breaking
+# the guest and starting the workflow are separate acts. Here the break IS the
+# start: auditd reports `setenforce 0`, and EDA launches the workflow seconds
+# later. "Prepare by breaking the guest" would start the demo early.
+#
+# IT NEVER STARTS THE WORKFLOW ITSELF. Doing so beside EDA makes two runs from
+# one injection (#804), and would pass with the auditd → EDA link dead. It
+# injects once, waits for the run EDA starts, and fails if there is not
+# exactly one.
+#
+# IT STOPS AT THE APPROVAL, ON PURPOSE. A person approving in AO is the part
+# being rehearsed. Until someone does, the guest stays permissive.
+#
+# Creates no token that outlives the run.
+# ===========================================================================
+
+- name: Rehearse the five-product Linux drift demo
+  hosts: aap
+  gather_facts: false
+
+  environment:
+    K8S_AUTH_HOST: "{{ openshift_api_url }}"
+    K8S_AUTH_API_KEY: "{{ openshift_api_token }}"
+    K8S_AUTH_VERIFY_SSL: "{{ openshift_validate_certs | default(false) | bool }}"
+
+  vars:
+    ao_namespace: "automation-orchestrator"
+    ao_route_name: "ao"
+    ao_api_retries: 30
+    ao_api_delay: 10
+    ao_rehearse_drift_workflow: "Linux Day 2 - Drift Remediation (as code)"
+    ao_rehearse_drift_inventory: "Sales Demo VMs"
+    ao_rehearse_drift_host_group: "linuxweb"
+    ao_rehearse_drift_credential: "Sales Demos - Linux Machine"
+    ao_rehearse_drift_ee: "Sales Demos - OCP Virt EE"
+    ao_rehearse_drift_run: false
+    ao_rehearse_drift_report_execution: ""
+    ao_rehearse_drift_gate_timeout_seconds: 300
+    ao_rehearse_time_format: "%Y-%m-%dT%H:%M:%S"
+
+  tasks:
+    - name: Assert the environment is unambiguous
+      ansible.builtin.include_tasks: tasks/assert_target_environment.yml
+
+    - name: Assert the required inputs are set
+      ansible.builtin.assert:
+        that:
+          - openshift_api_url | default('') | length > 0
+          - openshift_api_token | default('') | length > 0
+          - aap_hostname | default('') | length > 0
+          - aap_username | default('') | length > 0
+          - aap_password | default('') | length > 0
+        fail_msg: >-
+          openshift_api_url, openshift_api_token, aap_hostname, aap_username
+          and aap_password are required
+          (secrets.yml plus inventory on a laptop; the "Sales Demos - Env Secrets"
+          credential and host variables from AAP).
+        quiet: true
+
+    - name: Connect to Automation Orchestrator
+      ansible.builtin.include_tasks: tasks/ao_connect.yml
+
+    # =================================================================
+    # REPORT MODE
+    # =================================================================
+    - name: Report on an execution
+      when: ao_rehearse_drift_report_execution | length > 0
+      block:
+        - name: Read the execution with its definition
+          ansible.builtin.uri:
+            url: "{{ ao_url }}/api/v1/executions/{{ ao_rehearse_drift_report_execution }}?include=workflow_definition"
+            headers: "{{ ao_auth_header }}"
+            validate_certs: false
+            status_code: [200, 404]
+          register: ao_rd_exec
+
+        - name: Assert the execution exists
+          ansible.builtin.assert:
+            that:
+              - ao_rd_exec.status == 200
+            fail_msg: >-
+              Execution {{ ao_rehearse_drift_report_execution }} not found. Removing a
+              workflow deletes its executions and approval records
+              (/sales-demos-orchestrator-workflow) — was it removed?
+            quiet: true
+
+        # The steps come from their own endpoint. `?include=activities` on the
+        # execution returns them in a different shape, without
+        # temporal_activity_id — measured on the first report run.
+        - name: Read the execution's steps
+          ansible.builtin.uri:
+            url: "{{ ao_url }}/api/v1/executions/{{ ao_rehearse_drift_report_execution }}/activities?limit=100"
+            headers: "{{ ao_auth_header }}"
+            validate_certs: false
+            status_code: 200
+          register: ao_rd_acts
+
+        - name: Read the execution's approvals
+          ansible.builtin.uri:
+            url: "{{ ao_url }}/api/v1/approvals?execution_id={{ ao_rehearse_drift_report_execution }}"
+            headers: "{{ ao_auth_header }}"
+            validate_certs: false
+            status_code: 200
+          register: ao_rd_approvals
+
+        - name: Map node IDs to step names
+          ansible.builtin.set_fact:
+            ao_rd_names: >-
+              {{ ((ao_rd_exec.json.workflow_definition | default({}, true)).nodes | default([])
+                  + (ao_rd_exec.json.workflow_definition | default({}, true)).triggers | default([]))
+                 | items2dict(key_name='id', value_name='name') }}
+            ao_rd_lines: []
+
+        - name: Time each step
+          ansible.builtin.set_fact:
+            ao_rd_lines: >-
+              {{ ao_rd_lines + [
+                   (ao_rd_names[ao_rd_act.temporal_activity_id] | default(ao_rd_act.temporal_activity_id)).ljust(22)
+                   ~ ' ' ~ ao_rd_act.status.ljust(10) ~ ' '
+                   ~ (((((ao_rd_act.completed_at | string)[:19] | replace(' ', 'T') | to_datetime(ao_rehearse_time_format))
+                        - ((ao_rd_act.started_at | string)[:19] | replace(' ', 'T') | to_datetime(ao_rehearse_time_format))).total_seconds()
+                       | int | string) ~ ' s'
+                      if ao_rd_act.started_at and ao_rd_act.completed_at else '-')
+                   ~ ((' | AAP job ' ~ ao_rd_act.output_data.job_id)
+                      if (ao_rd_act.output_data | default({}, true)).job_id is defined else '')
+                   ~ ((' | ' ~ ao_rd_act.output_data.decision ~ ' by ' ~ ao_rd_act.output_data.decided_by)
+                      if (ao_rd_act.output_data | default({}, true)).decision is defined else '')
+                   ~ ((' | evaluated ' ~ ao_rd_act.output_data.evaluated_result)
+                      if (ao_rd_act.output_data | default({}, true)).evaluated_result is defined else '')
+                   ~ ((' | AI chose: ' ~ ao_rd_ai.template ~ ' — ' ~ ao_rd_ai.reason)
+                      if ao_rd_ai.template is defined else '')
+                 ] }}
+          vars:
+            # The agentic node's answer, in the shape its response_schema asks for.
+            ao_rd_ai: "{{ ((ao_rd_act.output_data | default({}, true)).result | default({}, true)).content | default({}, true) }}"
+          loop: "{{ ao_rd_acts.json.resources | default([]) | selectattr('started_at') | sort(attribute='started_at') }}"
+          loop_control:
+            loop_var: ao_rd_act
+            label: "{{ ao_rd_act.temporal_activity_id }}"
+
+        - name: Report
+          ansible.builtin.debug:
+            msg: >-
+              {{
+                ['Execution ' ~ ao_rehearse_drift_report_execution ~ ' of ' ~ ao_rd_exec.json.workflow_name
+                 ~ ' — ' ~ ao_rd_exec.json.status
+                 ~ ((' in ' ~ ((((ao_rd_exec.json.completed_at | string)[:19] | replace(' ', 'T') | to_datetime(ao_rehearse_time_format))
+                               - ((ao_rd_exec.json.created_at | string)[:19] | replace(' ', 'T') | to_datetime(ao_rehearse_time_format))).total_seconds() | int) ~ ' s')
+                    if ao_rd_exec.json.completed_at else '')]
+                + ao_rd_lines
+                + (ao_rd_approvals.json.resources | default([])
+                   | map(attribute='status') | map('regex_replace', '^', 'Approval: ') | list)
+                + (ao_rd_approvals.json.resources | default([]) | selectattr('decided_at')
+                   | map(attribute='decision_notes') | map('default', '', true)
+                   | map('regex_replace', '^', 'Decision notes: ') | list)
+              }}
+
+    # =================================================================
+    # PREFLIGHT
+    # =================================================================
+    - name: Preflight and prepare
+      when: ao_rehearse_drift_report_execution | length == 0
+      block:
+        # --- ao-worker SSRF allowlist (#621) ---
+        - name: Find a running ao-worker pod
+          kubernetes.core.k8s_info:
+            api_version: v1
+            kind: Pod
+            namespace: "{{ ao_namespace }}"
+            label_selectors:
+              - "app.kubernetes.io/instance=ao"
+              - "app.kubernetes.io/component=worker"
+            field_selectors:
+              - status.phase=Running
+          register: ao_rd_workers
+
+        - name: Assert an ao-worker pod is running
+          ansible.builtin.assert:
+            that:
+              - ao_rd_workers.resources | rejectattr('metadata.deletionTimestamp', 'defined') | list | length > 0
+            fail_msg: "No running ao-worker pod in {{ ao_namespace }}."
+            quiet: true
+
+        - name: Read the SSRF allowlist inside the ao-worker pod
+          kubernetes.core.k8s_exec:
+            namespace: "{{ ao_namespace }}"
+            pod: "{{ (ao_rd_workers.resources | rejectattr('metadata.deletionTimestamp', 'defined') | first).metadata.name }}"
+            command: printenv APP_INTEGRATION_URL_ALLOWED_HOSTS
+          register: ao_rd_allowlist
+          changed_when: false
+          failed_when: false
+
+        - name: Assert ao-worker can reach AAP (#621)
+          ansible.builtin.assert:
+            that:
+              - aap_hostname in (ao_rd_allowlist.stdout | default(''))
+            fail_msg: >-
+              ao-worker does not allow {{ aap_hostname }} through AO's SSRF check.
+              Run /sales-demos-orchestrator-config (#621).
+            quiet: true
+
+        # --- the workflow ---
+        - name: List AO workflows
+          ansible.builtin.uri:
+            url: "{{ ao_url }}/api/v1/workflows?limit=100"
+            headers: "{{ ao_auth_header }}"
+            validate_certs: false
+            status_code: 200
+          register: ao_rd_workflows
+
+        - name: Assert the workflow exists
+          ansible.builtin.assert:
+            that:
+              - ao_rd_workflows.json.resources | selectattr('name', 'equalto', ao_rehearse_drift_workflow) | list | length == 1
+            fail_msg: >-
+              AO has no single workflow named '{{ ao_rehearse_drift_workflow }}'.
+              Load it with /sales-demos-orchestrator-workflow first.
+            quiet: true
+
+        - name: Read the workflow
+          ansible.builtin.uri:
+            url: "{{ ao_url }}/api/v1/workflows/{{ (ao_rd_workflows.json.resources | selectattr('name', 'equalto', ao_rehearse_drift_workflow) | first).id }}"
+            headers: "{{ ao_auth_header }}"
+            validate_certs: false
+            status_code: 200
+          register: ao_rd_workflow
+
+        - name: Pick the workflow's trigger and first AAP step
+          ansible.builtin.set_fact:
+            ao_rd_workflow_id: "{{ ao_rd_workflow.json.id }}"
+            ao_rd_trigger_id: "{{ ao_rd_workflow.json.version.workflow_definition.triggers[0].id }}"
+            ao_rd_aap_step: >-
+              {{ ao_rd_workflow.json.version.workflow_definition.nodes
+                 | selectattr('type', 'equalto', 'aap_job_template') | first }}
+            ao_rd_agentic_step: >-
+              {{ ao_rd_workflow.json.version.workflow_definition.nodes
+                 | selectattr('type', 'equalto', 'agentic') | first | default({}) }}
+
+        # --- the workflow credential (#622) ---
+        - name: Browse AAP through the workflow's own credential
+          ansible.builtin.uri:
+            url: >-
+              {{ ao_url }}/api/v1/proxies/aap/organizations?page_size=200&credential_id={{ ao_rd_aap_step.parameters.credential_id
+              }}&integration_id={{ ao_rd_aap_step.parameters.integration_id }}
+            headers: "{{ ao_auth_header }}"
+            validate_certs: false
+            status_code: [200, 401, 403, 502]
+          register: ao_rd_cred_check
+
+        - name: Assert the credential works (#622)
+          ansible.builtin.assert:
+            that:
+              - ao_rd_cred_check.status == 200
+            fail_msg: >-
+              AO refused the workflow's AAP credential ({{ ao_rd_cred_check.status }}).
+              Load the workflow with /sales-demos-orchestrator-workflow so it
+              uses "AAP Admin", or run this as the credential's creator (#622).
+            quiet: true
+
+        # --- LLM integration ---
+        - name: Check the LLM integration
+          when: ao_rd_agentic_step | length > 0
+          block:
+            - name: List integrations
+              ansible.builtin.uri:
+                url: "{{ ao_url }}/api/v1/integrations"
+                headers: "{{ ao_auth_header }}"
+                validate_certs: false
+                status_code: 200
+              register: ao_rd_integrations
+
+            - name: Find the LLM integration
+              ansible.builtin.set_fact:
+                ao_rd_llm_integration: >-
+                  {{ ao_rd_integrations.json.resources
+                     | selectattr('integration_type', 'equalto', 'llm_provider')
+                     | list }}
+
+            - name: Assert the LLM integration is available
+              ansible.builtin.assert:
+                that:
+                  - ao_rd_llm_integration | length > 0
+                  - ao_rd_llm_integration[0].validation_status == 'available'
+                fail_msg: >-
+                  The LLM Provider integration is {{ 'missing' if ao_rd_llm_integration | length == 0
+                  else ao_rd_llm_integration[0].validation_status }}. The agentic
+                  node cannot call AI without it. Run playbooks/publish_inference.yml.
+                quiet: true
+
+            - name: Check LLM model discovery
+              ansible.builtin.uri:
+                url: "{{ ao_url }}/api/v1/integrations/{{ ao_rd_llm_integration[0].id }}/models"
+                headers: "{{ ao_auth_header }}"
+                validate_certs: false
+                status_code: 200
+              register: ao_rd_models
+
+            # "Any model" is not enough (#722): qwen3-235b was enabled and
+            # available, and failed the agentic step on both runs it was tried.
+            - name: Assert the enabled model is the one this repo asks for
+              ansible.builtin.assert:
+                that:
+                  - ao_rd_enabled_models == [litemaas_model]
+                fail_msg: >-
+                  AO has {{ ao_rd_enabled_models | join(', ') | default('no model', true) }} enabled, and
+                  litemaas_model is {{ litemaas_model }}. Run
+                  playbooks/publish_inference.yml, then playbooks/ao_workflows.yml.
+                quiet: true
+              vars:
+                ao_rd_enabled_models: >-
+                  {{ ao_rd_models.json.resources | selectattr('enabled', 'equalto', true) | map(attribute='name') | list }}
+
+            # The node stores a model ID, so it keeps the old model after a
+            # switch until the workflow is loaded again.
+            - name: Assert the workflow's agentic step uses that model
+              ansible.builtin.assert:
+                that:
+                  - >-
+                    ao_rd_agentic_step.parameters.llm_model_id
+                    in (ao_rd_models.json.resources | selectattr('name', 'equalto', litemaas_model) | map(attribute='id'))
+                fail_msg: >-
+                  The workflow's agentic step is not on {{ litemaas_model }}; it
+                  was loaded before the model changed. Run playbooks/ao_workflows.yml.
+                quiet: true
+
+        # --- linuxweb host group ---
+        - name: Find the host group in AAP
+          ansible.builtin.uri:
+            url: >-
+              https://{{ aap_hostname }}/api/controller/v2/groups/?name={{ ao_rehearse_drift_host_group | urlencode
+              }}&inventory__name={{ ao_rehearse_drift_inventory | urlencode }}
+            url_username: "{{ aap_username }}"
+            url_password: "{{ aap_password }}"
+            force_basic_auth: true
+            validate_certs: "{{ aap_validate_certs | default(false) | bool }}"
+            status_code: 200
+          register: ao_rd_group
+
+        - name: List the hosts in the group
+          when: ao_rd_group.json.count == 1
+          ansible.builtin.uri:
+            url: "https://{{ aap_hostname }}/api/controller/v2/groups/{{ ao_rd_group.json.results[0].id }}/hosts/"
+            url_username: "{{ aap_username }}"
+            url_password: "{{ aap_password }}"
+            force_basic_auth: true
+            validate_certs: "{{ aap_validate_certs | default(false) | bool }}"
+            status_code: 200
+          register: ao_rd_hosts
+
+        - name: Assert the group holds exactly one host
+          ansible.builtin.assert:
+            that:
+              - ao_rd_group.json.count == 1
+              - ao_rd_hosts.json.count == 1
+            fail_msg: >-
+              Group '{{ ao_rehearse_drift_host_group }}' in '{{ ao_rehearse_drift_inventory }}'
+              {{ 'does not exist' if ao_rd_group.json.count == 0 else 'holds ' ~ ao_rd_hosts.json.count | default('?') ~ ' hosts' }}.
+              A stale host makes the gather job fail. Remove the dead host in AAP.
+            quiet: true
+
+        # --- EDA activation ---
+        - name: Check the EDA rulebook activation
+          ansible.builtin.uri:
+            url: >-
+              https://{{ aap_hostname }}/api/eda/v1/activations/?name={{ eda_rulebook_activation_name | default('Sales Demos - Drift Remediation') | urlencode }}
+            url_username: "{{ aap_username }}"
+            url_password: "{{ aap_password }}"
+            force_basic_auth: true
+            validate_certs: "{{ aap_validate_certs | default(false) | bool }}"
+            status_code: 200
+          register: ao_rd_eda
+
+        - name: Assert the EDA activation is running
+          ansible.builtin.assert:
+            that:
+              - ao_rd_eda.json.count | default(0) | int > 0
+              - ao_rd_eda.json.results[0].status == 'running'
+            fail_msg: >-
+              EDA rulebook activation '{{ eda_rulebook_activation_name | default('Sales Demos - Drift Remediation') }}'
+              is {{ 'not found' if ao_rd_eda.json.count | default(0) | int == 0 else ao_rd_eda.json.results[0].status }}.
+              Nothing would catch the drift. Run /sales-demos-config.
+            quiet: true
+
+        # --- the guest: reachable, reporter live, not already drifted ---
+        # Asked over SSH from AAP, which is how the workflow reaches it.
+        - name: Ask the guest for its SELinux mode and its drift reporter
+          ansible.controller.ad_hoc_command:
+            inventory: "{{ ao_rehearse_drift_inventory }}"
+            limit: "{{ ao_rehearse_drift_host_group }}"
+            credential: "{{ ao_rehearse_drift_credential }}"
+            execution_environment: "{{ ao_rehearse_drift_ee }}"
+            module_name: shell
+            # The brackets stop pgrep from matching this command line.
+            module_args: >-
+              echo selinux=$(getenforce);
+              pgrep -f '[e]da-drift-reporter.sh' >/dev/null && echo reporter=running || echo reporter=missing
+            become_enabled: true
+            wait: true
+            timeout: 180
+            controller_host: "https://{{ aap_hostname }}"
+            controller_username: "{{ aap_username }}"
+            controller_password: "{{ aap_password }}"
+            validate_certs: "{{ aap_validate_certs | default(false) | bool }}"
+          register: ao_rd_guest
+          changed_when: false
+          failed_when: false
+
+        - name: Read what the guest answered
+          when: ao_rd_guest.id is defined
+          ansible.builtin.uri:
+            url: "https://{{ aap_hostname }}/api/controller/v2/ad_hoc_commands/{{ ao_rd_guest.id }}/stdout/?format=txt"
+            url_username: "{{ aap_username }}"
+            url_password: "{{ aap_password }}"
+            force_basic_auth: true
+            validate_certs: "{{ aap_validate_certs | default(false) | bool }}"
+            return_content: true
+            status_code: 200
+          register: ao_rd_guest_out
+
+        - name: Assert the guest is ready to drift
+          ansible.builtin.assert:
+            that:
+              - ao_rd_guest_out.content is defined
+              - "'selinux=Enforcing' in ao_rd_guest_out.content"
+              - "'reporter=running' in ao_rd_guest_out.content"
+            fail_msg: >-
+              {{ 'AAP could not run a command on the guest: ' ~ (ao_rd_guest.msg | default('no detail'))
+                 if ao_rd_guest_out.content is not defined
+                 else 'SELinux is already permissive, so breaking it again proves nothing. Launch "Linux Day 2 - Fix SELinux" first.'
+                 if 'selinux=Permissive' in ao_rd_guest_out.content
+                 else 'SELinux is disabled on the guest. Rebuild it.'
+                 if 'selinux=Disabled' in ao_rd_guest_out.content
+                 else 'The drift reporter is not running under auditd, so EDA would never hear of the drift. Launch "Linux Day 1 - Repair".'
+                 if 'reporter=missing' in ao_rd_guest_out.content
+                 else 'The guest did not answer: ' ~ ao_rd_guest_out.content }}
+            quiet: true
+
+        - name: List this workflow's earlier runs
+          ansible.builtin.uri:
+            url: "{{ ao_url }}/api/v1/executions?limit=100&workflow_id={{ ao_rd_workflow_id }}"
+            headers: "{{ ao_auth_header }}"
+            validate_certs: false
+            status_code: 200
+          register: ao_rd_before
+
+        - name: Preflight passed
+          vars:
+            ao_rd_stale: "{{ ao_rd_before.json.resources | selectattr('approval_pending', 'equalto', true) | list | length }}"
+          ansible.builtin.debug:
+            msg:
+              - "ao-worker allows {{ aap_hostname }} (#621)"
+              - "'{{ ao_rehearse_drift_workflow }}' exists; its credential works (#622)"
+              - "LLM: {{ ao_rd_llm_integration[0].name }}, {{ ao_rd_models.json.resources | selectattr('enabled', 'equalto', true) | map(attribute='name') | join(', ') }}, and the workflow uses it"
+              - "EDA activation is running"
+              - "{{ ao_rd_hosts.json.results[0].name }} is reachable, enforcing, and reporting to EDA"
+              - >-
+                {{ 'No earlier run is waiting for approval' if ao_rd_stale | int == 0
+                   else 'WARNING: ' ~ ao_rd_stale ~ ' earlier run(s) still wait for approval. Reject them in AO so the audience sees only one.' }}
+              - >-
+                {{ 'Injecting the drift now' if ao_rehearse_drift_run | bool
+                   else 'Nothing was changed. Rehearse for real with -e ao_rehearse_drift_run=true' }}
+
+        # =============================================================
+        # INJECT ONCE, THEN WAIT FOR EDA'S RUN
+        # =============================================================
+        - name: Inject the drift and follow the run to its approval
+          when: ao_rehearse_drift_run | bool
+          block:
+            - name: Switch SELinux to permissive on the guest, once
+              ansible.controller.ad_hoc_command:
+                inventory: "{{ ao_rehearse_drift_inventory }}"
+                limit: "{{ ao_rehearse_drift_host_group }}"
+                credential: "{{ ao_rehearse_drift_credential }}"
+                execution_environment: "{{ ao_rehearse_drift_ee }}"
+                module_name: command
+                module_args: setenforce 0
+                become_enabled: true
+                wait: true
+                timeout: 180
+                controller_host: "https://{{ aap_hostname }}"
+                controller_username: "{{ aap_username }}"
+                controller_password: "{{ aap_password }}"
+                validate_certs: "{{ aap_validate_certs | default(false) | bool }}"
+              register: ao_rd_break
+
+            - name: Wait for EDA's run to reach its approval, or end
+              ansible.builtin.uri:
+                url: "{{ ao_url }}/api/v1/executions?limit=100&workflow_id={{ ao_rd_workflow_id }}"
+                headers: "{{ ao_auth_header }}"
+                validate_certs: false
+                status_code: 200
+              register: ao_rd_after
+              vars:
+                ao_rd_seen: "{{ ao_rd_before.json.resources | map(attribute='id') | list }}"
+              retries: "{{ (ao_rehearse_drift_gate_timeout_seconds | int / 5) | round(0, 'ceil') | int }}"
+              delay: 5
+              failed_when: false
+              until: >-
+                ao_rd_after.json.resources | default([]) | rejectattr('id', 'in', ao_rd_seen)
+                | selectattr('approval_pending', 'equalto', true) | list | length > 0
+                or ao_rd_after.json.resources | default([]) | rejectattr('id', 'in', ao_rd_seen)
+                | selectattr('status', 'in', ['completed', 'failed', 'cancelled', 'canceled']) | list | length > 0
+
+            - name: Keep only the runs this injection started
+              ansible.builtin.set_fact:
+                ao_rd_new: >-
+                  {{ ao_rd_after.json.resources | default([])
+                     | rejectattr('id', 'in', ao_rd_before.json.resources | map(attribute='id') | list) | list }}
+
+            - name: Assert one injection started exactly one run (#804)
+              ansible.builtin.assert:
+                that:
+                  - ao_rd_new | length == 1
+                fail_msg: >-
+                  {{ 'No run started within ' ~ ao_rehearse_drift_gate_timeout_seconds
+                     ~ ' s. Check that AAP ran "Linux Day 2 - Trigger AO Remediation": if not, the auditd → EDA link failed.'
+                     if ao_rd_new | length == 0
+                     else 'One injection started ' ~ ao_rd_new | length ~ ' runs (#804): ' ~ ao_rd_new | map(attribute='id') | join(', ') }}
+                  The guest is still permissive. "Linux Day 2 - Fix SELinux" restores it.
+                quiet: true
+
+            - name: Assert the run is waiting for its approval
+              ansible.builtin.assert:
+                that:
+                  - ao_rd_new[0].approval_pending | bool
+                fail_msg: >-
+                  Execution {{ ao_rd_new[0].id }} is {{ ao_rd_new[0].status }} without
+                  reaching an approval. {{ ao_rd_new[0].error_details | default('', true) }}
+                  The guest is still permissive. "Linux Day 2 - Fix SELinux" restores it.
+                  Details: -e ao_rehearse_drift_report_execution={{ ao_rd_new[0].id }}
+                quiet: true
+
+            - name: Read the approval
+              ansible.builtin.uri:
+                url: "{{ ao_url }}/api/v1/approvals?execution_id={{ ao_rd_new[0].id }}"
+                headers: "{{ ao_auth_header }}"
+                validate_certs: false
+                status_code: 200
+              register: ao_rd_run_approvals
+
+            - name: Ready for the human
+              ansible.builtin.debug:
+                msg:
+                  - "One injection, one run: {{ ao_rd_new[0].id }}, paused at its approval."
+                  - "Prompt: {{ (ao_rd_run_approvals.json.resources | first).prompt }}"
+                  - "Approve in AO ({{ ao_url }}): Review approval → Approve → Submit decision."
+                  - "Then report: -e ao_rehearse_drift_report_execution={{ ao_rd_new[0].id }}"
