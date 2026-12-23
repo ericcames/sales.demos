@@ -217,6 +217,17 @@
             state: disabled
           failed_when: false
 
+        - name: Disable the event stream activation (if any)
+          ansible.eda.rulebook_activation:
+            controller_host: "{{ _eda_host }}"
+            controller_username: "{{ aap_username }}"
+            controller_password: "{{ aap_password }}"
+            validate_certs: false
+            name: "{{ eda_external_activation_name }}"
+            organization: "IT Service Automation"
+            state: disabled
+          failed_when: false
+
         - name: Create or update the EDA project
           ansible.eda.project:
             controller_host: "{{ _eda_host }}"
@@ -317,6 +328,70 @@
             name: "{{ eda_rulebook_activation_name }}"
             organization: "IT Service Automation"
             state: enabled
+
+        # Servers outside the cluster cannot reach the webhook, so they get an
+        # event stream and a second activation of the same rulebook (#932).
+        - name: Accept drift reports from outside the cluster
+          when: eda_event_stream_enabled | bool
+          block:
+            - name: Create the event stream's token credential
+              ansible.eda.credential:
+                controller_host: "{{ _eda_host }}"
+                controller_username: "{{ aap_username }}"
+                controller_password: "{{ aap_password }}"
+                validate_certs: false
+                name: "{{ eda_event_stream_credential_name }}"
+                organization: "IT Service Automation"
+                credential_type_name: "Token Event Stream"
+                inputs:
+                  auth_type: token
+                  token: "{{ eda_event_stream_token }}"
+                  http_header_key: Authorization
+                state: present
+              no_log: true
+
+            # Headers are kept out of the event: the default passes them all,
+            # and one of them is the token.
+            - name: Create the event stream
+              ansible.eda.event_stream:
+                controller_host: "{{ _eda_host }}"
+                controller_username: "{{ aap_username }}"
+                controller_password: "{{ aap_password }}"
+                validate_certs: false
+                name: "{{ eda_event_stream_name }}"
+                organization: "IT Service Automation"
+                credential_name: "{{ eda_event_stream_credential_name }}"
+                headers: "Content-Type"
+                forward_events: true
+                state: present
+
+            - name: Create the event stream activation
+              ansible.eda.rulebook_activation:
+                controller_host: "{{ _eda_host }}"
+                controller_username: "{{ aap_username }}"
+                controller_password: "{{ aap_password }}"
+                validate_certs: false
+                name: "{{ eda_external_activation_name }}"
+                project: "{{ eda_project_name }}"
+                organization: "IT Service Automation"
+                rulebook: drift_remediation.yml
+                decision_environment: "{{ eda_decision_environment }}"
+                eda_credentials:
+                  - "{{ eda_controller_credential_name }}"
+                event_streams:
+                  - event_stream: "{{ eda_event_stream_name }}"
+                    source_index: 0
+                state: present
+
+            - name: Enable the event stream activation
+              ansible.eda.rulebook_activation:
+                controller_host: "{{ _eda_host }}"
+                controller_username: "{{ aap_username }}"
+                controller_password: "{{ aap_password }}"
+                validate_certs: false
+                name: "{{ eda_external_activation_name }}"
+                organization: "IT Service Automation"
+                state: enabled
 
         # Checked last, so a failed sync still leaves the activation running on
         # the rulebook it had instead of switched off.

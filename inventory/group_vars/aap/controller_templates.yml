@@ -289,6 +289,10 @@ controller_templates_all:
       - "Sales Demos - Linux Machine"
       - "Sales Demos - Vault"
       - "Sales Demos - Env Secrets"
+      # Both only for a guest outside the cluster (#932): the first finds the
+      # event stream's address, the second is the token it asks for.
+      - "Sales Demos - Controller"
+      - "Sales Demos - EDA Event Stream"
     limit: linuxweb
     ask_limit_on_launch: true
     extra_vars:
@@ -319,6 +323,10 @@ controller_templates_all:
       - "Sales Demos - Linux Machine"
       - "Sales Demos - Vault"
       - "Sales Demos - Env Secrets"
+      # Both only for a guest outside the cluster (#932): the first finds the
+      # event stream's address, the second is the token it asks for.
+      - "Sales Demos - Controller"
+      - "Sales Demos - EDA Event Stream"
     limit: linuxweb
     # So a single misbehaving VM can be targeted without editing the template.
     ask_limit_on_launch: true
@@ -2144,6 +2152,9 @@ controller_templates_all:
       - "Sales Demos - Vault"
       - "Sales Demos - Env Secrets"
     limit: linuxweb
+    # Without this AAP ignores the limit AO sends, and approving a fix for one
+    # server would fix every server in the group (#932).
+    ask_limit_on_launch: true
 
   - name: "Linux Day 2 - Trigger AO Remediation"
     description: >-
@@ -2167,6 +2178,8 @@ controller_templates_all:
       - "Sales Demos - Vault"
       - "Sales Demos - Env Secrets"
     limit: "{{ aap_env_name }}"
+    # EDA passes drift_host, the server that reported the drift (#932).
+    ask_variables_on_launch: true
 
   # Retired by #647 — folding fact gathering into step 5 renamed both.
   - name: "Linux Day 1 - 5 Check"

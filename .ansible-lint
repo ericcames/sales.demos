@@ -105,6 +105,7 @@ mock_modules:
   - ansible.eda.project
   - ansible.eda.project_info
   - ansible.eda.credential
+  - ansible.eda.event_stream
   - ansible.eda.rulebook_activation
   # Windows Day 1 (#340). ansible.windows is pinned in
   # collections/requirements.yml and already ships in the execution

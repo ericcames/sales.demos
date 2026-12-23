@@ -8,6 +8,8 @@
 #
 #   -e ao_rehearse_drift_run=true                also inject the drift, and
 #                                                stop at the approval
+#   -e ao_rehearse_drift_host=<AAP host name>    which server, when linuxweb
+#                                                holds more than one (#932)
 #   -e ao_rehearse_drift_report_execution=<id>   report a finished run
 #
 # auditd detects → EDA catches → AO orchestrates → AI decides (agentic node)
@@ -48,6 +50,7 @@
     ao_rehearse_drift_host_group: "linuxweb"
     ao_rehearse_drift_credential: "Sales Demos - Linux Machine"
     ao_rehearse_drift_ee: "Sales Demos - OCP Virt EE"
+    ao_rehearse_drift_host: ""
     ao_rehearse_drift_run: false
     ao_rehearse_drift_report_execution: ""
     ao_rehearse_drift_gate_timeout_seconds: 300
@@ -362,37 +365,62 @@
             status_code: 200
           register: ao_rd_hosts
 
-        - name: Assert the group holds exactly one host
+        - name: Pick the server to rehearse on
+          vars:
+            ao_rd_names_all: "{{ (ao_rd_hosts.json | default({})).results | default([]) | map(attribute='name') | list }}"
+          ansible.builtin.set_fact:
+            ao_rd_group_hosts: "{{ ao_rd_names_all }}"
+            ao_rd_target: >-
+              {{ (ao_rd_hosts.json | default({})).results | default([])
+                 | selectattr('name', 'equalto', ao_rehearse_drift_host if ao_rehearse_drift_host | length > 0
+                              else (ao_rd_names_all | first | default('') if ao_rd_names_all | length == 1 else ''))
+                 | list }}
+
+        - name: Assert there is one server to rehearse on
           ansible.builtin.assert:
             that:
-              - ao_rd_group.json.count == 1
-              - ao_rd_hosts.json.count == 1
+              - ao_rd_target | length == 1
             fail_msg: >-
-              Group '{{ ao_rehearse_drift_host_group }}' in '{{ ao_rehearse_drift_inventory }}'
-              {{ 'does not exist' if ao_rd_group.json.count == 0 else 'holds ' ~ ao_rd_hosts.json.count | default('?') ~ ' hosts' }}.
-              A stale host makes the gather job fail. Remove the dead host in AAP.
+              {{ 'Group ' ~ ao_rehearse_drift_host_group ~ ' has no hosts. Build a Linux VM with "Linux Day 1 - 0 Workflow".'
+                 if ao_rd_group_hosts | length == 0
+                 else ('No host named ' ~ ao_rehearse_drift_host if ao_rehearse_drift_host | length > 0
+                       else 'Several Linux VMs are running') ~ '. Choose one with -e ao_rehearse_drift_host=<name>: '
+                      ~ ao_rd_group_hosts | join(', ') }}
             quiet: true
 
         # --- EDA activation ---
+        # A server outside the cluster reports to the event stream, which is a
+        # different activation (#932).
+        - name: Choose the activation this server reports to
+          ansible.builtin.set_fact:
+            ao_rd_activation: >-
+              {{ eda_rulebook_activation_name
+                 if (ao_rd_target[0].variables | from_json).vm_provider | default('ocpvirt') == 'ocpvirt'
+                 else eda_external_activation_name }}
+
         - name: Check the EDA rulebook activation
           ansible.builtin.uri:
-            url: >-
-              https://{{ aap_hostname }}/api/eda/v1/activations/?name={{ eda_rulebook_activation_name | default('Sales Demos - Drift Remediation') | urlencode }}
+            url: "https://{{ aap_hostname }}/api/eda/v1/activations/?name={{ ao_rd_activation | urlencode }}"
             url_username: "{{ aap_username }}"
             url_password: "{{ aap_password }}"
             force_basic_auth: true
             validate_certs: "{{ aap_validate_certs | default(false) | bool }}"
             status_code: 200
-          register: ao_rd_eda
+          register: ao_rd_eda_answer
+
+        # EDA's name filter matches prefixes, so ask for the exact name.
+        - name: Keep the exact activation
+          ansible.builtin.set_fact:
+            ao_rd_eda: "{{ ao_rd_eda_answer.json.results | selectattr('name', 'equalto', ao_rd_activation) | list }}"
 
         - name: Assert the EDA activation is running
           ansible.builtin.assert:
             that:
-              - ao_rd_eda.json.count | default(0) | int > 0
-              - ao_rd_eda.json.results[0].status == 'running'
+              - ao_rd_eda | length == 1
+              - ao_rd_eda[0].status == 'running'
             fail_msg: >-
-              EDA rulebook activation '{{ eda_rulebook_activation_name | default('Sales Demos - Drift Remediation') }}'
-              is {{ 'not found' if ao_rd_eda.json.count | default(0) | int == 0 else ao_rd_eda.json.results[0].status }}.
+              EDA rulebook activation '{{ ao_rd_activation }}' is
+              {{ 'not found' if ao_rd_eda | length == 0 else ao_rd_eda[0].status }}.
               Nothing would catch the drift. Run /sales-demos-config.
             quiet: true
 
@@ -401,7 +429,7 @@
         - name: Ask the guest for its SELinux mode and its drift reporter
           ansible.controller.ad_hoc_command:
             inventory: "{{ ao_rehearse_drift_inventory }}"
-            limit: "{{ ao_rehearse_drift_host_group }}"
+            limit: "{{ ao_rd_target[0].name }}"
             credential: "{{ ao_rehearse_drift_credential }}"
             execution_environment: "{{ ao_rehearse_drift_ee }}"
             module_name: shell
@@ -466,8 +494,8 @@
               - "ao-worker allows {{ aap_hostname }} (#621)"
               - "'{{ ao_rehearse_drift_workflow }}' exists; its credential works (#622)"
               - "LLM: {{ ao_rd_llm_integration[0].name }}, {{ ao_rd_models.json.resources | selectattr('enabled', 'equalto', true) | map(attribute='name') | join(', ') }}, and the workflow uses it"
-              - "EDA activation is running"
-              - "{{ ao_rd_hosts.json.results[0].name }} is reachable, enforcing, and reporting to EDA"
+              - "EDA activation '{{ ao_rd_activation }}' is running"
+              - "{{ ao_rd_target[0].name }} is reachable, enforcing, and reporting to EDA"
               - >-
                 {{ 'No earlier run is waiting for approval' if ao_rd_stale | int == 0
                    else 'WARNING: ' ~ ao_rd_stale ~ ' earlier run(s) still wait for approval. Reject them in AO so the audience sees only one.' }}
@@ -484,7 +512,7 @@
             - name: Switch SELinux to permissive on the guest, once
               ansible.controller.ad_hoc_command:
                 inventory: "{{ ao_rehearse_drift_inventory }}"
-                limit: "{{ ao_rehearse_drift_host_group }}"
+                limit: "{{ ao_rd_target[0].name }}"
                 credential: "{{ ao_rehearse_drift_credential }}"
                 execution_environment: "{{ ao_rehearse_drift_ee }}"
                 module_name: command

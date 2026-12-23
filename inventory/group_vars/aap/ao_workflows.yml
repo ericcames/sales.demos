@@ -190,7 +190,15 @@ ao_workflows:
         name: "Drift remediation"
         type: manual_trigger
         position: {x: -1400, y: -138}
-        parameters: {}
+        # The one server this run is about (#932). EDA's launcher passes the
+        # server that reported the drift; Run in AO uses the default.
+        parameters:
+          input_schema:
+            type: object
+            properties:
+              target_host:
+                type: string
+                default: linuxweb
     nodes:
       - id: activity_gather
         name: gather
@@ -200,7 +208,7 @@ ao_workflows:
         organization: "IT Service Automation"
         credential: "AAP Admin"
         integration: "Ansible Automation Platform"
-        limit: linuxweb
+        limit: "${trigger.target_host}"
         extra_vars:
           demo_facts_notify_eda: "false"
 
@@ -253,6 +261,7 @@ ao_workflows:
         position: {x: 400, y: -141}
         # No period after reason: the model ends its own sentence (#802 showed "..").
         prompt: >-
+          Server: ${activity_gather.artifacts.demo_facts.host}.
           AI drift analysis: ${activity_decide.result.content.reason}
           Proposed fix: ${activity_decide.result.content.template}.
           Approve remediation?
@@ -268,7 +277,7 @@ ao_workflows:
         organization: "IT Service Automation"
         credential: "AAP Admin"
         integration: "Ansible Automation Platform"
-        limit: linuxweb
+        limit: "${trigger.target_host}"
 
       - id: activity_verify
         name: verify
@@ -278,7 +287,7 @@ ao_workflows:
         organization: "IT Service Automation"
         credential: "AAP Admin"
         integration: "Ansible Automation Platform"
-        limit: linuxweb
+        limit: "${trigger.target_host}"
         extra_vars:
           demo_facts_notify_eda: "false"
     edges:

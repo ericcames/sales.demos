@@ -7,14 +7,20 @@
 #
 # Runs as a child of auditd. Reads audit events on stdin, one per line.
 # curl runs in background with --max-time so it never blocks auditd.
+#
+# host is this server's name in AAP's inventory, so the run it starts can be
+# limited to this server (#932).
 
 while read -r line; do
   case "$line" in
     *type=MAC_STATUS*enforcing=0*)
       curl -s --max-time 5 -X POST \
         -H "Content-Type: application/json" \
-        -d "{\"has_investigate\": true, \"host\": \"$(hostname -f)\"}" \
-        "{{ linux_configure_eda_webhook_url }}" &
+{% if linux_configure_eda_outside_cluster | bool %}
+        -H @/etc/audit/eda-drift-reporter.header \
+{% endif %}
+        -d '{"has_investigate": true, "host": "{{ inventory_hostname }}"}' \
+        "{{ linux_configure_eda_report_url }}" &
       ;;
   esac
 done

@@ -286,11 +286,57 @@
            else 'Log in:   run `terraform output -json ssh_commands`; re-provision to have it printed here.' }}
 
 # --- auditd drift reporter (#696) -------------------------------------------
-# The CIS L1 image already runs auditd. This adds an audisp plugin that POSTs
-# to the EDA webhook when SELinux is switched to permissive, making drift
-# detection push-based rather than poll-based.
+# RHEL already runs auditd. This adds an audisp plugin that tells EDA when
+# SELinux is switched to permissive, making drift detection push-based rather
+# than poll-based.
+#
+# Where it reports depends on where the guest is (#932): the webhook inside the
+# cluster, or the event stream from outside it.
+- name: Find the event stream for a guest outside the cluster
+  when:
+    - linux_configure_eda_outside_cluster | bool
+    - linux_configure_eda_event_stream_token | default('', true) not in ['', 'not-configured']
+    - lookup('ansible.builtin.env', 'CONTROLLER_HOST') | length > 0
+  block:
+    - name: Ask EDA for the event stream's address
+      ansible.builtin.uri:
+        url: >-
+          {{ lookup('ansible.builtin.env', 'CONTROLLER_HOST') | regex_replace('/+$', '')
+          }}/api/eda/v1/event-streams/?name={{ linux_configure_eda_event_stream_name | urlencode }}
+        url_username: "{{ lookup('ansible.builtin.env', 'CONTROLLER_USERNAME') }}"
+        url_password: "{{ lookup('ansible.builtin.env', 'CONTROLLER_PASSWORD') }}"
+        force_basic_auth: true
+        validate_certs: false
+      register: linux_configure_event_stream
+      delegate_to: localhost
+      become: false
+
+    - name: Assert the event stream exists
+      ansible.builtin.assert:
+        that:
+          - linux_configure_event_stream.json.results | length == 1
+        fail_msg: >-
+          EDA has no event stream named '{{ linux_configure_eda_event_stream_name }}',
+          so this server could never report drift. Run /sales-demos-config.
+        quiet: true
+
+- name: Choose where this guest reports drift
+  ansible.builtin.set_fact:
+    linux_configure_eda_report_url: >-
+      {{ linux_configure_eda_webhook_url | default('', true)
+         if not (linux_configure_eda_outside_cluster | bool)
+         else ((linux_configure_event_stream.json | default({})).results | default([{}], true) | first).url | default('') }}
+
+- name: Say that this guest will not report drift
+  when: linux_configure_eda_report_url | length == 0
+  ansible.builtin.debug:
+    msg: >-
+      No drift reporter installed: {{
+        'this server is outside the cluster and env_secrets.<env>.eda_event_stream_token is not set'
+        if linux_configure_eda_outside_cluster | bool else 'linux_configure_eda_webhook_url is empty' }}.
+
 - name: Deploy the auditd drift reporter
-  when: linux_configure_eda_webhook_url | default('') | length > 0
+  when: linux_configure_eda_report_url | length > 0
   block:
     - name: Ensure audispd-plugins is installed
       ansible.builtin.dnf:
@@ -306,6 +352,17 @@
         group: root
         mode: "0640"
       notify: Restart auditd
+
+    # In a file, not on curl's command line, where any user could read it in ps.
+    - name: Deploy the event stream token
+      when: linux_configure_eda_outside_cluster | bool
+      ansible.builtin.copy:
+        content: "Authorization: Bearer {{ linux_configure_eda_event_stream_token }}\n"
+        dest: /etc/audit/eda-drift-reporter.header
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
 
     - name: Deploy the dispatcher script
       ansible.builtin.template:

@@ -9,6 +9,10 @@
 # run_job_template targeting the AO launcher. EDA catches, AO orchestrates,
 # AAP executes — the three-product demo. The AAP workflow
 # "Linux Day 2 - Drift Remediation" still exists for direct use.
+#
+# TWO ACTIVATIONS RUN THIS RULEBOOK (#932). One listens on the webhook below,
+# inside the cluster. The other has that source replaced by an AAP event
+# stream, for servers outside the cluster. config.yml creates both.
 # ===========================================================================
 
 - name: Listen for drift events requiring remediation
@@ -25,3 +29,6 @@
         run_job_template:
           name: "Linux Day 2 - Trigger AO Remediation"
           organization: "IT Service Automation"
+          job_args:
+            extra_vars:
+              drift_host: "{{ event.payload.host | default('') }}"
