@@ -34,10 +34,19 @@ Until someone does, the guest stays permissive.
 | AAP is in the SSRF allowlist | the `ao-worker` pod (#621) |
 | The workflow is loaded, and its AAP credential works | AO (#622) |
 | The LLM integration is available, only `litemaas_model` is enabled, and the workflow's agentic step uses it | AO |
-| `linuxweb` holds exactly one host | AAP |
-| The rulebook activation is running | EDA |
+| There is one server to rehearse on: the only host in `linuxweb`, or the one you name | AAP |
+| The rulebook activation that server reports to is running | EDA |
 | The guest answers, is enforcing, and its drift reporter is running under auditd | the guest, over SSH from AAP |
 | Earlier runs still waiting for approval | AO; a warning, not a failure |
+
+## A server on AWS
+
+An OpenShift VM and an AWS VM can run side by side: a run gathers, fixes and
+verifies only the server that reported the drift (#932). A server outside the
+cluster reports to an AAP event stream, which needs
+`env_secrets.<env>.eda_event_stream_token` in the vault, then
+`/sales-demos-config`, **before** the VM is configured. Without it the VM gets
+no reporter, and the preflight says so.
 
 ## Preflight Check
 
@@ -71,6 +80,7 @@ AAP and EDA directly and fails with the fix.
 | Variable | Default | Meaning |
 |---|---|---|
 | `ENV` (inventory limit) | `sandbox` | `sandbox`, `demo`, or `edge` |
+| `ao_rehearse_drift_host` | — | Which server, by its AAP host name. Needed when several Linux VMs are running |
 | `ao_rehearse_drift_run` | `false` | Inject the drift and stop at the approval |
 | `ao_rehearse_drift_report_execution` | — | An execution ID to report on instead |
 | `ao_rehearse_drift_gate_timeout_seconds` | `300` | How long to wait for the approval |
@@ -118,7 +128,8 @@ The playbook's failure messages name the fix. The usual ones:
 | AO refused the AAP credential | It belongs to another AO user (#622) |
 | LLM integration missing, or the wrong model enabled | `playbooks/publish_inference.yml`, then `/sales-demos-orchestrator-workflow` |
 | The agentic step is on an old model | `/sales-demos-orchestrator-workflow` |
-| Group does not exist or holds 0 hosts | Build one with `Linux Day 1 - 0 Workflow` |
+| `linuxweb` has no hosts | Build one with `Linux Day 1 - 0 Workflow` |
+| Several Linux VMs are running | Add `-e ao_rehearse_drift_host=<name>`; the message lists them |
 | EDA activation not found or not running | `/sales-demos-config` |
 | SELinux is already permissive | Launch `Linux Day 2 - Fix SELinux`, then retry |
 | The drift reporter is not running | Launch `Linux Day 1 - Repair` |
