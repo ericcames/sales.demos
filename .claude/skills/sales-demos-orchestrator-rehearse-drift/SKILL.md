@@ -33,7 +33,7 @@ Until someone does, the guest stays permissive.
 |---|---|
 | AAP is in the SSRF allowlist | the `ao-worker` pod (#621) |
 | The workflow is loaded, and its AAP credential works | AO (#622) |
-| The LLM integration is available, with a model enabled | AO |
+| The LLM integration is available, only `litemaas_model` is enabled, and the workflow's agentic step uses it | AO |
 | `linuxweb` holds exactly one host | AAP |
 | The rulebook activation is running | EDA |
 | The guest answers, is enforcing, and its drift reporter is running under auditd | the guest, over SSH from AAP |
@@ -116,7 +116,8 @@ The playbook's failure messages name the fix. The usual ones:
 | ao-worker does not allow AAP | `/sales-demos-orchestrator-config` (#621) |
 | No single workflow named … | `/sales-demos-orchestrator-workflow` |
 | AO refused the AAP credential | It belongs to another AO user (#622) |
-| LLM integration missing, or no enabled model | `playbooks/publish_inference.yml` |
+| LLM integration missing, or the wrong model enabled | `playbooks/publish_inference.yml`, then `/sales-demos-orchestrator-workflow` |
+| The agentic step is on an old model | `/sales-demos-orchestrator-workflow` |
 | Group does not exist or holds 0 hosts | Build one with `Linux Day 1 - 0 Workflow` |
 | EDA activation not found or not running | `/sales-demos-config` |
 | SELinux is already permissive | Launch `Linux Day 2 - Fix SELinux`, then retry |

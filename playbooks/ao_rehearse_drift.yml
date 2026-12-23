@@ -142,7 +142,12 @@
                       if (ao_rd_act.output_data | default({}, true)).decision is defined else '')
                    ~ ((' | evaluated ' ~ ao_rd_act.output_data.evaluated_result)
                       if (ao_rd_act.output_data | default({}, true)).evaluated_result is defined else '')
+                   ~ ((' | AI chose: ' ~ ao_rd_ai.template ~ ' — ' ~ ao_rd_ai.reason)
+                      if ao_rd_ai.template is defined else '')
                  ] }}
+          vars:
+            # The agentic node's answer, in the shape its response_schema asks for.
+            ao_rd_ai: "{{ ((ao_rd_act.output_data | default({}, true)).result | default({}, true)).content | default({}, true) }}"
           loop: "{{ ao_rd_acts.json.resources | default([]) | selectattr('started_at') | sort(attribute='started_at') }}"
           loop_control:
             loop_var: ao_rd_act
@@ -305,13 +310,32 @@
                 status_code: 200
               register: ao_rd_models
 
-            - name: Assert at least one model is enabled
+            # "Any model" is not enough (#722): qwen3-235b was enabled and
+            # available, and failed the agentic step on both runs it was tried.
+            - name: Assert the enabled model is the one this repo asks for
               ansible.builtin.assert:
                 that:
-                  - ao_rd_models.json.resources | selectattr('enabled', 'equalto', true) | list | length > 0
+                  - ao_rd_enabled_models == [litemaas_model]
                 fail_msg: >-
-                  The LLM integration has no enabled models — the agentic node
-                  has nothing to call. Run playbooks/publish_inference.yml.
+                  AO has {{ ao_rd_enabled_models | join(', ') | default('no model', true) }} enabled, and
+                  litemaas_model is {{ litemaas_model }}. Run
+                  playbooks/publish_inference.yml, then playbooks/ao_workflows.yml.
+                quiet: true
+              vars:
+                ao_rd_enabled_models: >-
+                  {{ ao_rd_models.json.resources | selectattr('enabled', 'equalto', true) | map(attribute='name') | list }}
+
+            # The node stores a model ID, so it keeps the old model after a
+            # switch until the workflow is loaded again.
+            - name: Assert the workflow's agentic step uses that model
+              ansible.builtin.assert:
+                that:
+                  - >-
+                    ao_rd_agentic_step.parameters.llm_model_id
+                    in (ao_rd_models.json.resources | selectattr('name', 'equalto', litemaas_model) | map(attribute='id'))
+                fail_msg: >-
+                  The workflow's agentic step is not on {{ litemaas_model }}; it
+                  was loaded before the model changed. Run playbooks/ao_workflows.yml.
                 quiet: true
 
         # --- linuxweb host group ---
@@ -441,7 +465,7 @@
             msg:
               - "ao-worker allows {{ aap_hostname }} (#621)"
               - "'{{ ao_rehearse_drift_workflow }}' exists; its credential works (#622)"
-              - "LLM: {{ ao_rd_llm_integration[0].name }}, {{ ao_rd_models.json.resources | selectattr('enabled', 'equalto', true) | map(attribute='name') | join(', ') }}"
+              - "LLM: {{ ao_rd_llm_integration[0].name }}, {{ ao_rd_models.json.resources | selectattr('enabled', 'equalto', true) | map(attribute='name') | join(', ') }}, and the workflow uses it"
               - "EDA activation is running"
               - "{{ ao_rd_hosts.json.results[0].name }} is reachable, enforcing, and reporting to EDA"
               - >-
