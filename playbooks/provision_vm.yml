@@ -114,8 +114,6 @@
       ansible.builtin.assert:
         that:
           - provision_hypervisor in ['ocpvirt', 'aws']
-          # AWS builds Linux only so far (#244).
-          - provision_hypervisor != 'aws' or provision_os_type == 'linux'
           - provision_size_tier in ['small', 'medium', 'large', 'small-1cpu-2gb', 'medium-1cpu-4gb', 'large-2cpu-6gb']
           - provision_os_type in ['windows', 'linux']
           - provision_name_suffix is match('^[a-z0-9]*$')
@@ -128,7 +126,7 @@
           - (provision_vm_count | int) >= 1
           - (provision_vm_count | int) <= 2
         fail_msg: >-
-          Need hypervisor (ocpvirt, or aws for linux only), vm_size_tier (small|medium|large) and
+          Need hypervisor (ocpvirt|aws), vm_size_tier (small|medium|large) and
           os_type (windows|linux). `both` was removed in #301 — state is keyed
           per OS, so one run builds one OS; run it twice for both.
           Got hypervisor={{ provision_hypervisor }},

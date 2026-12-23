@@ -1179,15 +1179,16 @@ controller_templates_all:
       spec:
         - question_name: Hypervisor
           question_description: >-
-            Which infrastructure provider to provision on. OCP Virt is the
-            default and only provider today; others will be added in later
-            phases of #237.
+            Where to build it. ocpvirt is this cluster; aws is an EC2 instance
+            in the AWS environment that came with this RHDP order, and needs
+            its keys in the vault (#244).
           variable: hypervisor
           type: multiplechoice
           required: true
           default: ocpvirt
           choices:
             - ocpvirt
+            - aws
         - question_name: VM size tier
           question_description: >-
             T-shirt size (2v/4G, 2v/8G, 4v/16G). Windows gets a 60 GiB root
@@ -1267,7 +1268,7 @@ controller_templates_all:
   # removed the dropdown that did it; #301 removed the possibility.
   # ---------------------------------------------------------------------
   - name: "Windows Day 1 - 1 Provision"
-    description: "Build a Windows demo VM from the CIS L1 hardened golden image. Independent of the Linux VM — separate Terraform state."
+    description: "Build a Windows demo VM: from the CIS L1 hardened golden image on OpenShift, or Amazon's image on AWS. Independent of the Linux VM — separate Terraform state."
     labels:
       - windows
       - day-1
@@ -1281,6 +1282,7 @@ controller_templates_all:
     credentials:
       - "Sales Demos - Vault"
       - "Sales Demos - Env Secrets"
+      - "Sales Demos - AWS"
     limit: "{{ aap_env_name }}"
     extra_vars:
       target_env: "{{ aap_env_name }}"
@@ -1294,14 +1296,16 @@ controller_templates_all:
       spec:
         - question_name: Hypervisor
           question_description: >-
-            Which infrastructure provider to provision on. OCP Virt is the
-            default and only provider today.
+            Where to build it. ocpvirt is this cluster; aws is an EC2 instance
+            in the AWS environment that came with this RHDP order, and needs
+            its keys in the vault (#244).
           variable: hypervisor
           type: multiplechoice
           required: true
           default: ocpvirt
           choices:
             - ocpvirt
+            - aws
         - question_name: VM size tier
           question_description: >-
             T-shirt size. Windows gets a 60 GiB root disk regardless of tier —
@@ -1649,6 +1653,7 @@ controller_templates_all:
     credentials:
       - "Sales Demos - Vault"
       - "Sales Demos - Env Secrets"
+      - "Sales Demos - AWS"
     limit: "{{ aap_env_name }}"
     extra_vars:
       target_env: "{{ aap_env_name }}"

@@ -31,7 +31,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{ inventory_hostname_short }} — sales.demos</title>
+<title>{{ inventory_hostname if vm_provider | default('ocpvirt') == 'aws' else inventory_hostname_short }} — sales.demos</title>
 <style>
   :root { color-scheme: light dark; }
   * { box-sizing: border-box; }
@@ -109,7 +109,7 @@
   <h1>{{ windows_configure_message }}</h1>
   <div class="bar"></div>
 
-  <p class="host"><span class="dot"></span>{{ inventory_hostname_short }}</p>
+  <p class="host"><span class="dot"></span>{{ inventory_hostname if vm_provider | default('ocpvirt') == 'aws' else inventory_hostname_short }}</p>
 
   <div class="card">
     <table>
@@ -127,7 +127,7 @@
       <tr><td class="k">Virtualization</td><td class="v">
         {{- windows_configure_virt_type }} ({{ windows_configure_virt_role -}})
       </td></tr>
-      <tr><td class="k">In-cluster address</td><td class="v">{{ ansible_host | default(inventory_hostname) }}</td></tr>
+      <tr><td class="k">{{ 'Public' if vm_provider | default('ocpvirt') == 'aws' else 'In-cluster' }} address</td><td class="v">{{ ansible_host | default(inventory_hostname) }}</td></tr>
       <tr><td class="k">Configured</td><td class="v">{{ ansible_date_time.iso8601 }}</td></tr>
     </table>
   </div>
@@ -148,6 +148,14 @@
       <tr><td class="k">Gathered facts</td><td class="v"><a href="facts.html">What AAP knows about this host</a></td></tr>
     </table>
   </div>
+{% else %}
+  {# Not built from our golden image. Both pages are still published. #}
+  <div class="card">
+    <table>
+      <tr><td class="k">Compliance</td><td class="v"><a href="compliance/report.html">CIS verification report</a></td></tr>
+      <tr><td class="k">Gathered facts</td><td class="v"><a href="facts.html">What AAP knows about this host</a></td></tr>
+    </table>
+  </div>
 {% endif %}
 
   <div class="notice">
@@ -157,7 +165,7 @@
   </div>
 
   <footer>
-    Provisioned by Terraform on Red Hat OpenShift Virtualization &middot;
+    Provisioned by Terraform on {{ windows_configure_platform }} &middot;
     configured by Red Hat Ansible Automation Platform<br>
     {# The close for a technical audience: everything on this page is
        inspectable. The repository is public and holds no customer data. #}

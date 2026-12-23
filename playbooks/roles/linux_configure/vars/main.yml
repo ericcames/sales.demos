@@ -23,11 +23,12 @@
 # resolved when a task uses the value, long after fact gathering.
 # ===========================================================================
 
-# EC2 reports plain "kvm"; the platform is AWS Nitro.
+# EC2 reports plain "kvm", or nothing usable on Windows; the platform is AWS
+# Nitro.
 linux_configure_virt_type: >-
   {{ 'AWS Nitro'
      if ansible_system_vendor | default('') == 'Amazon EC2'
-        and ansible_virtualization_type | default('') == 'kvm'
+        and ansible_virtualization_type | default('NA') in ['kvm', 'NA', '']
      else (ansible_virtualization_type | default('') | trim)
      if (ansible_virtualization_type | default('NA')) not in ['NA', '']
      else 'KVM' }}

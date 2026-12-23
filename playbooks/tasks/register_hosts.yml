@@ -84,7 +84,7 @@
 #
 # So keep what OTHER builds registered, meaning another provider or role, and
 # replace only what an earlier run of THIS build left. A host without
-# vm_provider predates #244 or is Windows, and both are ocpvirt.
+# vm_provider was registered before #244 or #940, and is ocpvirt.
 - name: Read who is in the groups now
   ansible.builtin.uri:
     url: >-
@@ -155,8 +155,10 @@
           vm_size_tier: "{{ item.vm_size_tier }}"
           vm_size_chosen: "{{ item.vm_size_chosen }}"
           web_url: "{{ item.web_url | default('', true) }}"
-          golden_image_source: "{{ quay_windows_image | default('') }}"
-          golden_image_cis_level: "L1"
+          # An AWS guest says "" itself: it is not built from our image.
+          golden_image_source: "{{ item.golden_image_source | default(quay_windows_image | default('')) }}"
+          golden_image_cis_level: "{{ item.golden_image_cis_level | default('L1') }}"
+          vm_provider: "{{ provision_hypervisor }}"
           env_name: "{{ aap_env_name }}"
       loop: "{{ win_inventory | default([]) }}"
       loop_control:

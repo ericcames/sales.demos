@@ -22,6 +22,51 @@
     - name: Connect to AWS and to the Terraform state
       ansible.builtin.include_tasks: tasks/aws_terraform_init.yml
 
+    # WinRM is a password login on a public address, so it is opened only to
+    # the address AAP connects from (#940). Only a job inside the cluster can
+    # find that address; a laptop would open it to the laptop and lock AAP out.
+    - name: Find the address AAP connects from
+      when:
+        - provision_os_type == 'windows'
+        - aws_winrm_allowed_cidrs | default([]) | length == 0
+      block:
+        - name: Check whether this is running in the cluster
+          ansible.builtin.command: getent hosts kubernetes.default.svc.cluster.local
+          register: aws_in_cluster
+          changed_when: false
+          failed_when: false
+
+        - name: Provisioning Windows on AWS runs from AAP, not a laptop
+          ansible.builtin.assert:
+            that:
+              - aws_in_cluster.rc == 0
+            fail_msg: >-
+              Launch "Windows Day 1 - 0 Workflow" in AAP instead, or pass
+              aws_winrm_allowed_cidrs with the address AAP connects from.
+            quiet: true
+
+        - name: Ask what address the internet sees
+          ansible.builtin.uri:
+            url: https://checkip.amazonaws.com/
+            return_content: true
+          register: aws_egress
+          retries: 3
+          delay: 5
+          until: aws_egress is succeeded
+
+        - name: Assert the answer is an address
+          ansible.builtin.assert:
+            that:
+              - aws_egress.content | trim is match('^[0-9]{1,3}([.][0-9]{1,3}){3}$')
+            fail_msg: "checkip.amazonaws.com did not return an IPv4 address."
+            quiet: true
+
+    - name: Choose who may reach WinRM
+      ansible.builtin.set_fact:
+        aws_winrm_cidrs: >-
+          {{ aws_winrm_allowed_cidrs if aws_winrm_allowed_cidrs | default([]) | length > 0
+             else ([(aws_egress.content | trim) ~ '/32'] if provision_os_type == 'windows' else []) }}
+
     - name: Apply Terraform (create or converge the VMs)
       ansible.builtin.command:
         argv:
@@ -39,6 +84,9 @@
           - "-var=name_suffix={{ provision_name_suffix }}"
           - "-var=linux_admin_username={{ linux_admin_username | default('cloud-user') }}"
           - "-var=demo_ssh_public_key={{ demo_ssh_public_key | default('') }}"
+          - "-var=windows_admin_username={{ windows_admin_username | default('demoadmin') }}"
+          - "-var=windows_admin_password={{ windows_admin_password | default('') if provision_os_type == 'windows' else '' }}"
+          - "-var=winrm_allowed_cidrs={{ aws_winrm_cidrs | to_json }}"
         chdir: "{{ aws_terraform_dir }}"
       environment: "{{ aws_tf_env }}"
       no_log: true
@@ -81,9 +129,9 @@
 
     - name: Publish the facts the shared tasks read
       ansible.builtin.set_fact:
-        win_inventory: []
+        win_inventory: "{{ tf.windows_inventory.value | default([], true) }}"
         linux_inventory: "{{ tf.linux_inventory.value | default([], true) }}"
-        vm_inventory: "{{ tf.linux_inventory.value | default([], true) }}"
+        vm_inventory: "{{ tf.linux_inventory.value | default([], true) + tf.windows_inventory.value | default([], true) }}"
         web_urls: "{{ tf.web_urls.value | default([], true) }}"
         cockpit_urls: []
         ssh_commands: "{{ tf.ssh_commands.value | default([], true) }}"

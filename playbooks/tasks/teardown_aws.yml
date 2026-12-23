@@ -32,10 +32,13 @@
       register: tf_output
 
     - name: Remember which hosts to deregister
+      vars:
+        _outputs: "{{ tf_output.stdout | default('{}', true) | from_json }}"
       ansible.builtin.set_fact:
         teardown_hosts: >-
-          {{ ((tf_output.stdout | default('{}', true) | from_json).linux_inventory | default({})).value
-             | default([], true) | map(attribute='aap_host_name') | list }}
+          {{ ((_outputs.linux_inventory | default({})).value | default([], true)
+              + (_outputs.windows_inventory | default({})).value | default([], true))
+             | map(attribute='aap_host_name') | list }}
 
     - name: Destroy the EC2 instances
       # The region comes from the current settings, not from the state, so
