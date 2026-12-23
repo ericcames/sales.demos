@@ -171,7 +171,9 @@ required fields) while any credential uses that type. `injectors` (extra_vars
 mapping) can be changed freely.
 
 ```bash
-HOST=$(grep -oP '(?<=^aap_hostname: ")[^"]+' inventory/group_vars/${ENV:-sandbox}/connection.yml)
+HOST=$(ansible -i inventory --limit "${ENV:-sandbox}" aap -m debug \
+  --vault-id sales.demos@${SALES_DEMOS_VAULT_PASS:-$HOME/secrets/.vault_pass_sales_demos} \
+  -a 'msg={{ aap_hostname }}' 2>/dev/null | sed -n 's/.*"msg": "\(.*\)"/\1/p')
 PW=$(ansible-vault view playbooks/group_vars/all/secrets.yml \
        --vault-id sales.demos@~/secrets/.vault_pass_sales_demos \
      | python3 -c 'import sys,yaml; print(yaml.safe_load(sys.stdin)["env_secrets"]["'${ENV:-sandbox}'"]["aap_password"])')

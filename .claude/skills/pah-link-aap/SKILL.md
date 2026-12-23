@@ -80,8 +80,12 @@ should ever exist. The unlink deletes it.
 ENV=${ENV:-sandbox}
 ./utilities/preflight.sh "$ENV"
 
-# The environment answers at all (RHDP envs expire silently)
-HOST=$(grep -oP '(?<=^aap_hostname: ")[^"]+' inventory/group_vars/$ENV/connection.yml)
+# The environment answers at all (RHDP envs expire silently).
+# Resolve the effective host, so local.yml wins over connection.yml; sed, not
+# grep -P, because macOS grep has no -P (#639).
+HOST=$(ansible -i inventory --limit "$ENV" aap -m debug \
+  --vault-id sales.demos@${SALES_DEMOS_VAULT_PASS:-$HOME/secrets/.vault_pass_sales_demos} \
+  -a 'msg={{ aap_hostname }}' 2>/dev/null | sed -n 's/.*"msg": "\(.*\)"/\1/p')
 curl -sk --max-time 15 "https://$HOST/api/gateway/v1/ping/" \
   | grep -q '"status":"good"' \
   && echo "✅ $ENV reachable ($HOST)" \
@@ -164,7 +168,9 @@ mcp__aap-<env>__credentials_list
 The vault+curl path still works if the MCP server is not registered:
 
 ```bash
-HOST=$(grep -oP '(?<=^aap_hostname: ")[^"]+' inventory/group_vars/sandbox/connection.yml)
+HOST=$(ansible -i inventory --limit "sandbox" aap -m debug \
+  --vault-id sales.demos@${SALES_DEMOS_VAULT_PASS:-$HOME/secrets/.vault_pass_sales_demos} \
+  -a 'msg={{ aap_hostname }}' 2>/dev/null | sed -n 's/.*"msg": "\(.*\)"/\1/p')
 PW=$(ansible-vault view playbooks/group_vars/all/secrets.yml \
        --vault-id sales.demos@~/secrets/.vault_pass_sales_demos \
      | python3 -c 'import sys,yaml; print(yaml.safe_load(sys.stdin)["env_secrets"]["sandbox"]["aap_password"])')
