@@ -25,8 +25,12 @@ PREREQUISITES
 USAGE
     python3 utilities/capture-ao-screenshots.py <env>
 
-    <env> is 'sandbox' or 'demo'.  The script reads the AO Route from the
-    cluster via the kubeconfig, and the admin password from the vault.
+    <env> is any environment with AO installed and a kubeconfig at
+    .kube/<env>.kubeconfig (sandbox, demo, edge, ...).  There is no fixed
+    list: the kubeconfig check and the AO Route lookup reject an environment
+    that cannot work, with a message saying why (#660).  The script reads the
+    AO Route from the cluster via the kubeconfig, and the admin password from
+    the vault.
 
     Screenshots are written to ../sales.demos-docs/docs/images/ by default.
     Override with --output-dir.
@@ -169,8 +173,8 @@ def main():
     parser = argparse.ArgumentParser(
         description="Capture AO screenshots for the demo docs"
     )
-    parser.add_argument("env", choices=["sandbox", "demo"],
-                        help="Target environment")
+    parser.add_argument("env",
+                        help="Target environment, e.g. sandbox, demo or edge")
     parser.add_argument("--output-dir",
                         default="../sales.demos-docs/docs/images",
                         help="Where to write the PNGs (default: %(default)s)")
