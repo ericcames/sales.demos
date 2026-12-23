@@ -190,11 +190,20 @@ case "$SA_TOKEN" in
   *) echo "❌ Derived token has unexpected shape — expected a ServiceAccount JWT (eyJ...)" >&2; exit 1 ;;
 esac
 
-# Belt-and-suspenders: reject non-ASCII (should never happen for a JWT)
-if echo "$SA_TOKEN" | grep -qP '[^\x00-\x7F]'; then
-  echo "❌ Derived token contains non-ASCII characters — this should not happen" >&2
-  exit 1
-fi
+# Belt-and-suspenders: reject anything outside printable ASCII (should never
+# happen for a JWT; #559 was the RHDP portal rendering em dashes into tokens).
+# Portable on purpose (#639): BSD grep on macOS has no -P, and an `if grep -P`
+# read its usage error (exit 2) as "no match", so the check never ran there.
+# The bracket range is POSIX under LC_ALL=C, and exit 2 now fails closed.
+ascii_rc=0
+LC_ALL=C grep -q '[^ -~]' <<<"$SA_TOKEN" || ascii_rc=$?
+case "$ascii_rc" in
+  0) echo "❌ Derived token contains non-ASCII characters — this should not happen" >&2
+     exit 1 ;;
+  1) ;;
+  *) echo "❌ Non-ASCII check on the derived token failed to run (grep exit $ascii_rc)" >&2
+     exit 1 ;;
+esac
 
 echo "✅ Derived long-lived ServiceAccount token for $ENV_NAME"
 
