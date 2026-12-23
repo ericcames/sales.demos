@@ -38,10 +38,9 @@ them at `<vm>.<namespace>.svc.cluster.local`, the headless Service DNS name,
 which resolves **only from inside the cluster**. An AAP execution environment
 pod runs there; your laptop does not.
 
-That is not a soft limit. An unreachable delegate is not a *failed* task, so
-Ansible drops the host and the play ends **before `terraform destroy`** — the
-run exits 4 with `failed=0` while the VM, its Terraform state and its AAP host
-are all still there (#638).
+That is not a soft limit. A guest that cannot be reached is destroyed anyway
+(#644), so a laptop run would leave every subscription and Insights host behind
+(#638).
 
 So the playbook now checks the resolver up front and stops with a message
 naming the job template, having destroyed nothing. Windows is unaffected: its
@@ -194,9 +193,9 @@ recap only says the tasks ran.
 - **`UNREACHABLE` on `Disconnect the guest from Insights`** — cluster DNS
   resolved but that particular guest did not answer on port 22: it is stopped,
   already deleted, or the `Sales Demos - Linux Machine` credential is missing
-  from the template. An unreachable delegate still ends the play before
-  `terraform destroy`, so the VMs survive. Fix the guest or the credential and
-  re-run; it is idempotent.
+  from the template. The VM is destroyed anyway (#644), and the end of the job
+  names each guest that may still be registered. Remove those at
+  console.redhat.com. If every guest is listed, check the credential.
 - **`terraform init` errors** — the backend needs the same `secret_suffix` the
   provisioning run wrote. Pointing it elsewhere finds an empty state, reports
   success, and leaves every VM running.

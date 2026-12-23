@@ -18,10 +18,10 @@
 #   5. Deregister hosts from AAP inventory
 #
 # STEP 2 IS WHY TEARDOWN IS AAP-ONLY (#638). It delegates over SSH to the
-# guests' in-cluster Service DNS names, which no laptop can resolve, and an
-# UNREACHABLE delegate ends the play before step 3 ever runs. teardown.yml
-# enforces that with a fail-fast guard before it includes this file; the guard
-# is Linux-only because this delegation is.
+# guests' in-cluster Service DNS names, which no laptop can resolve, so a
+# laptop would leave every guest registered. teardown.yml enforces that with a
+# fail-fast guard before it includes this file; the guard is Linux-only because
+# this delegation is.
 #
 # Reads play-level vars: ocpvirt_*, provision_*, aap_env_name, and the
 # group_vars connection values.
@@ -244,14 +244,22 @@
         label: "{{ item.host }}"
 
     # --- Give the entitlement back BEFORE destroying -------------------
+    # BEST EFFORT, AND IT MUST NOT STOP THE DESTROY (#644). A guest that is
+    # stopped, already deleted or refusing the credential is UNREACHABLE, which
+    # is not a failure: `failed_when: false` does not cover it, and without
+    # ignore_unreachable the play ends here with every VM still running.
+    #
+    # A stopped guest is not started just to unregister it: that boots an old
+    # VM in the middle of a sweep. What may stay registered is named instead.
     - name: Disconnect the guest from Insights
       ansible.builtin.command: insights-client --unregister
       delegate_to: "{{ item }}"
       become: true
       loop: "{{ groups['teardown_guests_' ~ provision_vm_role] | default([]) }}"
       register: teardown_insights
-      changed_when: teardown_insights.rc == 0
+      changed_when: teardown_insights.rc | default(1) == 0
       failed_when: false
+      ignore_unreachable: true
 
     - name: Unregister the guest from the Red Hat CDN
       ansible.builtin.command: subscription-manager unregister
@@ -259,16 +267,47 @@
       become: true
       loop: "{{ groups['teardown_guests_' ~ provision_vm_role] | default([]) }}"
       register: teardown_unregister
-      changed_when: teardown_unregister.rc == 0
+      changed_when: teardown_unregister.rc | default(1) == 0
       failed_when: false
+      ignore_unreachable: true
+
+    # Both commands exit non-zero on a guest that was never registered and say
+    # "not registered". Nothing lingers there, so it is not reported.
+    - name: Work out which guests may still be registered
+      ansible.builtin.set_fact:
+        teardown_role_unreleased: >-
+          {%- set ns = namespace(rows=[]) -%}
+          {%- for guest in groups['teardown_guests_' ~ provision_vm_role] | default([]) -%}
+          {%- set tries = (teardown_insights.results + teardown_unregister.results)
+                | selectattr('item', 'equalto', guest) | list -%}
+          {%- if tries | selectattr('unreachable', 'defined') | selectattr('unreachable') | list -%}
+          {%- set ns.rows = ns.rows + [guest ~ ' (could not connect)'] -%}
+          {%- else -%}
+          {%- set bad = namespace(cmds=[]) -%}
+          {%- for t in tries if t.rc | default(1) != 0
+                and 'not registered' not in (t.stdout | default('') ~ t.stderr | default('')) | lower -%}
+          {%- set bad.cmds = bad.cmds + [(t.cmd | default(['command'], true) | first)
+                ~ ' exited ' ~ t.rc | default('?')] -%}
+          {%- endfor -%}
+          {%- if bad.cmds -%}
+          {%- set ns.rows = ns.rows + [guest ~ ' (' ~ (bad.cmds | join(', ')) ~ ')'] -%}
+          {%- endif -%}
+          {%- endif -%}
+          {%- endfor -%}
+          {{ ns.rows }}
 
     - name: Report what was released
       ansible.builtin.debug:
         msg: >-
-          {{ 'Released the subscription and removed the Insights host.'
-             if (teardown_unregister.results | default([]) | selectattr('rc', 'equalto', 0) | list | length) > 0
-             else 'WARNING: could not unregister the guest — the subscription and Insights host will linger. Remove them at console.redhat.com.' }}
+          {{ 'Every guest is unregistered from Red Hat and Insights.' if not teardown_role_unreleased
+             else 'WARNING: could not unregister ' ~ (teardown_role_unreleased | join(', ')) ~
+                  '. Destroying anyway.' }}
       when: groups['teardown_guests_' ~ provision_vm_role] | default([]) | length > 0
+
+    # Accumulates over the roles; teardown.yml reports it at the very end.
+    - name: Remember the guests that could not be unregistered
+      ansible.builtin.set_fact:
+        teardown_unreleased: "{{ teardown_unreleased | default([]) + teardown_role_unreleased }}"
 
     - name: Destroy the VMs
       ansible.builtin.command:
