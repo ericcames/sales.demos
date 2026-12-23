@@ -76,6 +76,47 @@
 # A LOOP RATHER THAN A `when: ... is mapping` BLOCK (#389). An empty list is
 # already a no-op, so the "no Windows in this run" case needs no condition of
 # its own — which is why the outputs return [] rather than null.
+# A GROUP'S `hosts` LIST REPLACES ITS MEMBERS (#932). Passing only this run's
+# hosts emptied the group of every other build: an AWS server pushed the
+# OpenShift one out, and a db farm pushed out a web farm. preserve_existing_hosts
+# is not the answer either, because lowering vm_count destroys VMs and their
+# hosts would stay in the group and fail every later job.
+#
+# So keep what OTHER builds registered, meaning another provider or role, and
+# replace only what an earlier run of THIS build left. A host without
+# vm_provider predates #244 or is Windows, and both are ocpvirt.
+- name: Read who is in the groups now
+  ansible.builtin.uri:
+    url: >-
+      {{ provision_aap_url }}/api/controller/v2/hosts/?groups__name={{ item | urlencode
+      }}&inventory__name={{ provision_aap_inventory | urlencode }}&page_size=200
+    url_username: "{{ provision_aap_user }}"
+    url_password: "{{ provision_aap_pass }}"
+    force_basic_auth: true
+    validate_certs: "{{ aap_validate_certs | default(false) }}"
+  loop:
+    - "{{ provision_windows_group }}"
+    - "{{ provision_linux_group }}"
+  register: _group_hosts_now
+
+- name: Keep the hosts other builds registered
+  ansible.builtin.set_fact:
+    _group_hosts_kept: "{{ (_group_hosts_kept | default({})) | combine({item.item: _others}) }}"
+  vars:
+    _others: >-
+      {%- set ns = namespace(names=[]) -%}
+      {%- for h in item.json.results -%}
+      {%- set v = h.variables | default('{}', true) | from_yaml -%}
+      {%- if v.vm_provider | default('ocpvirt') != provision_hypervisor
+             or v.vm_role | default('') != provision_vm_role -%}
+      {%- set ns.names = ns.names + [h.name] -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ ns.names }}
+  loop: "{{ _group_hosts_now.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
 - name: Register the Windows VMs
   block:
     - name: Add each Windows VM as a host
@@ -133,7 +174,7 @@
         request_timeout: "{{ provision_request_timeout }}"
         name: "{{ provision_windows_group }}"
         inventory: "{{ provision_aap_inventory }}"
-        hosts: "{{ win_inventory | map(attribute='aap_host_name') | list }}"
+        hosts: "{{ (_group_hosts_kept[provision_windows_group] + (win_inventory | map(attribute='aap_host_name') | list)) | unique }}"
         state: present
 
 # --- Linux ---------------------------------------------------------
@@ -183,5 +224,5 @@
         request_timeout: "{{ provision_request_timeout }}"
         name: "{{ provision_linux_group }}"
         inventory: "{{ provision_aap_inventory }}"
-        hosts: "{{ linux_inventory | map(attribute='aap_host_name') | list }}"
+        hosts: "{{ (_group_hosts_kept[provision_linux_group] + (linux_inventory | map(attribute='aap_host_name') | list)) | unique }}"
         state: present

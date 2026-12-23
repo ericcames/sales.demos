@@ -157,7 +157,7 @@ else
       NEW_AWS_ACCESS_KEY_ID="$NEW_AWS_ACCESS_KEY_ID" \
       NEW_AWS_SECRET_ACCESS_KEY="$NEW_AWS_SECRET_ACCESS_KEY" \
       python3 -c "
-import sys, yaml, os
+import secrets, sys, yaml, os
 data = yaml.safe_load(sys.stdin)
 env = data.setdefault('env_secrets', {}).setdefault(os.environ['ENV_NAME'], {})
 for key, var in (('aap_password', 'NEW_AAP_PASSWORD'),
@@ -166,6 +166,9 @@ for key, var in (('aap_password', 'NEW_AAP_PASSWORD'),
                  ('aws_secret_access_key', 'NEW_AWS_SECRET_ACCESS_KEY')):
     if os.environ[var]:
         env[key] = os.environ[var]
+# Made up here, not typed: nothing outside this environment knows it (#932).
+if 'CHANGEME' in str(env.get('eda_event_stream_token') or 'CHANGEME'):
+    env['eda_event_stream_token'] = secrets.token_hex(32)
 if os.environ['NEW_LITEMAAS_API_KEY']:
     data['litemaas_api_key'] = os.environ['NEW_LITEMAAS_API_KEY']
 yaml.dump(data, sys.stdout, default_flow_style=False, sort_keys=False, width=200)

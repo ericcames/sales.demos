@@ -34,6 +34,8 @@
     ao_api_retries: 30
     ao_api_delay: 10
     ao_trigger_workflow: "Linux Day 2 - Drift Remediation (as code)"
+    # The server that reported the drift. EDA passes it; empty means every host.
+    ao_drift_host: "{{ drift_host | default('', true) }}"
 
   tasks:
     - name: Assert the environment is unambiguous
@@ -85,6 +87,42 @@
         status_code: 200
       register: _ao_wf
 
+    # drift_host comes from an event, and the webhook has no authentication, so
+    # it is only ever used to PICK a host AAP already has in the group. Passed
+    # on unchecked, "all" would be a valid limit (#932).
+    - name: List the Linux demo VMs
+      when: ao_drift_host | length > 0
+      ansible.builtin.uri:
+        url: "https://{{ aap_hostname }}/api/controller/v2/hosts/?groups__name=linuxweb&inventory__name=Sales+Demo+VMs&page_size=200"
+        url_username: "{{ aap_username }}"
+        url_password: "{{ aap_password }}"
+        force_basic_auth: true
+        validate_certs: "{{ aap_validate_certs | default(false) | bool }}"
+        status_code: 200
+      register: _ao_drift_hosts
+
+    # A reporter installed before #932 sends the VM's in-cluster address, which
+    # AAP keeps as ansible_host.
+    - name: Find the server that reported the drift
+      when: ao_drift_host | length > 0
+      ansible.builtin.set_fact:
+        _ao_drift_targets: >-
+          {{ _ao_drift_hosts.json.results | selectattr('name', 'equalto', ao_drift_host) | map(attribute='name') | list
+             + (_ao_drift_hosts.json.results | rejectattr('name', 'equalto', ao_drift_host)
+                | selectattr('variables', 'contains', '"ansible_host": "' ~ ao_drift_host ~ '"')
+                | map(attribute='name') | list) }}
+
+    - name: Assert AAP knows that server
+      when: ao_drift_host | length > 0
+      ansible.builtin.assert:
+        that:
+          - _ao_drift_targets | length == 1
+        fail_msg: >-
+          Drift was reported by '{{ ao_drift_host }}', which matches
+          {{ _ao_drift_targets | length }} hosts in the linuxweb group. Nothing
+          was started.
+        quiet: true
+
     - name: Start the workflow
       ansible.builtin.uri:
         url: "{{ ao_url }}/api/v1/executions"
@@ -94,7 +132,7 @@
           workflow_id: "{{ _ao_wf.json.id }}"
           trigger_node_id: "{{ _ao_wf.json.version.workflow_definition.triggers[0].id }}"
           use_published: false
-          input_data: {}
+          input_data: "{{ {'target_host': _ao_drift_targets[0]} if _ao_drift_targets is defined else {} }}"
         headers: "{{ ao_auth_header }}"
         validate_certs: false
         status_code: [200, 201, 202]
@@ -107,4 +145,5 @@
           - "AO drift remediation workflow started."
           - "Execution ID: {{ _ao_execution.json.id }}"
           - "Workflow: {{ ao_trigger_workflow }}"
+          - "Server: {{ _ao_drift_targets[0] if _ao_drift_targets is defined else 'every host in linuxweb (no server named)' }}"
           - "AO URL: {{ ao_url }}"

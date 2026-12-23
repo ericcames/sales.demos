@@ -117,3 +117,11 @@ linux_configure_golden_image_pipeline_url: "https://github.com/ericcames/image.b
 # is in sales-demos-<env>, the EDA service is in the aap namespace, so use:
 #   http://sales-demos---drift-remediation.aap.svc.cluster.local:5000/endpoint
 linux_configure_eda_webhook_url: ""
+
+# A guest OUTSIDE the cluster cannot reach that Service (#932). It reports to
+# EDA's event stream at AAP's public address instead, with a token. AAP
+# supplies the token through the "Sales Demos - EDA Event Stream" credential
+# and the address is looked up at run time, because EDA generates it.
+linux_configure_eda_outside_cluster: "{{ vm_provider | default('ocpvirt') != 'ocpvirt' }}"
+linux_configure_eda_event_stream_name: "Sales Demos - Drift Reports"
+linux_configure_eda_event_stream_token: ""
