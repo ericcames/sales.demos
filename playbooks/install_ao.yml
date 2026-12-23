@@ -42,7 +42,9 @@
 #
 # THE FOURTH ARRIVED WITH OPERATOR v2026.8 (#926): the execution plane database.
 # The CRD marks executionPlaneDatabase optional "for CRD upgrade safety", and
-# the operator still refuses to create a single pod without its secret.
+# the operator still refuses to create a single pod without its secret. Its name
+# is fixed too: literally `execution_plane`. Any other name fails the migration
+# with `database "execution_plane" does not exist`.
 # ===========================================================================
 
 - name: Install Automation Orchestrator and its PostgreSQL
@@ -81,7 +83,9 @@
     # FIXED BY TEMPORAL, NOT BY US. See the header — this name is hardcoded in
     # the Temporal visibility store and is not derived from ao_db_temporal_name.
     ao_db_visibility_name: "temporal_visibility"
-    ao_db_execution_plane_name: "ao_execution_plane"
+    # FIXED BY THE OPERATOR, NOT BY US. Its migration runs a literal
+    # `REVOKE CONNECT ON DATABASE execution_plane`, whatever the secret says.
+    ao_db_execution_plane_name: "execution_plane"
 
     ao_catalog_source_namespace: "openshift-marketplace"
     ao_wait_retries: 60
@@ -305,7 +309,7 @@
       loop:
         - {resource: "ao-temporal", db: "{{ ao_db_temporal_name }}"}
         - {resource: "temporal-visibility", db: "{{ ao_db_visibility_name }}"}
-        - {resource: "ao-execution-plane", db: "{{ ao_db_execution_plane_name }}"}
+        - {resource: "execution-plane", db: "{{ ao_db_execution_plane_name }}"}
       loop_control:
         label: "{{ item.db }}"
 

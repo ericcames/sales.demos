@@ -64,7 +64,8 @@ temporal database. Nothing in the CRD, the sample CR, or the operator
 description mentions it.
 
 Since operator v2026.8 a fourth is needed too, for the **execution plane**
-(#926). The CRD calls it optional, but the operator creates no pods without it.
+(#926). The CRD calls it optional, but the operator creates no pods without it. Its name
+is fixed as well, literally `execution_plane`.
 The playbook creates all four. **Do not remove any because the CRD only asks
 for two.**
 
