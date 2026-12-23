@@ -26,6 +26,8 @@
 # `Sales Demo VMs`, and AAP locks the hosts of the inventory a running job is
 # using — a job cannot delete hosts out from under itself. `Sales Demo VMs -
 # Control` exists empty for exactly this. dc1.azure hit the same wall as AB#73.
+# Any OTHER job on `Sales Demo VMs` holds the same lock, so
+# tasks/deregister_hosts.yml waits for those to finish (#616).
 # ===========================================================================
 
 - name: Phase 3 — destroy the demo VMs and deregister them from AAP
@@ -67,6 +69,13 @@
     teardown_all_roles: "{{ all_roles | default(false) | bool }}"
 
     provision_aap_inventory: "{{ provision_inventory | default('Sales Demo VMs') }}"
+    # The same two groups provision_vm.yml registers into.
+    provision_windows_group: windemo
+    provision_linux_group: linuxweb
+
+    # How long to wait for other jobs on that inventory before giving up on
+    # deregistering (#616). The VMs are already destroyed by then.
+    teardown_lock_wait_minutes: 30
 
     # --- AAP, from connection.yml or an AAP Controller credential -----------
     provision_aap_host: >-
@@ -248,3 +257,15 @@
       loop: "{{ teardown_roles }}"
       loop_control:
         loop_var: teardown_role
+
+    # LAST ON PURPOSE (#616): every role has been destroyed by now, so a host
+    # AAP would not release cannot keep another role's VMs running.
+    - name: Fail if AAP still has hosts whose VMs are gone
+      when: teardown_left_behind | default([]) | length > 0
+      ansible.builtin.fail:
+        msg: >-
+          The VMs were destroyed, but AAP still lists
+          {{ teardown_left_behind | length }} of their hosts.
+          {{ teardown_left_behind | join(' | ') }}.
+          Wait for those jobs to finish, then run this same teardown again. That
+          is safe: nothing is left to destroy, and it removes these hosts.

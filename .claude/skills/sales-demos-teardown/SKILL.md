@@ -126,6 +126,12 @@ Teardown is the only template that runs against `Sales Demo VMs - Control`,
 because it deletes hosts from `Sales Demo VMs` and AAP locks the hosts of the
 inventory a running job is using.
 
+**Any other job on `Sales Demo VMs` holds the same lock** (#616). Teardown
+destroys the VMs first, then waits up to 30 minutes for those jobs to finish
+(`teardown_lock_wait_minutes` in the extra vars changes that). If one is still running,
+the teardown fails and names it. Run the same teardown again afterwards: it is
+safe, and it removes the hosts the first run left behind.
+
 ### Windows, from a laptop
 
 A Windows teardown never reaches into a guest, so it has no in-cluster
