@@ -200,9 +200,9 @@ resource "kubernetes_manifest" "linux_vm" {
 # private quay repository and takes ownership of that placeholder — the same
 # mechanism that keeps rhel9 populated.
 #
-# UNLINKED, os_type=windows or both still creates the VM and it waits forever
-# on a DataVolume that never imports. provision_vm.yml preflights the
-# DataSource and warns rather than refusing, so this stays a soft failure.
+# UNLINKED, this module would still create the VM, and it would wait forever on
+# a DataVolume that never imports. provision_vm.yml checks the DataSource and
+# fails before Terraform runs (#615); a bare `terraform apply` has no such check.
 #
 # Building and publishing the image itself is ericcames/image.builder.pipeline#24.
 # ---------------------------------------------------------------------------

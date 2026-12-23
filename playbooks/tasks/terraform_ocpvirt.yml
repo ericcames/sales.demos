@@ -52,24 +52,31 @@
     K8S_AUTH_API_KEY: "{{ ocpvirt_api_token }}"
     K8S_AUTH_VERIFY_SSL: "{{ openshift_validate_certs | default(false) | bool }}"
   register: ocpvirt_win_ds
-  when: provision_os_type in ['windows', 'both']
+  when: provision_os_type == 'windows'
 
-- name: Warn if the Windows boot source is not populated
-  ansible.builtin.debug:
-    msg: >-
-      os_type={{ provision_os_type }} includes Windows, but DataSource
-      '{{ ocpvirt_windows_datasource }}' in {{ ocpvirt_datasource_namespace }}
-      is not Ready — CNV ships it as an empty placeholder. The VM will be
-      created and will NOT boot; it waits forever on a DataVolume that never
-      imports. Link this environment to a published golden image first:
-      playbooks/link_windows_image.yml, or the ocpvirt-windows-image skill.
-  when:
-    - provision_os_type in ['windows', 'both']
-    - >-
-      (ocpvirt_win_ds.resources | default([]) | length == 0)
-      or (ocpvirt_win_ds.resources[0].status.conditions | default([])
-          | selectattr('type', 'equalto', 'Ready')
-          | selectattr('status', 'equalto', 'True') | list | length == 0)
+# THIS FAILS, IT DOES NOT WARN (#615). It used to be a debug, so the job went
+# green, the VM never started, and the next job failed 15 minutes later with
+# what read as a DNS error. It runs before anything is created, so there is
+# nothing to tear down.
+- name: Assert the Windows boot source is populated
+  when: provision_os_type == 'windows'
+  ansible.builtin.assert:
+    that:
+      - >-
+        ocpvirt_win_ds.resources | default([])
+        | map(attribute='status.conditions', default=[]) | flatten
+        | selectattr('type', 'equalto', 'Ready')
+        | selectattr('status', 'equalto', 'True') | list | length > 0
+    fail_msg: >-
+      DataSource '{{ ocpvirt_windows_datasource }}' in
+      {{ ocpvirt_datasource_namespace }} on {{ aap_env_name }} is not Ready, so
+      a Windows VM would be created and never boot. Nothing has been created.
+      OpenShift Virtualization ships this DataSource empty; link it to the
+      published golden image, then run this again. From AAP: launch
+      "Golden Image - Link Windows 2022 CIS L1". From Claude Code:
+      /sales-demos-windows-image. If the link was started recently, its import
+      may still be running.
+    quiet: true
 
 - name: Report the target
   ansible.builtin.debug:
