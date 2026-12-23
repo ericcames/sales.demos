@@ -16,6 +16,7 @@ output "linux_inventory" {
     for i, vm in aws_instance.linux : {
       host           = vm.public_dns
       ansible_host   = vm.public_dns
+      private_ip     = vm.private_ip # the BIG-IP pool member address
       ansible_user   = var.linux_admin_username
       vm_name        = local.vm_names[i]
       vm_role        = var.vm_role
@@ -72,4 +73,18 @@ output "ssh_commands" {
 output "ami_name" {
   description = "Newest matching marketplace image. A VM built earlier keeps its own."
   value       = data.aws_ami.os.name
+}
+
+output "bigip" {
+  description = "The BIG-IP, or null. vip_private is what the virtual server listens on; vip_public is what a browser opens."
+  value = var.bigip_enabled ? {
+    host          = aws_instance.bigip[0].public_dns
+    admin_url     = "https://${aws_instance.bigip[0].public_dns}:8443"
+    private_ip    = local.bigip_private_ip
+    vip_private   = local.bigip_vip
+    vip_public    = aws_eip.bigip[0].public_ip
+    vip_url       = "https://${aws_eip.bigip[0].public_dns}"
+    instance_type = aws_instance.bigip[0].instance_type
+    image         = data.aws_ami.bigip[0].name
+  } : null
 }

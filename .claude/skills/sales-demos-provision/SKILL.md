@@ -24,6 +24,8 @@ debugging a run without the controller in the way.
 |---|---|---|
 | `hypervisor` | `ocpvirt`, `aws` | `ocpvirt` |
 | `rdp_from` | one IPv4 address, Windows on AWS only | empty (Remote Desktop closed) |
+| `bigip` | `true`, `false`, Linux on AWS only | `false` |
+| `bigip_admin_from` | one IPv4 address | on a laptop, its own; from AAP, empty (only AAP gets in) |
 | `vm_size_tier` | `small`, `medium`, `large` | `small` |
 | `os_type` | `linux`, `windows`, `both` | `linux` |
 | `vm_role` | `web`, `db`, `app` (1-8 lowercase alphanumeric) | `web` |
@@ -59,6 +61,14 @@ address alone. AAP signs in as `demoadmin`; a person signs in with Remote Deskto
 as `cloud-user`, using the environment's `windows_admin_password`. Set `rdp_from`
 to your own address (<https://checkip.amazonaws.com>). To change it, run
 `Windows Day 1 - 1 Provision` again; the server is not rebuilt.
+
+**`bigip=true` adds an F5 BIG-IP on AWS (#954)**, in the web servers' VPC and state,
+so the same teardown removes it. **It costs money every hour, on top of the
+servers.** The AWS account must first accept the F5 terms; the run stops and
+prints the link if it has not. Build it from AAP, because the admin page opens to
+AAP's address. Set `bigip_admin_from` to your own address to open it in your
+browser too. Give it a `vm_role` of its own: running the same role again without
+`bigip=true` removes the BIG-IP.
 
 **`os_type=windows` on OpenShift requires that the environment is linked to the
 published CIS L1 hardened Windows golden image.** CNV ships `win2k22` as an empty
