@@ -12,6 +12,11 @@ linux_configure_platform: >-
   {{ 'Amazon Web Services' if vm_provider | default('ocpvirt') == 'aws'
      else 'Red Hat OpenShift Virtualization' }}
 
+# The name an AWS server is given and shows on its page (#936). Empty elsewhere:
+# an OpenShift Virtualization guest already gets its name from cloud-init.
+linux_configure_aws_hostname: >-
+  {{ vm_name | default('') if vm_provider | default('ocpvirt') == 'aws' else '' }}
+
 # Shown in the "this VM is temporary" notice. Kept in step BY HAND with the
 # schedules in inventory/group_vars/<env>/controller_schedules.yml — sandbox
 # tears down at 6 PM and 10 PM, demo at 6 PM, both America/Phoenix. If those

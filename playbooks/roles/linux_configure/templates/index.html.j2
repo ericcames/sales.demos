@@ -94,7 +94,7 @@
   <h1>{{ linux_configure_message }}</h1>
   <div class="bar"></div>
 
-  <p class="host"><span class="dot"></span>{{ inventory_hostname_short }}</p>
+  <p class="host"><span class="dot"></span>{{ linux_configure_aws_hostname | default('', true) or inventory_hostname_short }}</p>
 
   <div class="card">
     <table>
