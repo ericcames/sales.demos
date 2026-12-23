@@ -1355,6 +1355,16 @@ controller_templates_all:
           default: 1
           min: 1
           max: 2
+        - question_name: Remote Desktop from (AWS only)
+          question_description: >-
+            Your internet address, to open Remote Desktop to it alone. Find it
+            at https://checkip.amazonaws.com. Leave it empty to keep Remote
+            Desktop closed. To change it later, launch Windows Day 1 - 1
+            Provision again with the new address; the server is not rebuilt.
+          variable: rdp_from
+          type: text
+          required: false
+          default: ""
 
   # ---------------------------------------------------------------------
   # Node 2. Windows Update, in the slot Linux uses for CDN registration.

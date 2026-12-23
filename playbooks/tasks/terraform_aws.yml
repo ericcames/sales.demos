@@ -87,6 +87,7 @@
           - "-var=windows_admin_username={{ windows_admin_username | default('demoadmin') }}"
           - "-var=windows_admin_password={{ windows_admin_password | default('') if provision_os_type == 'windows' else '' }}"
           - "-var=winrm_allowed_cidrs={{ aws_winrm_cidrs | to_json }}"
+          - "-var=rdp_allowed_cidrs={{ ([provision_rdp_from ~ '/32'] if provision_rdp_from | length > 0 else []) | to_json }}"
         chdir: "{{ aws_terraform_dir }}"
       environment: "{{ aws_tf_env }}"
       no_log: true

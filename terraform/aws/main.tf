@@ -8,7 +8,7 @@
 # THESE GUESTS HAVE PUBLIC ADDRESSES, unlike the OCP Virt ones. So: SSH is
 # key-only, no password is set on a Linux guest, IMDSv2 is required, and Cockpit
 # (password login on 9090) is not opened. Windows does log in with a password,
-# so WinRM is open only to winrm_allowed_cidrs, and RDP not at all (#940).
+# so WinRM is open only to AAP, and RDP only to an address given at launch (#940).
 # ---------------------------------------------------------------------------
 
 locals {
@@ -115,6 +115,17 @@ resource "aws_security_group" "demo" {
       to_port     = 5986
       protocol    = "tcp"
       cidr_blocks = var.winrm_allowed_cidrs
+    }
+  }
+
+  dynamic "ingress" {
+    for_each = local.is_windows && length(var.rdp_allowed_cidrs) > 0 ? [1] : []
+    content {
+      description = "Remote Desktop, from the presenter only"
+      from_port   = 3389
+      to_port     = 3389
+      protocol    = "tcp"
+      cidr_blocks = var.rdp_allowed_cidrs
     }
   }
 

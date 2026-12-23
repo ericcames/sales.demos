@@ -76,33 +76,22 @@ windows_configure_legal_notice: true
 windows_configure_banner_owner: "Red Hat, Inc."
 windows_configure_legal_caption: "AUTHORIZED ACCESS ONLY"
 
-# --- Demo local account -----------------------------------------------------
-# A second local account, so the demo has something to show in Computer
-# Management and Day 2 has an account to audit. Off by default: it is not
-# needed to turn the Route green, and an account nobody asked for is one more
-# thing to explain.
+# --- Remote Desktop account (#940) ------------------------------------------
+# The account a PERSON signs in with, named like the Linux one. AAP keeps its
+# own, demoadmin. Created on AWS only: the OpenShift guests are CIS hardened,
+# and Remote Desktop to them goes through `virtctl port-forward`.
 #
-# NOTHING HERE RELAXES PASSWORD COMPLEXITY, and the source role in
-# aap.dailydemo.windows did (`PasswordComplexity: 0`, machine-wide, never
-# restored). That would have failed CIS rule 1.1.5 on the compliance node
-# running immediately after this one — the demo breaking its own next step.
-# The answer is a compliant password, not a lowered bar.
-#
-# NOT IN Administrators, and that too is a change from the source role, which
-# put every account it created there. CIS rule 18.4.1 sets
-# LocalAccountTokenFilterPolicy to 0, which strips the admin token from a
-# non-built-in local account arriving over the network — so a second local
-# administrator would be an administrator that cannot administer anything
-# remotely, which is worse than not having one. `Users` is honest.
-windows_configure_create_demo_user: false
-windows_configure_demo_user: "demouser"
+# An administrator, as cloud-user is through sudo on Linux. Its password is the
+# environment's windows_admin_password, 14 characters or more (CIS 1.1.4).
+# Nothing here relaxes password complexity, which would fail CIS 1.1.5.
+windows_configure_create_demo_user: "{{ vm_provider | default('ocpvirt') == 'aws' }}"
+windows_configure_demo_user: "cloud-user"
 windows_configure_demo_user_groups:
   - Users
-windows_configure_demo_user_description: "Demo account created by sales.demos roles/windows_configure"
-# No default. Set it from the vault or a survey when
-# windows_configure_create_demo_user is true; the role asserts it is present
-# and at least 14 characters, which is what CIS rule 1.1.4 requires.
-windows_configure_demo_user_password: ""
+  - Administrators
+  - Remote Desktop Users
+windows_configure_demo_user_description: "Remote Desktop account created by sales.demos roles/windows_configure"
+windows_configure_demo_user_password: "{{ windows_admin_password | default('') }}"
 
 # --- URLs carried from provisioning -----------------------------------------
 # HOST VARIABLES set by playbooks/tasks/register_hosts.yml (#340 part 1). The

@@ -109,3 +109,14 @@ variable "winrm_allowed_cidrs" {
   type        = list(string)
   default     = []
 }
+
+variable "rdp_allowed_cidrs" {
+  description = "Source ranges allowed to reach Remote Desktop. Empty keeps it closed."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for c in var.rdp_allowed_cidrs : endswith(c, "/32")])
+    error_message = "rdp_allowed_cidrs takes single addresses (/32) only."
+  }
+}
