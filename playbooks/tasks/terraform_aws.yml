@@ -1,0 +1,97 @@
+---
+# ===========================================================================
+# terraform_aws.yml — AWS EC2 provider for provision_vm.yml. Issue #244.
+#
+# CALLER: provision_vm.yml, via tasks/terraform_{{ hypervisor }}.yml. Sets the
+# same facts as terraform_ocpvirt.yml: tf, linux_inventory, win_inventory,
+# vm_inventory, web_urls, cockpit_urls, ssh_commands.
+#
+# The same CLI idiom as terraform_ocpvirt.yml, decided on #244.
+# ===========================================================================
+
+- name: Report the target
+  ansible.builtin.debug:
+    msg: >-
+      Provisioning {{ provision_vm_count }} x {{ provision_os_type }} /
+      {{ provision_size_tier }} as role '{{ provision_vm_role }}' on AWS
+      {{ aws_region }} for {{ aap_env_name }}, registering into AAP inventory
+      '{{ provision_aap_inventory }}'.
+
+- name: Provision the EC2 instances via Terraform
+  block:
+    - name: Connect to AWS and to the Terraform state
+      ansible.builtin.include_tasks: tasks/aws_terraform_init.yml
+
+    - name: Apply Terraform (create or converge the VMs)
+      ansible.builtin.command:
+        argv:
+          - terraform
+          - apply
+          - -input=false
+          - -auto-approve
+          - -no-color
+          - "-var=aws_region={{ aws_region }}"
+          - "-var=environment={{ aap_env_name }}"
+          - "-var=vm_size_tier={{ provision_size_tier }}"
+          - "-var=os_type={{ provision_os_type }}"
+          - "-var=vm_role={{ provision_vm_role }}"
+          - "-var=vm_count={{ provision_vm_count }}"
+          - "-var=name_suffix={{ provision_name_suffix }}"
+          - "-var=linux_admin_username={{ linux_admin_username | default('cloud-user') }}"
+          - "-var=demo_ssh_public_key={{ demo_ssh_public_key | default('') }}"
+        chdir: "{{ aws_terraform_dir }}"
+      environment: "{{ aws_tf_env }}"
+      no_log: true
+      changed_when: "'0 added, 0 changed, 0 destroyed' not in (tf_apply_result.stdout | default(''))"
+      register: tf_apply_result
+      ignore_errors: true
+
+    - name: Show the Terraform error
+      when: tf_apply_result is failed
+      ansible.builtin.debug:
+        msg: "{{ tf_apply_result.stderr_lines | default([tf_apply_result.stderr | default('no stderr')]) }}"
+
+    - name: Check whether a stale state lock caused it
+      ansible.builtin.include_tasks: tasks/terraform_lock_check.yml
+      vars:
+        tf_lock_result: "{{ tf_apply_result }}"
+        tf_lock_operation: apply
+        tf_lock_module: aws
+      when: tf_apply_result is failed
+
+    - name: Fail if Terraform apply failed
+      when: tf_apply_result is failed
+      ansible.builtin.fail:
+        msg: >-
+          terraform apply exited {{ tf_apply_result.rc | default('?') }}. Anything
+          it created before failing is in the state and COSTS MONEY until it is
+          removed: run the teardown with hypervisor=aws and
+          vm_role={{ provision_vm_role }}, or re-run this to converge.
+
+    - name: Read the Terraform outputs
+      ansible.builtin.command:
+        argv: [terraform, output, -json]
+        chdir: "{{ aws_terraform_dir }}"
+      changed_when: false
+      register: tf_output
+
+    - name: Parse the outputs
+      ansible.builtin.set_fact:
+        tf: "{{ tf_output.stdout | from_json }}"
+
+    - name: Publish the facts the shared tasks read
+      ansible.builtin.set_fact:
+        win_inventory: []
+        linux_inventory: "{{ tf.linux_inventory.value | default([], true) }}"
+        vm_inventory: "{{ tf.linux_inventory.value | default([], true) }}"
+        web_urls: "{{ tf.web_urls.value | default([], true) }}"
+        cockpit_urls: []
+        ssh_commands: "{{ tf.ssh_commands.value | default([], true) }}"
+
+  always:
+    - name: Remove the temporary kubeconfig
+      ansible.builtin.file:
+        path: "{{ ocpvirt_kubeconfig.path }}"
+        state: absent
+      when: ocpvirt_kubeconfig.path is defined
+      changed_when: false

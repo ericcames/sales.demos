@@ -2,9 +2,15 @@
 # THE HEADLINE on the demo page — the point of the whole thing, not a caption.
 # American spelling: this is a US-facing sales demo.
 linux_configure_message: >-
-  Running on Red Hat Enterprise Linux, virtualized by Red Hat OpenShift
-  Virtualization, provisioned by Terraform and configured by Red Hat Ansible
-  Automation Platform.
+  Running on Red Hat Enterprise Linux,
+  {{ 'hosted on' if vm_provider | default('ocpvirt') == 'aws' else 'virtualized by' }}
+  {{ linux_configure_platform }}, provisioned by Terraform and configured by
+  Red Hat Ansible Automation Platform.
+
+# Where the guest runs, from the vm_provider host variable (#244).
+linux_configure_platform: >-
+  {{ 'Amazon Web Services' if vm_provider | default('ocpvirt') == 'aws'
+     else 'Red Hat OpenShift Virtualization' }}
 
 # Shown in the "this VM is temporary" notice. Kept in step BY HAND with the
 # schedules in inventory/group_vars/<env>/controller_schedules.yml — sandbox

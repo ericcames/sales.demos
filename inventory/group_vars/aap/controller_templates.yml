@@ -75,6 +75,7 @@ controller_templates_all:
       # controller_credentials.yml and controller_credential_types.yml (#129).
       - "Sales Demos - Vault"
       - "Sales Demos - Env Secrets"
+      - "Sales Demos - AWS"
     # `limit` selects the environment, exactly as --limit does on the CLI, and
     # target_env makes the run fail closed if the two ever disagree — see
     # playbooks/tasks/assert_target_environment.yml.
@@ -114,15 +115,16 @@ controller_templates_all:
       spec:
         - question_name: Hypervisor
           question_description: >-
-            Which infrastructure provider to provision on. OCP Virt is the
-            default and only provider today; others will be added in later
-            phases of #237.
+            Where to build it. ocpvirt is this cluster; aws is an EC2 instance
+            in the AWS environment that came with this RHDP order, and needs
+            its keys in the vault (#244).
           variable: hypervisor
           type: multiplechoice
           required: true
           default: ocpvirt
           choices:
             - ocpvirt
+            - aws
         - question_name: VM size tier
           question_description: >-
             T-shirt size (2v/4G, 2v/8G, 4v/16G). Sized for doubled RHDP
@@ -195,6 +197,7 @@ controller_templates_all:
     credentials:
       - "Sales Demos - Vault"
       - "Sales Demos - Env Secrets"
+      - "Sales Demos - AWS"
       # Teardown now CONNECTS to the guests before destroying them, to release
       # the Red Hat subscription and remove the Insights host (#47). Without
       # this credential those steps fail silently-ish — they are best-effort by
@@ -1094,15 +1097,16 @@ controller_templates_all:
       spec:
         - question_name: Hypervisor
           question_description: >-
-            Which infrastructure provider to provision on. OCP Virt is the
-            default and only provider today; others will be added in later
-            phases of #237.
+            Where to build it. ocpvirt is this cluster; aws is an EC2 instance
+            in the AWS environment that came with this RHDP order, and needs
+            its keys in the vault (#244).
           variable: hypervisor
           type: multiplechoice
           required: true
           default: ocpvirt
           choices:
             - ocpvirt
+            - aws
         - question_name: VM size tier
           question_description: >-
             T-shirt size (2v/4G, 2v/8G, 4v/16G). Sized for doubled RHDP

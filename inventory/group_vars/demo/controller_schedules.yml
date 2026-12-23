@@ -87,3 +87,14 @@ controller_schedules_demo:
     enabled: true
     extra_data:
       all_roles: true
+
+  # AWS HAS ITS OWN SWEEP (#244). The Linux one above only sees OCP Virt state.
+  # Half an hour later, clear of both. With no AWS state it does nothing.
+  - name: "Linux Day 1 - Nightly AWS teardown (6 PM)"
+    unified_job_template: "Linux Day 1 - Teardown"
+    description: "Destroy demo EC2 demo VMs every day at 6:30 PM America/Phoenix. EC2 is billed by the second."
+    rrule: "DTSTART;TZID=America/Phoenix:20260810T183000 RRULE:FREQ=DAILY;INTERVAL=1"
+    enabled: true
+    extra_data:
+      all_roles: true
+      hypervisor: aws

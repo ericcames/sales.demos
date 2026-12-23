@@ -1,0 +1,131 @@
+---
+# ===========================================================================
+# aws_terraform_init.yml — resolve the AWS keys and init terraform/aws against
+# the state in the cluster. Issue #244.
+#
+# CALLERS: terraform_aws.yml and teardown_aws.yml, both inside a block whose
+# `always:` removes ocpvirt_kubeconfig.path. One file, so provision and
+# teardown cannot disagree about credentials or the state key.
+#
+# WHERE THE KEYS COME FROM. On a laptop, env_secrets.<env> in the vault. From
+# AAP, the "Sales Demos - AWS" credential, whose built-in type injects
+# AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY as environment variables.
+#
+# ~/.aws IS DELIBERATELY SHUT OUT. Without that, a laptop run with nothing in
+# the vault would build EC2 instances in whatever account ~/.aws names.
+#
+# Sets: aws_tf_env, ocpvirt_state_suffix (the name terraform_lock_check.yml
+# reads), ocpvirt_kubeconfig.
+# ===========================================================================
+
+- name: Resolve the AWS keys
+  no_log: true
+  vars:
+    _vault: "{{ (env_secrets | default({})).get(aap_env_name, {}) }}"
+  ansible.builtin.set_fact:
+    aws_tf_env:
+      AWS_ACCESS_KEY_ID: "{{ _vault.aws_access_key_id | default(lookup('ansible.builtin.env', 'AWS_ACCESS_KEY_ID'), true) }}"
+      AWS_SECRET_ACCESS_KEY: "{{ _vault.aws_secret_access_key | default(lookup('ansible.builtin.env', 'AWS_SECRET_ACCESS_KEY'), true) }}"
+      AWS_SESSION_TOKEN: ""
+      AWS_PROFILE: ""
+      AWS_SHARED_CREDENTIALS_FILE: /dev/null
+      AWS_CONFIG_FILE: /dev/null
+      TF_IN_AUTOMATION: "1"
+
+- name: Assert the AWS keys are real
+  # A shape check, because an environment without AWS carries a placeholder
+  # rather than nothing: see "Sales Demos - AWS" in controller_credentials.yml.
+  ansible.builtin.assert:
+    that:
+      - aws_tf_env.AWS_ACCESS_KEY_ID is match('^A[KS]IA[A-Z0-9]+$')
+      - aws_tf_env.AWS_SECRET_ACCESS_KEY | length >= 40
+    fail_msg: >-
+      No usable AWS keys for {{ aap_env_name }}. They come from the RHDP page of
+      an order that includes an AWS environment. Enter them with
+      `bash utilities/set-env-passwords.sh {{ aap_env_name }}`, then re-run
+      config.yml so the "Sales Demos - AWS" credential in AAP gets them. If
+      this worked before, the RHDP environment has probably expired.
+    quiet: true
+
+- name: Assert the OpenShift connection is resolved
+  # The Terraform state lives in the cluster even though the VMs do not.
+  ansible.builtin.assert:
+    that:
+      - ocpvirt_api_url | length > 0
+      - ocpvirt_api_token | length > 0
+    fail_msg: >-
+      No OpenShift connection, and the Terraform state for AWS lives in the
+      cluster. Locally this comes from local.yml / connection.yml plus the
+      vault; from AAP, from the "Sales Demos - Env Secrets" credential.
+    quiet: true
+
+- name: Key the Terraform state by environment, provider, OS and role
+  ansible.builtin.set_fact:
+    ocpvirt_state_suffix: "{{ aap_env_name }}-aws-{{ provision_os_type }}-{{ provision_vm_role }}"
+
+- name: Ensure the Terraform state namespace exists
+  kubernetes.core.k8s:
+    state: present
+    api_version: v1
+    kind: Namespace
+    name: "{{ ocpvirt_state_namespace }}"
+  environment:
+    K8S_AUTH_HOST: "{{ ocpvirt_api_url }}"
+    K8S_AUTH_API_KEY: "{{ ocpvirt_api_token }}"
+    K8S_AUTH_VERIFY_SSL: "{{ openshift_validate_certs | default(false) | bool }}"
+
+- name: Create a temporary kubeconfig for the Terraform backend
+  ansible.builtin.tempfile:
+    state: file
+    suffix: .kubeconfig
+  register: ocpvirt_kubeconfig
+  changed_when: false
+
+- name: Write the kubeconfig
+  ansible.builtin.copy:
+    dest: "{{ ocpvirt_kubeconfig.path }}"
+    mode: "0600"
+    content: |
+      apiVersion: v1
+      kind: Config
+      clusters:
+        - name: demo
+          cluster:
+            server: {{ ocpvirt_api_url }}
+            insecure-skip-tls-verify: {{ (not (openshift_validate_certs | default(false) | bool)) | lower }}
+      users:
+        - name: demo
+          user:
+            token: {{ ocpvirt_api_token }}
+      contexts:
+        - name: demo
+          context:
+            cluster: demo
+            user: demo
+      current-context: demo
+  no_log: true
+  changed_when: false
+
+- name: Initialize Terraform against the kubernetes backend
+  ansible.builtin.command:
+    argv:
+      - terraform
+      - init
+      - -input=false
+      - -no-color
+      - -reconfigure
+      - "-backend-config=secret_suffix={{ ocpvirt_state_suffix }}"
+      - "-backend-config=namespace={{ ocpvirt_state_namespace }}"
+      - "-backend-config=config_path={{ ocpvirt_kubeconfig.path }}"
+      - "-backend-config=insecure={{ (not (openshift_validate_certs | default(false) | bool)) | lower }}"
+    chdir: "{{ aws_terraform_dir }}"
+  changed_when: false
+  register: tf_init_result
+  failed_when: false
+
+- name: Fail with the Terraform init error
+  when: tf_init_result.rc != 0
+  ansible.builtin.fail:
+    msg: >-
+      terraform init exited {{ tf_init_result.rc }}:
+      {{ tf_init_result.stderr | default(tf_init_result.stdout, true) | default('no output', true) }}

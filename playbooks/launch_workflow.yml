@@ -110,12 +110,13 @@
           # launches whatever it is handed, so the allow-list is what stops a
           # mistyped extra_var from firing Teardown.
           - launch_workflow_name in ['Linux Day 1 - 0 Workflow', 'Windows Day 1 - 0 Workflow']
-          - launch_hypervisor in ['ocpvirt']
+          - launch_hypervisor in ['ocpvirt', 'aws']
+          - launch_hypervisor != 'aws' or launch_workflow_name is match('Linux ')
           - launch_size_tier in ['small', 'medium', 'large']
           - launch_vm_role is match('^[a-z][a-z0-9]{0,7}$')
         fail_msg: >-
           Need workflow_name (Linux Day 1 - 0 Workflow | Windows Day 1 - 0 Workflow),
-          hypervisor (ocpvirt), vm_size_tier (small|medium|large) and vm_role
+          hypervisor (ocpvirt, or aws for Linux only), vm_size_tier (small|medium|large) and vm_role
           (1-8 lowercase alphanumeric, starting with a letter).
           Got workflow_name={{ launch_workflow_name }},
           hypervisor={{ launch_hypervisor }},

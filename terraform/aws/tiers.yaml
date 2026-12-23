@@ -1,0 +1,13 @@
+---
+# The same three tiers as terraform/ocpvirt/tiers.yaml, on EC2. vCPU and memory
+# match tier for tier, so "large" means the same machine on either provider.
+tiers:
+  small:   # 2 vCPU / 4 GiB
+    instance_type: t3.medium
+    disk_gb: 30
+  medium:  # 2 vCPU / 8 GiB
+    instance_type: t3.large
+    disk_gb: 30
+  large:   # 4 vCPU / 16 GiB
+    instance_type: t3.xlarge
+    disk_gb: 50

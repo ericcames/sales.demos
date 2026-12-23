@@ -1,6 +1,6 @@
 ---
 name: sales-demos-provision
-description: "Phase 3 — build demo VMs on OpenShift Virtualization with Terraform and register them as managed hosts in AAP, ready for the daily-demo content to run against. Runs playbooks/provision_vm.yml. TRIGGER when: the user asks to provision, create, build or spin up demo VMs, wants a Linux or Windows VM for a demo, or asks for a specific size tier. SKIP: if the environment has never been set up — that is sales-demos-setup — or if the user wants to destroy VMs, which is sales-demos-teardown."
+description: "Phase 3 — build demo VMs on OpenShift Virtualization, or Linux ones on AWS EC2, with Terraform and register them as managed hosts in AAP, ready for the daily-demo content to run against. Runs playbooks/provision_vm.yml. TRIGGER when: the user asks to provision, create, build or spin up demo VMs, wants a Linux or Windows VM for a demo, or asks for a specific size tier. SKIP: if the environment has never been set up — that is sales-demos-setup — or if the user wants to destroy VMs, which is sales-demos-teardown."
 ---
 
 # sales-demos-provision
@@ -22,6 +22,7 @@ debugging a run without the controller in the way.
 
 | Variable | Values | Default |
 |---|---|---|
+| `hypervisor` | `ocpvirt`, `aws` (Linux only) | `ocpvirt` |
 | `vm_size_tier` | `small`, `medium`, `large` | `small` |
 | `os_type` | `linux`, `windows`, `both` | `linux` |
 | `vm_role` | `web`, `db`, `app` (1-8 lowercase alphanumeric) | `web` |
@@ -43,6 +44,14 @@ wrong:
   capped at 15 and the name is used verbatim as the NetBIOS hostname. The longest
   name this builds is `{8}-win-{2 digits}` = 15 exactly. A non-empty
   `name_suffix` spends from the same budget and is checked at plan time.
+
+**`hypervisor=aws` builds on EC2 (#244).** It needs the environment's AWS keys in
+the vault (`bash utilities/set-env-passwords.sh <env>`) and, for AAP, a
+`config.yml` run afterwards. Each role gets its own VPC and its own state,
+`<env>-aws-<os>-<role>`. The guest is a marketplace RHEL 9 image, not our CIS
+golden image, so expect a much lower compliance score. The page is served over
+plain `http`, and there is no Cockpit link. **EC2 is billed while it runs**: tear
+it down with `hypervisor=aws` when you are done; the nightly sweep is the backstop.
 
 **`os_type=windows` or `both` requires that the environment is linked to the
 published CIS L1 hardened Windows golden image.** CNV ships `win2k22` as an empty

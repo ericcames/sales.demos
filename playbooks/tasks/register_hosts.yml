@@ -161,8 +161,13 @@
           web_url: "{{ item.web_url | default('', true) }}"
           cockpit_url: "{{ item.cockpit_url | default('', true) }}"
           ssh_command: "{{ item.ssh_command | default('', true) }}"
-          golden_image_source: "{{ quay_rhel9_image | default('') }}"
-          golden_image_cis_level: "L1"
+          # A provider that does not boot our golden image says so in its own
+          # inventory entry (#244); otherwise it is the OCP Virt one.
+          golden_image_source: "{{ item.golden_image_source | default(quay_rhel9_image | default('')) }}"
+          golden_image_cis_level: "{{ item.golden_image_cis_level | default('L1') }}"
+          # Not called `hypervisor`: that is a survey variable, and an extra var
+          # would override this on every host in a workflow run.
+          vm_provider: "{{ provision_hypervisor }}"
           env_name: "{{ aap_env_name }}"
       loop: "{{ linux_inventory | default([]) }}"
       loop_control:

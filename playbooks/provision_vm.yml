@@ -87,6 +87,12 @@
     # Pass it explicitly on EVERY controller/platform task.
     provision_request_timeout: "{{ aap_request_timeout | default(30) }}"
 
+    # --- AWS-specific (used when hypervisor=aws, #244) ----------------------
+    # aws_region comes from group_vars/aap/aws.yml. The state lives in the
+    # cluster, so the ocpvirt_api_* and ocpvirt_state_namespace values below
+    # apply to AWS as well.
+    aws_terraform_dir: "{{ playbook_dir }}/../terraform/aws"
+
     # --- OCP Virt-specific (used when hypervisor=ocpvirt) -------------------
     ocpvirt_terraform_dir: "{{ playbook_dir }}/../terraform/ocpvirt"
 
@@ -107,7 +113,9 @@
     - name: Assert provisioning inputs are present and valid
       ansible.builtin.assert:
         that:
-          - provision_hypervisor in ['ocpvirt']
+          - provision_hypervisor in ['ocpvirt', 'aws']
+          # AWS builds Linux only so far (#244).
+          - provision_hypervisor != 'aws' or provision_os_type == 'linux'
           - provision_size_tier in ['small', 'medium', 'large', 'small-1cpu-2gb', 'medium-1cpu-4gb', 'large-2cpu-6gb']
           - provision_os_type in ['windows', 'linux']
           - provision_name_suffix is match('^[a-z0-9]*$')
@@ -120,7 +128,7 @@
           - (provision_vm_count | int) >= 1
           - (provision_vm_count | int) <= 2
         fail_msg: >-
-          Need hypervisor (ocpvirt), vm_size_tier (small|medium|large) and
+          Need hypervisor (ocpvirt, or aws for linux only), vm_size_tier (small|medium|large) and
           os_type (windows|linux). `both` was removed in #301 — state is keyed
           per OS, so one run builds one OS; run it twice for both.
           Got hypervisor={{ provision_hypervisor }},
@@ -274,7 +282,7 @@
           - (vm_inventory | map(attribute='vm_name') | list) == (provision_expected_vm_names | list)
         fail_msg: >-
           The VM name formula in playbooks/provision_vm.yml has drifted from the
-          one in terraform/ocpvirt/locals.tf. Predicted
+          one in terraform/{{ provision_hypervisor }}. Predicted
           {{ provision_expected_vm_names | join(', ') }}; Terraform built
           {{ vm_inventory | map(attribute='vm_name') | join(', ') }}. The VMs
           themselves are fine — what is broken is the memory budget check, which
@@ -283,7 +291,6 @@
         success_msg: >-
           VM names as predicted:
           {{ provision_expected_vm_names | join(', ') }}.
-      when: provision_hypervisor == 'ocpvirt'
 
     # --- Shared host registration ------------------------------------------
     - name: Register hosts in AAP
