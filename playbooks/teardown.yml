@@ -143,10 +143,10 @@
     # Red Hat subscription and remove its Insights host BEFORE destroying it
     # (#47), over SSH to <vm>.<namespace>.svc.cluster.local. That name resolves
     # only inside the cluster -- an AAP execution environment pod. From a laptop
-    # it cannot, and an UNREACHABLE host is not a FAILED one: Ansible drops the
-    # host and the play ends before `terraform destroy`, leaving the VM, its
-    # state and its AAP host in place while the run exits 4 with failed=0. That
-    # is the whole bug: nothing reports failed, and nothing was destroyed.
+    # it cannot. That used to end the play before `terraform destroy` with
+    # failed=0. Since #644 an unreachable guest no longer stops the destroy, so
+    # without this guard a laptop run would destroy every guest while leaving
+    # it registered.
     #
     # ASK THE RESOLVER; DO NOT INFER THE RUNTIME. An AWX_* environment marker
     # would say where this is running, not whether the name the deregistration
@@ -257,6 +257,16 @@
       loop: "{{ teardown_roles }}"
       loop_control:
         loop_var: teardown_role
+
+    # NAMED AT THE END, NOT FATAL (#644): the VMs are gone, which is what the
+    # sweep is for, but someone still has to clean these up.
+    - name: Report the guests that are still registered with Red Hat
+      when: teardown_unreleased | default([]) | length > 0
+      ansible.builtin.debug:
+        msg: >-
+          WARNING: {{ teardown_unreleased | length }} guest(s) destroyed while
+          still registered: {{ teardown_unreleased | join(', ') }}. Remove their
+          subscription and Insights entries at console.redhat.com.
 
     # LAST ON PURPOSE (#616): every role has been destroyed by now, so a host
     # AAP would not release cannot keep another role's VMs running.
