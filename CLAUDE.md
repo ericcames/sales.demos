@@ -369,7 +369,7 @@ Environment secrets.
 - **Always clean up tokens** — any playbook creating a token must delete it in an
   `always:` block so stale tokens do not accumulate.
 
-  **The exception is a token that IS the deliverable**, and there are three:
+  **The exception is a token that IS the deliverable**, and there are four:
 
   **1. The AAP MCP client token** (#102, #515), created by
   `utilities/make-aap-mcp.sh`. Never committed; retired by hand — the script
@@ -387,7 +387,12 @@ Environment secrets.
   `-e aac_mcp_state=absent` retires all of them. What the agent may do is the
   server's `aap_mcp_allow_write_operations`, not the token's scope.
 
-  All three inherit the creating user's permissions. See [conventions
+  **4. The portal service token** (#103, #950), created by
+  `playbooks/portal.yml` and held in the portal's `secrets-rhaap-portal` Secret.
+  Every run mints a new one, then retires the previous ones once the new pod is
+  running.
+
+  All four inherit the creating user's permissions. See [conventions
   rationale](https://ericcames.github.io/sales.demos-docs/reference/conventions-rationale/#token-cleanup-exceptions)
   for the full safety analysis.
 - **Never ship a project-local `ansible.cfg`** — Ansible picks one cfg file and

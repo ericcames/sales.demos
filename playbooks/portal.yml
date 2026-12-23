@@ -32,8 +32,8 @@
 #
 # THE SERVICE TOKEN IS DURABLE BY DESIGN. The portal backend uses it to sync
 # job templates and serve API requests. Same exception pattern as the MCP
-# client token documented in CLAUDE.md — cleaned up in rescue: only if the
-# OCP setup block fails, never on success.
+# client token documented in CLAUDE.md. Every run mints a new one, and once the
+# new portal pod is running it retires the previous ones (#950).
 #
 # HELM NEEDS A KUBECONFIG FILE. The kubernetes.core.helm module wraps the helm
 # CLI binary. Unlike k8s/k8s_info which support K8S_AUTH_* env vars natively,
@@ -69,6 +69,8 @@
     portal_helm_chart_version: "2.1.0"
     portal_wait_retries: 60
     portal_wait_delay: 15
+    # How this playbook recognises the tokens it minted on earlier runs.
+    portal_token_description: aap-selfservice-portal service token
 
     # The chart names its catalog provider with this Helm template string, which
     # renders to `production`. Overriding it needs the same string: writing
@@ -229,7 +231,7 @@
             aap_username: "{{ aap_username }}"
             aap_password: "{{ aap_password }}"
             aap_validate_certs: "{{ aap_validate_certs }}"
-            description: "aap-selfservice-portal service token"
+            description: "{{ portal_token_description }}"
             scope: write
             state: present
           register: portal_token_result
@@ -1004,6 +1006,46 @@
         redirect_uris:
           - "{{ portal_url }}/api/auth/rhaap/handler/frame"
         state: present
+
+    # -------------------------------------------------------------------
+    # Retire the tokens earlier runs minted (#950). LAST ON PURPOSE: the old
+    # pod uses the old token until the rollout is done. A run that fails before
+    # this leaves its token behind, and the next good run removes it.
+    # -------------------------------------------------------------------
+
+    - name: Find every portal service token
+      ansible.builtin.uri:
+        url: "https://{{ aap_hostname }}/api/gateway/v1/tokens/?page_size=200&description={{ portal_token_description | urlencode }}"
+        url_username: "{{ aap_username }}"
+        url_password: "{{ aap_password }}"
+        force_basic_auth: true
+        validate_certs: "{{ aap_validate_certs }}"
+      register: portal_tokens
+      no_log: true
+
+    - name: Assert the token in use is one of them
+      # If it is not, the lookup is wrong, and deleting "the others" could
+      # delete the one the portal is using.
+      ansible.builtin.assert:
+        that:
+          - portal_token_result.ansible_facts.aap_token.id | int in portal_tokens.json.results | map(attribute='id') | map('int') | list
+        fail_msg: >-
+          The portal is deployed, but its new service token is not in the list
+          AAP returned, so no old token was removed. Check the tokens described
+          '{{ portal_token_description }}' in AAP.
+        quiet: true
+
+    - name: Retire the previous portal service tokens
+      ansible.builtin.uri:
+        url: "https://{{ aap_hostname }}/api/gateway/v1/tokens/{{ item }}/"
+        method: DELETE
+        url_username: "{{ aap_username }}"
+        url_password: "{{ aap_password }}"
+        force_basic_auth: true
+        validate_certs: "{{ aap_validate_certs }}"
+        status_code: [200, 204]
+      loop: "{{ portal_tokens.json.results | map(attribute='id') | map('int') | difference([portal_token_result.ansible_facts.aap_token.id | int]) }}"
+      changed_when: true
 
     # -------------------------------------------------------------------
     # Summary
