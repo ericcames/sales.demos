@@ -1,0 +1,62 @@
+---
+# f5_check.yml — open the app the way a visitor does, and prove the BIG-IP
+# shares the visits between the servers. Changes nothing. Issue #956.
+
+- name: F5 — check the app through the BIG-IP
+  hosts: f5
+  gather_facts: false
+
+  tasks:
+    # New pool members are down until the first health check passes.
+    - name: Wait for the app to answer
+      ansible.builtin.uri:
+        url: "{{ vip_url }}"
+        validate_certs: false
+      register: f5_first
+      until: f5_first is succeeded
+      retries: 24
+      delay: 5
+
+    - name: Open it 20 times
+      ansible.builtin.uri:
+        url: "{{ vip_url }}"
+        validate_certs: false
+        return_content: true
+      loop: "{{ range(20) | list }}"
+      loop_control:
+        label: "{{ item + 1 }}"
+      register: f5_visits
+
+    # The demo page names the server it came from in its title.
+    - name: Count the visits each server answered
+      ansible.builtin.set_fact:
+        f5_share: >-
+          {%- set ns = namespace(share={}) -%}
+          {%- for m in f5_members -%}
+          {%- set hits = f5_visits.results | map(attribute='content') | select('search', '<title>' ~ (m.ansible_host | regex_escape)) | list | length -%}
+          {%- set ns.share = ns.share | combine({m.vm_name: hits}) -%}
+          {%- endfor -%}
+          {{ ns.share }}
+
+    - name: Try plain HTTP
+      ansible.builtin.uri:
+        url: "{{ vip_url | replace('https://', 'http://') }}"
+        follow_redirects: none
+        status_code: [301, 302, 307, 308]
+      register: f5_redirect
+
+    - name: Assert every server took visits and HTTP goes to HTTPS
+      ansible.builtin.assert:
+        that:
+          - f5_members | length > 0
+          - f5_share.values() | min > 0
+          - f5_redirect.location is match('https://')
+        fail_msg: "Visits per server: {{ f5_share }}. HTTP redirects to: {{ f5_redirect.location | default('nowhere') }}."
+        quiet: true
+
+    - name: Summarize
+      ansible.builtin.debug:
+        msg:
+          - "App:    {{ vip_url }}"
+          - "Visits: {{ f5_share }}"
+          - "BIG-IP: {{ admin_url }} (user admin)"

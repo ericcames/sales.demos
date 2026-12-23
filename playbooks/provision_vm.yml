@@ -176,6 +176,18 @@
           does nothing until config.yml is re-run for this environment.
         quiet: true
 
+    - name: Assert the BIG-IP admin password is set before paying for a BIG-IP
+      when: provision_bigip | bool
+      ansible.builtin.assert:
+        that:
+          - bigip_admin_password | default('') is match('^[A-Za-z0-9_.+-]{14,}$')
+          - bigip_admin_password | default('') != 'not-configured'
+        fail_msg: >-
+          bigip=true needs env_secrets.{{ aap_env_name }}.bigip_admin_password in
+          the vault: 14 characters or more, letters, digits and _ . + - only.
+          Then re-run config.yml so the "Sales Demos - BIG-IP" credential gets it.
+        quiet: true
+
     - name: Assert the AAP connection is resolved
       ansible.builtin.assert:
         that:

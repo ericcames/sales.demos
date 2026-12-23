@@ -1,0 +1,43 @@
+---
+# f5_pool.yml — the pool, and the web servers in it.
+# Ported from Mark Lowcher's F5_examples: https://gitlab.com/mlowcher/F5_examples
+# (3_bigip_pool_and_members.yml). Issue #956.
+# Members use private addresses: the BIG-IP is in the same VPC.
+
+- name: F5 — create the pool and add the web servers
+  hosts: f5
+  gather_facts: false
+
+  tasks:
+    - name: Assert there are web servers to add
+      ansible.builtin.assert:
+        that:
+          - f5_members | length > 0
+        fail_msg: >-
+          No AWS web servers with vm_role={{ vm_role }} are registered in AAP.
+          Run "F5 Day 1 - 1 Provision" first.
+        quiet: true
+
+    - name: Create the pool
+      f5networks.f5_modules.bigip_pool:
+        provider: "{{ f5_provider }}"
+        name: "{{ f5_app }}_pool"
+        lb_method: round-robin
+        monitor_type: and_list
+        monitors:
+          - /Common/http
+        state: present
+
+    # replace_all_with, so a server from an earlier build does not linger.
+    - name: Put the web servers in the pool
+      f5networks.f5_modules.bigip_pool_member:
+        provider: "{{ f5_provider }}"
+        pool: "{{ f5_app }}_pool"
+        replace_all_with: true
+        aggregate: >-
+          {%- set ns = namespace(rows=[]) -%}
+          {%- for m in f5_members -%}
+          {%- set ns.rows = ns.rows + [{'name': m.vm_name, 'host': m.private_ip, 'port': 80}] -%}
+          {%- endfor -%}
+          {{ ns.rows }}
+        state: present

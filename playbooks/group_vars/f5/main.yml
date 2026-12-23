@@ -1,0 +1,27 @@
+---
+# ============================================================================
+# group_vars/f5 — how the playbooks reach the BIG-IP, and what they call things
+# on it (#956). The f5 group holds the BIG-IP that provision_vm.yml registers.
+#
+# Its modules talk to the BIG-IP's API from the job itself, so the connection is
+# local. bigip_admin_password comes from the "Sales Demos - BIG-IP" credential.
+# ============================================================================
+ansible_connection: local
+ansible_python_interpreter: "{{ ansible_playbook_python }}"
+
+f5_provider:
+  server: "{{ ansible_host }}"
+  server_port: 8443
+  user: admin
+  password: "{{ bigip_admin_password }}"
+  # A new BIG-IP has a self-signed certificate.
+  validate_certs: false
+
+f5_app: "{{ app_name | default('cool_app', true) }}"
+
+# The web servers built with this BIG-IP: same provider, same role.
+f5_members: >-
+  {{ groups['linuxweb'] | default([]) | map('extract', hostvars)
+     | selectattr('vm_provider', 'defined') | selectattr('vm_provider', 'equalto', 'aws')
+     | selectattr('vm_role', 'equalto', vm_role)
+     | selectattr('private_ip', 'defined') | list }}

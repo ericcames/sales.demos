@@ -12,11 +12,12 @@
 # THREE AXES, and each value has to earn its place:
 #
 #   domain      aap-ecosystem, linux, windows, observability, golden-image,
-#               cluster, compliance, mcp
+#               cluster, compliance, mcp, f5
 #   phase       install, day-0, day-1, day-2
 #   safety      read-only
 #   launch-time break-glass, change-ticket:CHG0012345 (Policy as Code)
-#   hypervisor  ocpvirt
+#   hypervisor  ocpvirt, aws (on what can ONLY build there; the Linux and
+#               Windows templates build on either and keep ocpvirt)
 #   entry point self-service
 #
 # THE HYPERVISOR LABEL IS NOT ON EVERYTHING IN THE FAMILY, deliberately. Only
@@ -62,6 +63,9 @@ controller_labels_all:
   # The MCP surface — the AAP MCP server and what connects to it (#867).
   - name: mcp
     organization: "IT Service Automation"
+  # The F5 BIG-IP demo (#956).
+  - name: f5
+    organization: "IT Service Automation"
 
   # --- phase ----------------------------------------------------------
   - name: install
@@ -75,6 +79,8 @@ controller_labels_all:
 
   # --- hypervisor -----------------------------------------------------
   - name: ocpvirt
+    organization: "IT Service Automation"
+  - name: aws
     organization: "IT Service Automation"
 
   # --- safety ---------------------------------------------------------

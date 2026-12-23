@@ -1,0 +1,19 @@
+---
+# f5_client_ssl_profile.yml — the BIG-IP answers HTTPS with the app's certificate.
+# Ported from Mark Lowcher's F5_examples: https://gitlab.com/mlowcher/F5_examples
+# (2_client_ssl_profile.yml). Issue #956.
+
+- name: F5 — create the client SSL profile
+  hosts: f5
+  gather_facts: false
+
+  tasks:
+    - name: Create the client SSL profile
+      f5networks.f5_modules.bigip_profile_client_ssl:
+        provider: "{{ f5_provider }}"
+        name: "{{ f5_app }}_clientssl"
+        ciphers: "!SSLv3:ECDHE+AES-GCM+SHA256:ECDHE-RSA-AES128-CBC-SHA"
+        cert_key_chain:
+          - cert: "{{ f5_app }}.crt"
+            key: "{{ f5_app }}.key"
+        state: present

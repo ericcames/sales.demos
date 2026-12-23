@@ -97,6 +97,7 @@
   loop:
     - "{{ provision_windows_group }}"
     - "{{ provision_linux_group }}"
+    - f5
   register: _group_hosts_now
 
 - name: Keep the hosts other builds registered
@@ -201,6 +202,8 @@
           vm_index: "{{ item.vm_index }}"
           vm_size_tier: "{{ item.vm_size_tier }}"
           vm_size_chosen: "{{ item.vm_size_chosen }}"
+          # The BIG-IP pool member address. Empty on OpenShift.
+          private_ip: "{{ item.private_ip | default('') }}"
           web_url: "{{ item.web_url | default('', true) }}"
           cockpit_url: "{{ item.cockpit_url | default('', true) }}"
           ssh_command: "{{ item.ssh_command | default('', true) }}"
@@ -227,4 +230,41 @@
         name: "{{ provision_linux_group }}"
         inventory: "{{ provision_aap_inventory }}"
         hosts: "{{ (_group_hosts_kept[provision_linux_group] + (linux_inventory | map(attribute='aap_host_name') | list)) | unique }}"
+        state: present
+
+# --- BIG-IP (#956) --------------------------------------------------
+- name: Register the BIG-IP
+  when: bigip_built | default({}, true) | length > 0
+  block:
+    - name: Add the BIG-IP as a host
+      ansible.controller.host:
+        controller_host: "{{ provision_aap_url }}"
+        controller_username: "{{ provision_aap_user }}"
+        controller_password: "{{ provision_aap_pass }}"
+        validate_certs: "{{ aap_validate_certs | default(false) }}"
+        request_timeout: "{{ provision_request_timeout }}"
+        name: "{{ bigip_built.host }}"
+        inventory: "{{ provision_aap_inventory }}"
+        enabled: true
+        state: present
+        variables:
+          ansible_host: "{{ bigip_built.host }}"
+          admin_url: "{{ bigip_built.admin_url }}"
+          vip_private: "{{ bigip_built.vip_private }}"
+          vip_host: "{{ bigip_built.vip_host }}"
+          vip_url: "{{ bigip_built.vip_url }}"
+          vm_role: "{{ provision_vm_role }}"
+          vm_provider: "{{ provision_hypervisor }}"
+          env_name: "{{ aap_env_name }}"
+
+    - name: Put it in the f5 group
+      ansible.controller.group:
+        controller_host: "{{ provision_aap_url }}"
+        controller_username: "{{ provision_aap_user }}"
+        controller_password: "{{ provision_aap_pass }}"
+        validate_certs: "{{ aap_validate_certs | default(false) }}"
+        request_timeout: "{{ provision_request_timeout }}"
+        name: f5
+        inventory: "{{ provision_aap_inventory }}"
+        hosts: "{{ (_group_hosts_kept['f5'] + [bigip_built.host]) | unique }}"
         state: present

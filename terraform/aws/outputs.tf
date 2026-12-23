@@ -82,6 +82,7 @@ output "bigip" {
     admin_url     = "https://${aws_instance.bigip[0].public_dns}:8443"
     private_ip    = local.bigip_private_ip
     vip_private   = local.bigip_vip
+    vip_host      = aws_eip.bigip[0].public_dns
     vip_public    = aws_eip.bigip[0].public_ip
     vip_url       = "https://${aws_eip.bigip[0].public_dns}"
     instance_type = aws_instance.bigip[0].instance_type

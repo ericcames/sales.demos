@@ -29,14 +29,14 @@
 - name: Read the hosts AAP has registered for this OS
   ansible.builtin.uri:
     url: >-
-      {{ provision_aap_url }}/api/controller/v2/hosts/?groups__name={{ _os_group | urlencode
+      {{ provision_aap_url }}/api/controller/v2/hosts/?groups__name__in={{ _os_group | urlencode
       }}&inventory__name={{ provision_aap_inventory | urlencode }}&page_size=200
     url_username: "{{ provision_aap_user }}"
     url_password: "{{ provision_aap_pass }}"
     force_basic_auth: true
     validate_certs: "{{ aap_validate_certs | default(false) }}"
   vars:
-    _os_group: "{{ provision_windows_group if provision_os_type == 'windows' else provision_linux_group }}"
+    _os_group: "{{ provision_windows_group if provision_os_type == 'windows' else provision_linux_group ~ ',f5' }}"
   register: _registered_hosts
 
 # A host without vm_provider was registered before #244 or #940, and is ocpvirt.

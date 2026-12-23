@@ -38,7 +38,8 @@
         teardown_hosts: >-
           {{ ((_outputs.linux_inventory | default({})).value | default([], true)
               + (_outputs.windows_inventory | default({})).value | default([], true))
-             | map(attribute='aap_host_name') | list }}
+             | map(attribute='aap_host_name') | list
+             + ([_outputs.bigip.value.host] if (_outputs.bigip | default({})).value | default({}, true) else []) }}
 
     - name: Destroy the EC2 instances
       # The region comes from the current settings, not from the state, so

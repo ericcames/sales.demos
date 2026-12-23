@@ -184,6 +184,7 @@
         vm_inventory: "{{ tf.linux_inventory.value | default([], true) + tf.windows_inventory.value | default([], true) }}"
         web_urls: "{{ tf.web_urls.value | default([], true) }}"
         cockpit_urls: []
+        bigip_built: "{{ (tf.bigip | default({})).value | default({}, true) }}"
         ssh_commands: "{{ tf.ssh_commands.value | default([], true) }}"
 
   always:
