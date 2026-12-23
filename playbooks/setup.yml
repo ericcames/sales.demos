@@ -82,6 +82,9 @@
 #                                  installed — CPU, memory, storage, and
 #                                  recommend available_memory_gb. Strictly
 #                                  read-only (#100).
+#      prime_ee.yml                Then run that probe once THROUGH AAP, so AAP
+#                                  pulls the EE, and pin it with the keeper
+#                                  stage 15 asserts on (#834).
 #  15. prepare_env.yml             Prove it. Checks the boot source, the storage
 #                                  clone strategy and ingress, then builds one
 #                                  real VM, times it, and destroys it.
@@ -377,6 +380,11 @@
   # available_memory_gb reflects the cluster's real capacity under full load,
   # not an optimistic pre-install measurement (#100).
   ansible.builtin.import_playbook: probe_env.yml
+
+- name: Phase 0 (14/15) — run one job through AAP and pin the execution environment
+  # Part of stage 14, and timed with it. Stage 15 asserts the EE keeper is Ready,
+  # and nothing before this point can have created it on a fresh cluster (#834).
+  ansible.builtin.import_playbook: prime_ee.yml
 
 - name: "Timer: after probe"
   hosts: aap

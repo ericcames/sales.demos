@@ -1,0 +1,68 @@
+---
+# ===========================================================================
+# prime_ee.yml — get the execution environment onto a fresh cluster and pin it.
+# Issue #834.
+#
+#   ansible-playbook playbooks/prime_ee.yml -i inventory --limit sandbox \
+#     -e target_env=sandbox \
+#     --vault-id sales.demos@~/secrets/.vault_pass_sales_demos
+#
+# THE GAP THIS CLOSES. The EE keeper (#788) needs an image pull secret that AAP
+# only creates when it first runs a job on that EE. setup.yml reaches the keeper
+# at stage 6, before config.yml has mirrored the EE or created a template, so it
+# is correctly skipped there (#821). Nothing later in setup ran a job through
+# AAP, so stage 15 asserted on a keeper nothing had created and every fresh
+# bootstrap failed at the last step (2026-09-28, 2026-10-02).
+#
+# So run one job through AAP, then make the keeper. Cluster Day 0 - Probe
+# Capacity is the job because it is strictly read-only. An inventory sync does
+# NOT work: it runs on the Default EE, from a different registry.
+#
+# Launches nothing when the keeper already exists, so a re-run is cheap.
+# ===========================================================================
+
+- name: Prime the execution environment and pin it
+  hosts: aap
+  gather_facts: false
+
+  vars:
+    prime_ee_template: "Cluster Day 0 - Probe Capacity"
+    # Read by tasks/ensure_ee_keeper.yml.
+    ocpvirt_api_url: >-
+      {{ openshift_api_url | default(lookup('ansible.builtin.env', 'K8S_AUTH_HOST'), true) }}
+    ocpvirt_api_token: >-
+      {{ openshift_api_token | default(lookup('ansible.builtin.env', 'K8S_AUTH_API_KEY'), true) }}
+
+  tasks:
+    - name: Assert exactly one environment is targeted
+      ansible.builtin.include_tasks: tasks/assert_target_environment.yml
+
+    - name: Look up the EE keeper DaemonSet
+      kubernetes.core.k8s_info:
+        api_version: apps/v1
+        kind: DaemonSet
+        name: "{{ ee_keeper_daemonset_name | default('sales-demos-ee-keeper') }}"
+        namespace: "{{ aap_namespace | default('aap') }}"
+      register: prime_ee_keeper
+      environment:
+        K8S_AUTH_HOST: "{{ ocpvirt_api_url }}"
+        K8S_AUTH_API_KEY: "{{ ocpvirt_api_token }}"
+        K8S_AUTH_VERIFY_SSL: "{{ openshift_validate_certs | default(false) | bool }}"
+
+    - name: "Run one read-only job through AAP so it pulls the EE: {{ prime_ee_template }}"
+      when: prime_ee_keeper.resources | default([]) | length == 0
+      ansible.controller.job_launch:
+        job_template: "{{ prime_ee_template }}"
+        organization: "{{ aap_organization_name }}"
+        controller_host: "https://{{ aap_hostname }}"
+        controller_username: "{{ aap_username }}"
+        controller_password: "{{ aap_password }}"
+        validate_certs: "{{ aap_validate_certs | default(false) }}"
+        request_timeout: "{{ aap_request_timeout | default(30) }}"
+        wait: true
+        # The first run on a cold node includes a 3 GB image pull.
+        timeout: 900
+      register: prime_ee_job
+
+    - name: Ensure the EE keeper exists and is Ready
+      ansible.builtin.include_tasks: tasks/ensure_ee_keeper.yml

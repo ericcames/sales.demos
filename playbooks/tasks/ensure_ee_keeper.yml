@@ -140,9 +140,10 @@
 # jobs against the registry. On a fresh cluster setup.yml reaches this at
 # stage 6, before config.yml (stage 7) has mirrored the EE into PAH or run any
 # job, so neither the secret nor the image exists yet. Failing here stopped
-# every fresh bootstrap. Skip instead: this file is re-run on every provision
-# (terraform_ocpvirt.yml -> ensure_shared_objects.yml), so the first VM build
-# -- setup's final stage builds one -- creates the keeper once both exist.
+# every fresh bootstrap. Skip instead: prime_ee.yml (end of setup stage 14, #834)
+# runs one job through AAP and then re-runs this file, and so does every
+# provision (terraform_ocpvirt.yml -> ensure_shared_objects.yml). Setup's final
+# stage does NOT: its smoke-test VM goes straight to the Kubernetes API.
 # Measured on the 2026-09-28 sandbox: stage 6 failed at 07:07 PDT, and the
 # first provision at 07:23 created the keeper with no manual step.
 - name: Warn and skip the keeper when no pull secret exists yet
@@ -151,7 +152,7 @@
     msg:
       - "EE keeper SKIPPED: no kubernetes.io/dockerconfigjson secret in {{ ee_keeper_namespace }} authenticates to {{ ee_keeper_registry }} yet."
       - "Expected on a fresh cluster: AAP creates that secret, and config.yml mirrors the EE, later in setup."
-      - "The next provision re-runs this and creates the keeper. No new credential is created here, by design."
+      - "prime_ee.yml or the next provision re-runs this and creates the keeper. No new credential is created here, by design."
 
 # --------------------------------------------------------------------------
 # The keeper itself.
