@@ -450,8 +450,8 @@
                  if _ao_llm_integration_existing | length > 0
                  else _ao_llm_integration_saved.json.id | trim }}
 
-        # Validate → discover → enable, as serve_model.yml does (#708): creating
-        # an integration does not discover its models.
+        # Validate → refresh → enable (#708): creating an integration does not
+        # discover its models.
         - name: Validate the integration
           ansible.builtin.uri:
             url: "{{ ao_url }}/api/v1/integrations/{{ _ao_llm_integration_id | trim }}/validate"
@@ -461,53 +461,19 @@
             status_code: 200
           register: _ao_llm_validate
 
-        - name: Find the Integration Resource Discovery workflow
+        # NOT the built-in Integration Resource Discovery workflow (#929). That
+        # one skips an integration refreshed within the last hour, so switching
+        # models on an existing AO kept the old list. This refreshes this one
+        # integration now, and answers when it is done.
+        - name: Refresh the integration's model list
           ansible.builtin.uri:
-            url: "{{ ao_url }}/api/v1/workflows?limit=50"
-            headers: "{{ ao_auth_header }}"
-            validate_certs: false
-            status_code: 200
-          register: _ao_discovery_workflows
-
-        - name: Extract the discovery workflow ID
-          ansible.builtin.set_fact:
-            _ao_discovery_wf_id: >-
-              {{ _ao_discovery_workflows.json.resources
-                 | selectattr('name', 'equalto', 'Integration Resource Discovery')
-                 | map(attribute='id') | first }}
-
-        - name: Read the discovery workflow
-          ansible.builtin.uri:
-            url: "{{ ao_url }}/api/v1/workflows/{{ _ao_discovery_wf_id | trim }}"
-            headers: "{{ ao_auth_header }}"
-            validate_certs: false
-            status_code: 200
-          register: _ao_discovery_wf
-
-        - name: Trigger model discovery
-          ansible.builtin.uri:
-            url: "{{ ao_url }}/api/v1/executions"
+            url: "{{ ao_url }}/api/v1/integrations/{{ _ao_llm_integration_id | trim }}/refresh"
             method: POST
-            body_format: json
-            body:
-              workflow_id: "{{ _ao_discovery_wf_id | trim }}"
-              trigger_node_id: "{{ _ao_discovery_wf.json.version.workflow_definition.triggers[0].id }}"
-              use_published: true
-            headers: "{{ ao_auth_header }}"
-            validate_certs: false
-            status_code: [200, 201]
-          register: _ao_discovery_execution
-
-        - name: Wait for discovery to complete
-          ansible.builtin.uri:
-            url: "{{ ao_url }}/api/v1/executions/{{ _ao_discovery_execution.json.id }}"
             headers: "{{ ao_auth_header }}"
             validate_certs: false
             status_code: 200
-          register: _ao_discovery_status
-          retries: 12
-          delay: 10
-          until: _ao_discovery_status.json.status in ['completed', 'failed']
+            timeout: 120
+          register: _ao_llm_refresh
 
         - name: List the integration's discovered models
           # AO rejects limit > 100 with a 422 (measured 2026-09-28).
