@@ -102,7 +102,7 @@
     <tr><td class="k">Addresses</td><td class="v">{{ s.network.addresses | join(', ') if s.network.addresses else 'none reported' }}</td></tr>
     <tr><td class="k">DNS servers</td><td class="v">{{ s.network.dns_servers | join(', ') if s.network.dns_servers else 'none reported' }}</td></tr>
     <tr><td class="k">Domain</td><td class="v">{{ s.network.domain }}</td></tr>
-    <tr><td class="k">In-cluster address</td><td class="v">{{ s.provisioning.in_cluster_address }}</td></tr>
+    <tr><td class="k">{{ 'Public' if vm_provider | default('ocpvirt') == 'aws' else 'In-cluster' }} address</td><td class="v">{{ s.provisioning.in_cluster_address }}</td></tr>
   </table></div>
 
   <h2>Uptime</h2>

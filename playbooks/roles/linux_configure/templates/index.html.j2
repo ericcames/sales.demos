@@ -110,7 +110,7 @@
       <tr><td class="k">Virtualization</td><td class="v">
         {{- linux_configure_virt_type }} ({{ linux_configure_virt_role -}})
       </td></tr>
-      <tr><td class="k">In-cluster address</td><td class="v">{{ ansible_host | default(inventory_hostname) }}</td></tr>
+      <tr><td class="k">{{ 'Public' if vm_provider | default('ocpvirt') == 'aws' else 'In-cluster' }} address</td><td class="v">{{ ansible_host | default(inventory_hostname) }}</td></tr>
       <tr><td class="k">Configured</td><td class="v">{{ ansible_date_time.iso8601 }}</td></tr>
     </table>
   </div>
@@ -125,6 +125,15 @@
 {% endif %}
       <tr><td class="k">Pipeline</td><td class="v"><a href="{{ linux_configure_golden_image_pipeline_url }}">{{ linux_configure_golden_image_pipeline_url | replace('https://', '') }}</a></td></tr>
       <tr><td class="k">Compliance</td><td class="v"><a href="compliance/report.html">CIS Level {{ linux_configure_golden_image_cis_level }} scan report</a></td></tr>
+      <tr><td class="k">Gathered facts</td><td class="v"><a href="facts.html">What AAP knows about this host</a></td></tr>
+    </table>
+  </div>
+{% else %}
+  {# Not built from our golden image, such as an AWS marketplace RHEL. Both
+     pages are still published on it. #}
+  <div class="card">
+    <table>
+      <tr><td class="k">Compliance</td><td class="v"><a href="compliance/report.html">CIS scan report</a></td></tr>
       <tr><td class="k">Gathered facts</td><td class="v"><a href="facts.html">What AAP knows about this host</a></td></tr>
     </table>
   </div>
