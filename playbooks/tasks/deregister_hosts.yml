@@ -1,0 +1,125 @@
+---
+# ===========================================================================
+# deregister_hosts.yml — remove a destroyed build's hosts from AAP. Issue #616.
+#
+# CALLERS: tasks/teardown_ocpvirt.yml and tasks/teardown_aws.yml, after
+# `terraform destroy` succeeds. Runs once per role under all_roles=true.
+#
+# AAP refuses to delete a host while ANY job uses its inventory, whatever that
+# job's limit is. `Sales Demo VMs - Control` protects teardown from its own job
+# only, so this waits for the other jobs to finish.
+#
+# HOSTS COME FROM TWO PLACES. The Terraform outputs name what was just
+# destroyed, but they are empty on a rerun. So AAP is asked too: every host in
+# this OS's group that carries this build's provider and role. The state key is
+# <env>-<provider>-<os>-<role>, so once its destroy has succeeded none of those
+# hosts has a VM. That is what makes a rerun able to finish the job.
+#
+# IT RECORDS A FAILURE, IT DOES NOT FAIL. teardown.yml fails at the very end.
+# Failing here would stop an all_roles sweep and leave the next role's VMs
+# running, and on AWS billed.
+#
+# Reads:  teardown_hosts (from Terraform), teardown_lock_wait_minutes,
+#         provision_aap_*, provision_hypervisor, provision_vm_role,
+#         provision_os_type, provision_*_group.
+# Sets:   teardown_hosts (now including the leftovers), teardown_left_behind
+#         (accumulates over roles), teardown_role_is_clean (this role only).
+# ===========================================================================
+
+- name: Read the hosts AAP has registered for this OS
+  ansible.builtin.uri:
+    url: >-
+      {{ provision_aap_url }}/api/controller/v2/hosts/?groups__name={{ _os_group | urlencode
+      }}&inventory__name={{ provision_aap_inventory | urlencode }}&page_size=200
+    url_username: "{{ provision_aap_user }}"
+    url_password: "{{ provision_aap_pass }}"
+    force_basic_auth: true
+    validate_certs: "{{ aap_validate_certs | default(false) }}"
+  vars:
+    _os_group: "{{ provision_windows_group if provision_os_type == 'windows' else provision_linux_group }}"
+  register: _registered_hosts
+
+# A host without vm_provider was registered before #244 or #940, and is ocpvirt.
+# register_hosts.yml reads it the same way.
+- name: Find the hosts an earlier teardown left behind
+  ansible.builtin.set_fact:
+    _leftover_hosts: >-
+      {%- set ns = namespace(names=[]) -%}
+      {%- for h in _registered_hosts.json.results -%}
+      {%- set v = h.variables | default('{}', true) | from_yaml -%}
+      {%- if v.vm_provider | default('ocpvirt') == provision_hypervisor
+             and v.vm_role | default('') == provision_vm_role
+             and h.name not in teardown_hosts -%}
+      {%- set ns.names = ns.names + [h.name] -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ ns.names }}
+
+- name: Report the leftover hosts
+  when: _leftover_hosts | length > 0
+  ansible.builtin.debug:
+    msg: >-
+      Registered in AAP for this build but not in its Terraform state, so also
+      being removed: {{ _leftover_hosts | join(', ') }}
+
+- name: Add the leftover hosts to the list
+  ansible.builtin.set_fact:
+    teardown_hosts: "{{ teardown_hosts + _leftover_hosts }}"
+
+# ONE WAIT FOR ALL THE HOSTS, not a long retry on each delete: a farm of three
+# would otherwise wait three times. Once one role has waited in vain, later
+# roles look once and move on.
+- name: Wait for other jobs to release the inventory
+  when: teardown_hosts | length > 0
+  ansible.builtin.uri:
+    url: >-
+      {{ provision_aap_url }}/api/controller/v2/jobs/?inventory__name={{ provision_aap_inventory | urlencode
+      }}&status__in=new,pending,waiting,running&page_size=200
+    url_username: "{{ provision_aap_user }}"
+    url_password: "{{ provision_aap_pass }}"
+    force_basic_auth: true
+    validate_certs: "{{ aap_validate_certs | default(false) }}"
+  register: _inventory_jobs
+  until: _inventory_jobs.json.count | default(1) | int == 0
+  retries: "{{ 1 if teardown_left_behind | default([]) else [(teardown_lock_wait_minutes | int) * 4, 1] | max }}"
+  delay: 15
+  ignore_errors: true
+
+# The short retry covers what the query above cannot see: an ad hoc command, an
+# inventory sync, or a job that started in between. It retries every error, not
+# only the lock: AAP once answered 403 to a delete that was merely locked.
+- name: Deregister the VMs from the AAP inventory
+  ansible.controller.host:
+    controller_host: "{{ provision_aap_url }}"
+    controller_username: "{{ provision_aap_user }}"
+    controller_password: "{{ provision_aap_pass }}"
+    validate_certs: "{{ aap_validate_certs | default(false) }}"
+    request_timeout: "{{ provision_request_timeout }}"
+    name: "{{ item }}"
+    inventory: "{{ provision_aap_inventory }}"
+    state: absent
+  loop: "{{ teardown_hosts }}"
+  register: _deregistered
+  until: _deregistered is succeeded
+  retries: "{{ 6 if _inventory_jobs.json.count | default(1) | int == 0 else 1 }}"
+  delay: 10
+  ignore_errors: true
+
+- name: Record what could not be removed
+  vars:
+    _blockers: >-
+      {%- set ns = namespace(names=[]) -%}
+      {%- for j in (_inventory_jobs.json | default({}, true)).results | default([]) -%}
+      {%- set ns.names = ns.names + ['job ' ~ j.id ~ ' "' ~ j.name ~ '" (' ~ j.status ~ ')'] -%}
+      {%- endfor -%}
+      {{ ns.names }}
+    _failed: "{{ _deregistered.results | default([]) | selectattr('failed', 'defined') | selectattr('failed') | list }}"
+  ansible.builtin.set_fact:
+    teardown_role_is_clean: "{{ _failed | length == 0 }}"
+    teardown_left_behind: >-
+      {%- set ns = namespace(rows=teardown_left_behind | default([])) -%}
+      {%- for r in _failed -%}
+      {%- set ns.rows = ns.rows + [r.item ~ ': ' ~ (r.msg | default('unknown error'))
+            ~ (' In use by ' ~ (_blockers | join(', ')) if _blockers else '')] -%}
+      {%- endfor -%}
+      {{ ns.rows }}

@@ -84,17 +84,10 @@
           EC2 RESOURCES MAY STILL BE RUNNING AND BILLED. They carry the tag
           sales-demos:managed-by=terraform in {{ aws_region }}.
 
+    # Waits for other jobs on the inventory, and picks up hosts an earlier
+    # teardown left behind (#616).
     - name: Deregister the VMs from the AAP inventory
-      ansible.controller.host:
-        controller_host: "{{ provision_aap_url }}"
-        controller_username: "{{ provision_aap_user }}"
-        controller_password: "{{ provision_aap_pass }}"
-        validate_certs: "{{ aap_validate_certs | default(false) }}"
-        request_timeout: "{{ provision_request_timeout }}"
-        name: "{{ item }}"
-        inventory: "{{ provision_aap_inventory }}"
-        state: absent
-      loop: "{{ teardown_hosts }}"
+      ansible.builtin.include_tasks: tasks/deregister_hosts.yml
 
     - name: Check that the state is empty
       ansible.builtin.command:
@@ -105,7 +98,10 @@
 
     - name: Remove the empty state Secret and its lock Lease
       # As teardown_ocpvirt.yml does (#783), so all_roles stops finding this role.
-      when: tf_state_after.stdout | trim | length == 0
+      # Kept while a host is still registered, so the next sweep retries (#616).
+      when:
+        - tf_state_after.stdout | trim | length == 0
+        - teardown_role_is_clean | bool
       kubernetes.core.k8s:
         state: absent
         api_version: "{{ item.api_version }}"
@@ -130,7 +126,7 @@
       ansible.builtin.debug:
         msg:
           - "Destroyed the '{{ provision_vm_role }}' {{ provision_os_type }} VMs on AWS for {{ aap_env_name }}."
-          - "Deregistered {{ teardown_hosts | length }} host(s) from '{{ provision_aap_inventory }}'."
+          - "{{ 'Deregistered' if teardown_role_is_clean | bool else 'COULD NOT deregister all of' }} {{ teardown_hosts | length }} host(s) from '{{ provision_aap_inventory }}'."
 
   always:
     - name: Remove the temporary kubeconfig
