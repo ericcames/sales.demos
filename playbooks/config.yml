@@ -230,6 +230,27 @@
             organization: "IT Service Automation"
             state: present
 
+        # THE SYNC HAS TO BE ASKED FOR (#691). `state: present` syncs only when
+        # it creates the project or changes its URL or branch. On an existing
+        # project it is a no-op, so new commits on the same branch never
+        # arrived and the activation restarted on the old rulebook.
+        #
+        # Creating or repointing starts a sync of its own, and EDA refuses a
+        # second one while that runs, hence the wait on both sides.
+        - name: Wait for any import already running on the EDA project
+          ansible.eda.project_info:
+            controller_host: "{{ _eda_host }}"
+            controller_username: "{{ aap_username }}"
+            controller_password: "{{ aap_password }}"
+            validate_certs: false
+            name: "{{ eda_project_name }}"
+          register: _eda_project_idle
+          until: >-
+            _eda_project_idle.projects | default([]) | length > 0
+            and _eda_project_idle.projects[0].import_state in ['completed', 'failed']
+          retries: 40
+          delay: 3
+
         - name: Sync the EDA project
           ansible.eda.project:
             controller_host: "{{ _eda_host }}"
@@ -238,8 +259,22 @@
             validate_certs: false
             name: "{{ eda_project_name }}"
             organization: "IT Service Automation"
+            sync: true
             state: present
-          register: _eda_project_sync
+
+        - name: Wait for the EDA project sync to finish
+          ansible.eda.project_info:
+            controller_host: "{{ _eda_host }}"
+            controller_username: "{{ aap_username }}"
+            controller_password: "{{ aap_password }}"
+            validate_certs: false
+            name: "{{ eda_project_name }}"
+          register: _eda_project_synced
+          until: >-
+            _eda_project_synced.projects | default([]) | length > 0
+            and _eda_project_synced.projects[0].import_state in ['completed', 'failed']
+          retries: 40
+          delay: 3
 
         - name: Create the EDA controller credential
           ansible.eda.credential:
@@ -282,6 +317,19 @@
             name: "{{ eda_rulebook_activation_name }}"
             organization: "IT Service Automation"
             state: enabled
+
+        # Checked last, so a failed sync still leaves the activation running on
+        # the rulebook it had instead of switched off.
+        - name: Require the EDA project sync to have succeeded
+          ansible.builtin.assert:
+            that: _eda_project_synced.projects[0].import_state == 'completed'
+            fail_msg: >-
+              The EDA project '{{ eda_project_name }}' did not sync, so the
+              activation is running an older rulebook. EDA reported:
+              {{ _eda_project_synced.projects[0].import_error | default('no error text', true) }}
+            success_msg: >-
+              EDA project synced to
+              {{ _eda_project_synced.projects[0].git_hash }}.
 
     - name: Summarize what was applied
       ansible.builtin.debug:

@@ -100,6 +100,7 @@ mock_modules:
   # manage EDA-side objects (project, credential, rulebook activation);
   # dispatch covers controller objects only.
   - ansible.eda.project
+  - ansible.eda.project_info
   - ansible.eda.credential
   - ansible.eda.rulebook_activation
   # Windows Day 1 (#340). ansible.windows is pinned in
