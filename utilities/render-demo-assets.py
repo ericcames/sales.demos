@@ -89,6 +89,7 @@ FIXTURE = {
         "Virtualization, provisioned by Terraform and configured by Red Hat "
         "Ansible Automation Platform."
     ),
+    "linux_configure_platform": "Red Hat OpenShift Virtualization",
     "linux_configure_teardown_time": "6 PM America/Phoenix",
     "linux_configure_repo_url": "https://github.com/ericcames/sales.demos",
     "linux_configure_banner_owner": "Red Hat, Inc.",

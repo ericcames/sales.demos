@@ -449,6 +449,12 @@ environments (`sandbox`/`demo`) consume the endpoint. Issue
   a community KubeVirt provider.
 - `terraform/` is keyed by **platform**, not by demo — demos reuse platforms.
 - State and `*.tfvars` are gitignored and must stay that way.
+- **`terraform/aws` keeps its state in the OpenShift cluster too** (#244), keyed
+  `<env>-aws-<os>-<role>`. Losing the cluster loses the state, so tear AWS down
+  before retiring an environment. Resources are tagged
+  `sales-demos:managed-by=terraform`.
+- **AWS guests are on public addresses.** SSH is key-only, no password is set and
+  Cockpit is not exposed. Keep it that way.
 
 ## Workflow
 

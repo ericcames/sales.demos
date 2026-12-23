@@ -26,6 +26,7 @@
 # Callers pass:
 #   tf_lock_result      the registered result of the failed terraform command
 #   tf_lock_operation   "apply" or "destroy", for the message
+#   tf_lock_module      directory under terraform/, default ocpvirt
 #
 # Callers must also have set the fact:
 #   ocpvirt_state_suffix  the backend secret_suffix the failed command used
@@ -91,7 +92,7 @@
       rather than `oc login` (#161 — the ambient ~/.kube/config goes stale and a
       force-unlock aimed at the wrong cluster is a bad afternoon):
 
-        cd terraform/ocpvirt
+        cd terraform/{{ tf_lock_module | default('ocpvirt') }}
         terraform init -reconfigure \
           -backend-config=secret_suffix={{ ocpvirt_state_suffix }} \
           -backend-config=namespace={{ ocpvirt_state_namespace }} \

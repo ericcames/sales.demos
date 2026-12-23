@@ -146,6 +146,14 @@
         } | to_nice_json
       }}
 
+# Here rather than a condition in defaults/main.yml: that list is mirrored by
+# utilities/render-demo-assets.py and compared literally by CI.
+- name: Credit AWS as the host on the login banner
+  when: vm_provider | default('ocpvirt') == 'aws'
+  ansible.builtin.set_fact:
+    linux_configure_motd_credits: >-
+      {{ ['Amazon Web Services         (host)'] + linux_configure_motd_credits[1:] }}
+
 - name: Write the login banner
   # /etc/motd, not /etc/motd.d/. pam_motd on RHEL 9 reads both, but /etc/motd
   # needs no assumption about the guest's PAM stack, and the CNV rhel9 image

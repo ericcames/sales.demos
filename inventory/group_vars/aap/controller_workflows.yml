@@ -193,9 +193,9 @@ controller_workflows_all:
         # without it here the workflow silently fell back to the ocpvirt
         # default and the choice was unreachable from every entry point.
         #
-        # ONE CHOICE TODAY, AND THAT IS NOT A REASON TO DROP IT. provision_vm.yml
-        # asserts `provision_hypervisor in ['ocpvirt']`, so listing aws/azure/ibm
-        # would offer values that fail. They arrive as later phases of #237.
+        # ONLY WHAT provision_vm.yml ACCEPTS IS LISTED. aws is Linux only (#244),
+        # so the Windows workflow does not offer it. azure and ibm are later
+        # phases of #237.
         #
         # ask_variables_on_launch STAYS OFF until something needs a variable
         # that is not a question here -- #243's ticket_number / ticket_sys_id /
@@ -204,15 +204,16 @@ controller_workflows_all:
         # opposite of the #300 safety posture.
         - question_name: Hypervisor
           question_description: >-
-            Which infrastructure provider to provision on. OCP Virt is the
-            default and only provider today; others will be added in later
-            phases of #237.
+            Where to build it. ocpvirt is this cluster; aws is an EC2 instance
+            in the AWS environment that came with this RHDP order, and needs
+            its keys in the vault (#244).
           variable: hypervisor
           type: multiplechoice
           required: true
           default: ocpvirt
           choices:
             - ocpvirt
+            - aws
         - question_name: VM size tier
           question_description: >-
             T-shirt size (2v/4G, 2v/8G, 4v/16G). Sized for doubled RHDP
@@ -394,8 +395,8 @@ controller_workflows_all:
         # default and the choice was unreachable from every entry point.
         #
         # ONE CHOICE TODAY, AND THAT IS NOT A REASON TO DROP IT. provision_vm.yml
-        # asserts `provision_hypervisor in ['ocpvirt']`, so listing aws/azure/ibm
-        # would offer values that fail. They arrive as later phases of #237.
+        # accepts only ocpvirt for Windows, so listing aws/azure/ibm would offer
+        # values that fail. They arrive as later phases of #237.
         #
         # ask_variables_on_launch STAYS OFF until something needs a variable
         # that is not a question here -- #243's ticket_number / ticket_sys_id /

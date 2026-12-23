@@ -79,6 +79,12 @@
       {{ provision_aap_host if provision_aap_host is match('^https?://') else 'https://' ~ provision_aap_host }}
     provision_request_timeout: "{{ aap_request_timeout | default(30) }}"
 
+    # --- AWS-specific (used when hypervisor=aws, #244) ----------------------
+    # aws_region comes from group_vars/aap/aws.yml. The state lives in the
+    # cluster, so the ocpvirt_api_* and ocpvirt_state_namespace values below
+    # apply to AWS as well.
+    aws_terraform_dir: "{{ playbook_dir }}/../terraform/aws"
+
     # --- OCP Virt-specific (used when hypervisor=ocpvirt) -------------------
     ocpvirt_terraform_dir: "{{ playbook_dir }}/../terraform/ocpvirt"
 
@@ -107,9 +113,9 @@
     - name: Assert provisioning inputs are valid
       ansible.builtin.assert:
         that:
-          - provision_hypervisor in ['ocpvirt']
+          - provision_hypervisor in ['ocpvirt', 'aws']
         fail_msg: >-
-          Unknown hypervisor '{{ provision_hypervisor }}'. Supported: ocpvirt.
+          Unknown hypervisor '{{ provision_hypervisor }}'. Supported: ocpvirt, aws.
         quiet: true
 
     - name: Assert the role is a valid role name
@@ -160,14 +166,16 @@
     # sides -- this laptop returns 2, the EE image has /usr/bin/getent and
     # returns 0 in cluster.
     - name: Check whether in-cluster DNS resolves from here
-      when: provision_os_type == 'linux'
+      # OCP Virt only: the AWS teardown never connects to a guest.
+      when: provision_os_type == 'linux' and provision_hypervisor == 'ocpvirt'
       ansible.builtin.command: getent hosts kubernetes.default.svc.cluster.local
       register: teardown_cluster_dns
       failed_when: false
       changed_when: false
 
     - name: Tearing down Linux guests runs from AAP, not a laptop
-      when: provision_os_type == 'linux'
+      # OCP Virt only: the AWS teardown never connects to a guest.
+      when: provision_os_type == 'linux' and provision_hypervisor == 'ocpvirt'
       ansible.builtin.assert:
         that:
           - teardown_cluster_dns.rc == 0
@@ -204,7 +212,9 @@
     - name: Derive the roles that have state for this environment and OS
       when: teardown_all_roles | bool
       vars:
-        _state_prefix: "{{ aap_env_name }}-{{ provision_os_type }}-"
+        # <env>-<os>- for OCP Virt, <env>-aws-<os>- for AWS. Neither matches the
+        # other, so each sweep only ever sees its own provider (#244).
+        _state_prefix: "{{ aap_env_name }}-{{ '' if provision_hypervisor == 'ocpvirt' else provision_hypervisor ~ '-' }}{{ provision_os_type }}-"
       ansible.builtin.set_fact:
         teardown_roles: >-
           {{ teardown_state_secrets.resources

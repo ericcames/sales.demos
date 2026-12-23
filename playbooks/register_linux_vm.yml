@@ -44,5 +44,8 @@
       ansible.builtin.setup:
 
     - name: Register the guest with the Red Hat CDN
+      # The AWS marketplace image is the hourly one: its repositories come from
+      # RHUI and it carries no subscription to register (#244).
+      when: vm_provider | default('ocpvirt') != 'aws'
       ansible.builtin.include_role:
         name: linux_register
