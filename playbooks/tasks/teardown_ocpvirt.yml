@@ -250,7 +250,7 @@
     # ignore_unreachable the play ends here with every VM still running.
     #
     # A stopped guest is not started just to unregister it: that boots an old
-    # VM in the middle of a sweep. What stays registered is named instead.
+    # VM in the middle of a sweep. What may stay registered is named instead.
     - name: Disconnect the guest from Insights
       ansible.builtin.command: insights-client --unregister
       delegate_to: "{{ item }}"
@@ -273,7 +273,7 @@
 
     # Both commands exit non-zero on a guest that was never registered and say
     # "not registered". Nothing lingers there, so it is not reported.
-    - name: Work out which guests are still registered
+    - name: Work out which guests may still be registered
       ansible.builtin.set_fact:
         teardown_role_unreleased: >-
           {%- set ns = namespace(rows=[]) -%}

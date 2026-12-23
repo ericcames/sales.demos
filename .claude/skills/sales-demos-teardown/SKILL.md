@@ -194,7 +194,7 @@ recap only says the tasks ran.
   resolved but that particular guest did not answer on port 22: it is stopped,
   already deleted, or the `Sales Demos - Linux Machine` credential is missing
   from the template. The VM is destroyed anyway (#644), and the end of the job
-  names each guest that is still registered. Remove those at
+  names each guest that may still be registered. Remove those at
   console.redhat.com. If every guest is listed, check the credential.
 - **`terraform init` errors** — the backend needs the same `secret_suffix` the
   provisioning run wrote. Pointing it elsewhere finds an empty state, reports

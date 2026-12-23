@@ -260,13 +260,13 @@
 
     # NAMED AT THE END, NOT FATAL (#644): the VMs are gone, which is what the
     # sweep is for, but someone still has to clean these up.
-    - name: Report the guests that are still registered with Red Hat
+    - name: Report the guests that may still be registered with Red Hat
       when: teardown_unreleased | default([]) | length > 0
       ansible.builtin.debug:
         msg: >-
-          WARNING: {{ teardown_unreleased | length }} guest(s) destroyed while
-          still registered: {{ teardown_unreleased | join(', ') }}. Remove their
-          subscription and Insights entries at console.redhat.com.
+          WARNING: {{ teardown_unreleased | length }} guest(s) destroyed without
+          being unregistered: {{ teardown_unreleased | join(', ') }}. If they were
+          registered, remove them at console.redhat.com.
 
     # LAST ON PURPOSE (#616): every role has been destroyed by now, so a host
     # AAP would not release cannot keep another role's VMs running.
