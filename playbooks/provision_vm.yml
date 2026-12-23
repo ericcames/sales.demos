@@ -94,6 +94,10 @@
     aws_terraform_dir: "{{ playbook_dir }}/../terraform/aws"
     # The one address Remote Desktop opens to on Windows. Empty keeps it closed.
     provision_rdp_from: "{{ rdp_from | default('', true) | trim }}"
+    # An F5 BIG-IP beside the web servers (#954). Leaving it out of a later run
+    # of the same vm_role removes it.
+    provision_bigip: "{{ bigip | default(false) | bool }}"
+    provision_bigip_admin_from: "{{ bigip_admin_from | default('', true) | trim }}"
 
     # --- OCP Virt-specific (used when hypervisor=ocpvirt) -------------------
     ocpvirt_terraform_dir: "{{ playbook_dir }}/../terraform/ocpvirt"
@@ -120,6 +124,8 @@
           - provision_os_type in ['windows', 'linux']
           - provision_name_suffix is match('^[a-z0-9]*$')
           - provision_rdp_from is match('^([0-9]{1,3}([.][0-9]{1,3}){3})?$')
+          - provision_bigip_admin_from is match('^([0-9]{1,3}([.][0-9]{1,3}){3})?$')
+          - not (provision_bigip | bool) or (provision_hypervisor == 'aws' and provision_os_type == 'linux')
           # Mirrors the variable validations in terraform/ocpvirt/variables.tf,
           # so a bad value fails here rather than several minutes later inside
           # terraform. The 8-character cap on the role is the Windows NetBIOS
@@ -135,6 +141,8 @@
           Got hypervisor={{ provision_hypervisor }},
           vm_size_tier={{ provision_size_tier }},
           rdp_from={{ provision_rdp_from }} (one IPv4 address, or empty),
+          bigip={{ provision_bigip }} (needs hypervisor=aws and os_type=linux),
+          bigip_admin_from={{ provision_bigip_admin_from }} (one IPv4 address, or empty),
           os_type={{ provision_os_type }},
           vm_role={{ provision_vm_role }},
           vm_count={{ provision_vm_count }}. name_suffix must be lowercase

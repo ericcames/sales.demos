@@ -120,3 +120,32 @@ variable "rdp_allowed_cidrs" {
     error_message = "rdp_allowed_cidrs takes single addresses (/32) only."
   }
 }
+
+variable "bigip_enabled" {
+  description = "Build an F5 BIG-IP beside the web servers. Linux only."
+  type        = bool
+  default     = false
+}
+
+variable "bigip_image" {
+  description = "Marketplace image name pattern. Sets the version, edition and speed. The AWS account must have accepted the terms of that exact product."
+  type        = string
+  default     = "F5 BIGIP-17.5.1*PAYG-Good 1Gbps*"
+}
+
+variable "bigip_instance_type" {
+  description = "EC2 type for the BIG-IP. F5 does not support t3 for this image."
+  type        = string
+  default     = "m5.xlarge"
+}
+
+variable "bigip_admin_cidrs" {
+  description = "Addresses allowed to reach the BIG-IP admin page and SSH: AAP, and the presenter. terraform_aws.yml looks them up."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for c in var.bigip_admin_cidrs : endswith(c, "/32")])
+    error_message = "bigip_admin_cidrs takes single addresses (/32) only."
+  }
+}

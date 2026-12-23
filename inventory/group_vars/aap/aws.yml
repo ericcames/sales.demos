@@ -12,3 +12,9 @@
 # Override in group_vars/<env>/local.yml.
 # ============================================================================
 aws_region: "us-east-1"
+
+# The BIG-IP (#954). The image name sets version, edition and speed. Changing
+# edition or speed is a different Marketplace product with its own terms to
+# accept. Newer images come out often, so this matches the newest 17.5.1.
+aws_bigip_image: "F5 BIGIP-17.5.1*PAYG-Good 1Gbps*"
+aws_bigip_instance_type: "m5.xlarge"

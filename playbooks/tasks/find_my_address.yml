@@ -1,0 +1,24 @@
+---
+# ===========================================================================
+# find_my_address.yml — the public address of whatever machine runs this.
+#
+# On a laptop that is the presenter's own address; in an AAP job it is AAP's.
+# Sets my_address, or '' when the lookup fails. The caller decides what an empty
+# answer means. Never commit the result.
+# ===========================================================================
+
+- name: Ask what address the internet sees
+  ansible.builtin.uri:
+    url: https://checkip.amazonaws.com/
+    return_content: true
+  register: _my_address
+  retries: 3
+  delay: 5
+  until: _my_address is succeeded
+  ignore_errors: true
+
+- name: Keep the answer if it is an address
+  vars:
+    _answer: "{{ _my_address.content | default('') | trim }}"
+  ansible.builtin.set_fact:
+    my_address: "{{ _answer if _answer is match('^[0-9]{1,3}([.][0-9]{1,3}){3}$') else '' }}"
