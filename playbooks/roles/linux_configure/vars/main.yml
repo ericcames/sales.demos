@@ -23,13 +23,22 @@
 # resolved when a task uses the value, long after fact gathering.
 # ===========================================================================
 
+# EC2 reports plain "kvm"; the platform is AWS Nitro.
 linux_configure_virt_type: >-
-  {{ (ansible_virtualization_type | default('') | trim)
+  {{ 'AWS Nitro'
+     if ansible_system_vendor | default('') == 'Amazon EC2'
+        and ansible_virtualization_type | default('') == 'kvm'
+     else (ansible_virtualization_type | default('') | trim)
      if (ansible_virtualization_type | default('NA')) not in ['NA', '']
      else 'KVM' }}
 
+# A guest that can run VMs itself reports "host". On these platforms it is
+# always a guest.
 linux_configure_virt_role: >-
-  {{ (ansible_virtualization_role | default('') | trim)
+  {{ 'guest'
+     if ansible_system_vendor | default('') == 'Amazon EC2'
+        or ansible_product_name | default('') == 'OpenShift Virtualization'
+     else (ansible_virtualization_role | default('') | trim)
      if (ansible_virtualization_role | default('NA')) not in ['NA', '']
      else 'guest' }}
 

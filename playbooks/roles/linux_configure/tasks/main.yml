@@ -83,6 +83,23 @@
     group: apache
     mode: "0644"
 
+# Terraform asks cloud-init for this name, but on EC2 cloud-init uses the one in
+# the instance metadata, ip-10-99-1-57.ec2.internal, and would again on reboot.
+- name: Give an AWS server its own name
+  when: linux_configure_aws_hostname | length > 0
+  block:
+    - name: Stop cloud-init from resetting the name at boot
+      ansible.builtin.copy:
+        content: "preserve_hostname: true\n"
+        dest: /etc/cloud/cloud.cfg.d/99-sales-demos-hostname.cfg
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Set the name
+      ansible.builtin.hostname:
+        name: "{{ linux_configure_aws_hostname }}"
+
 - name: Publish the product logos
   # SERVED FROM THIS HOST, not fetched from redhat.com at render time. The page
   # is displayed from a cluster whose egress you do not control, in front of a
