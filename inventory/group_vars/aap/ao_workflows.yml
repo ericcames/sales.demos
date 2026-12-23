@@ -34,7 +34,8 @@
 # a quoted "string" is a Constant and compares normally. /workflows/validate
 # accepts both, so it cannot tell you which you wrote. The scan publishes
 # windows_compliance {pass, fail, notconfigured, errors, score, compliant}
-# (#613); branch on `fail`.
+# (#613), plus strong_key_off, strong_key_off_hosts and summary, which cover
+# every server in the job (#941).
 #
 # OWNERSHIP (#622). The loader logs in as the local AO `admin`, so the workflow
 # and the "AAP Admin" credential it uses belong to `admin`. Anyone can RUN it —
@@ -72,8 +73,8 @@ ao_workflows:
   # with a new version, or a live build collide with the loaded copy.
   - name: "Windows Day 2 - Compliance Remediation (as code)"
     description: >-
-      Scan the Windows demo guest for CIS L1 compliance; if any control failed,
-      a named approver must approve remediation, then fix and re-scan. The
+      Scan a Windows demo server for CIS L1 compliance; if RequireStrongKey is
+      off, a named approver must approve remediation, then fix and re-scan. The
       #470 demo, rehearsed on sandbox 2026-09-15.
     project: "default"
     publish: false
@@ -82,7 +83,15 @@ ao_workflows:
         name: "Windows Day 2 compliance"
         type: manual_trigger
         position: {x: -1051, y: -138}
-        parameters: {}
+        # The one server this run is about (#941). Run in AO uses the default,
+        # every Windows server.
+        parameters:
+          input_schema:
+            type: object
+            properties:
+              target_host:
+                type: string
+                default: windemo
     nodes:
       - id: activity_scan
         name: scan
@@ -92,13 +101,15 @@ ao_workflows:
         organization: "IT Service Automation"
         credential: "AAP Admin"
         integration: "Ansible Automation Platform"
-        limit: windemo
+        limit: "${trigger.target_host}"
 
       - id: logic_compliance_check
         name: compliance_check
         type: condition
         position: {x: -469, y: -172}
-        condition: "${activity_scan.artifacts.windows_compliance.fail} > 0"
+        # The control the demo breaks, not any control: a stock AWS image fails
+        # others with nothing broken, and the fix changes only this one (#941).
+        condition: "${activity_scan.artifacts.windows_compliance.strong_key_off} > 0"
 
       - id: activity_security_approval
         name: security_approval
@@ -106,9 +117,8 @@ ao_workflows:
         position: {x: -178, y: -141}
         prompt: >-
           Security lead: approve remediation of CIS 2.3.6.6 (RequireStrongKey)
-          on web-win-1. Scan result:
-          ${activity_scan.artifacts.windows_compliance.fail} failed control(s),
-          score ${activity_scan.artifacts.windows_compliance.score}%.
+          on ${activity_scan.artifacts.windows_compliance.strong_key_off_hosts}.
+          Scan result: ${activity_scan.artifacts.windows_compliance.summary}.
         # AAP usernames whose AO SSO identity may approve. Resolved to the
         # federated AO user each became on first SSO login. If none has logged
         # in through SSO yet, the approval falls back to any authorized user
@@ -125,7 +135,7 @@ ao_workflows:
         organization: "IT Service Automation"
         credential: "AAP Admin"
         integration: "Ansible Automation Platform"
-        limit: windemo
+        limit: "${trigger.target_host}"
 
       - id: activity_rescan
         name: rescan
@@ -135,7 +145,7 @@ ao_workflows:
         organization: "IT Service Automation"
         credential: "AAP Admin"
         integration: "Ansible Automation Platform"
-        limit: windemo
+        limit: "${trigger.target_host}"
     edges:
       - {from: activity_trigger, to: activity_scan}
       - {from: activity_scan, to: logic_compliance_check}

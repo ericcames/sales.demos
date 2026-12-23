@@ -7,6 +7,7 @@
 #     --vault-id sales.demos@~/secrets/.vault_pass_sales_demos
 #
 #   -e ao_rehearse_run=true               also start the workflow; stop at its approval
+#   -e ao_rehearse_host=<AAP host name>   which server, when there are several
 #   -e ao_rehearse_break=false            skip "Windows Day 2 - Break Compliance"
 #   -e ao_rehearse_report_execution=<id>  report a finished run's timings and approval
 #
@@ -25,9 +26,8 @@
 #     the user running this               that credential_id — the MCP
 #                                         check never passed one
 #   the workflow exists                 by name, the as-code copy      (#474)
-#   the Windows guest is up             the VirtualMachine's status
-#   windemo holds exactly one host      a stale host makes every       (#616)
-#                                         Windows job fail
+#   one server is chosen                AAP's windemo group            (#941)
+#   an OpenShift guest is up            the VirtualMachine's status
 #
 # IT STOPS AT THE APPROVAL, ON PURPOSE. A person approving in AO is the part of
 # the demo being rehearsed; approving it from here would rehearse nothing.
@@ -49,7 +49,7 @@
     ao_api_retries: 30
     ao_api_delay: 10
     ao_rehearse_workflow: "Windows Day 2 - Compliance Remediation (as code)"
-    ao_rehearse_vm_name: "web-win-1"
+    ao_rehearse_host: ""
     ao_rehearse_inventory: "Sales Demo VMs"
     ao_rehearse_host_group: "windemo"
     ao_rehearse_break_template: "Windows Day 2 - Break Compliance"
@@ -287,27 +287,7 @@
               uses "AAP Admin", or run this as the credential's creator.
             quiet: true
 
-        # --- the guest ---------------------------------------------------
-        - name: Read the Windows demo VM
-          kubernetes.core.k8s_info:
-            api_version: kubevirt.io/v1
-            kind: VirtualMachine
-            namespace: "{{ ocpvirt_namespace }}"
-            name: "{{ ao_rehearse_vm_name }}"
-          register: ao_rh_vm
-
-        - name: Assert the Windows demo VM is running
-          ansible.builtin.assert:
-            that:
-              - ao_rh_vm.resources | length > 0
-              - (ao_rh_vm.resources[0].status | default({})).printableStatus | default('') == 'Running'
-            fail_msg: >-
-              {{ ao_rehearse_vm_name }} in {{ ocpvirt_namespace }} is
-              {{ ((ao_rh_vm.resources[0] | default({})).status | default({})).printableStatus | default('missing') }}.
-              Build it with the Windows Day 1 - 0 Workflow first.
-            quiet: true
-
-        # --- #616: exactly one host behind the limit ----------------------
+        # --- the server ---------------------------------------------------
         - name: Find the host group in AAP
           ansible.builtin.uri:
             url: >-
@@ -331,25 +311,61 @@
             status_code: 200
           register: ao_rh_hosts
 
-        - name: Assert the group holds exactly one host (#616)
+        - name: Pick the server to rehearse on
+          vars:
+            ao_rh_names_all: "{{ (ao_rh_hosts.json | default({})).results | default([]) | map(attribute='name') | list }}"
+          ansible.builtin.set_fact:
+            ao_rh_group_hosts: "{{ ao_rh_names_all }}"
+            ao_rh_target: >-
+              {{ (ao_rh_hosts.json | default({})).results | default([])
+                 | selectattr('name', 'equalto', ao_rehearse_host if ao_rehearse_host | length > 0
+                              else (ao_rh_names_all | first | default('') if ao_rh_names_all | length == 1 else ''))
+                 | list }}
+
+        - name: Assert there is one server to rehearse on
           ansible.builtin.assert:
             that:
-              - ao_rh_group.json.count == 1
-              - ao_rh_hosts.json.count == 1
+              - ao_rh_target | length == 1
             fail_msg: >-
-              Group '{{ ao_rehearse_host_group }}' in '{{ ao_rehearse_inventory }}'
-              {{ 'does not exist' if ao_rh_group.json.count == 0 else 'holds ' ~ ao_rh_hosts.json.count | default('?') ~ ' hosts: '
-                 ~ (ao_rh_hosts.json.results | default([]) | map(attribute='name') | join(', ')) }}.
-              Every Windows job targets them all; a stale host left by a failed
-              teardown makes each one fail (#616). Remove the dead host in AAP.
+              {{ 'Group ' ~ ao_rehearse_host_group ~ ' has no hosts. Build a Windows server with "Windows Day 1 - 0 Workflow".'
+                 if ao_rh_group_hosts | length == 0
+                 else ('No host named ' ~ ao_rehearse_host if ao_rehearse_host | length > 0
+                       else 'Several Windows servers are registered') ~ '. Choose one with -e ao_rehearse_host=<name>: '
+                      ~ ao_rh_group_hosts | join(', ') }}
             quiet: true
+
+        # An AWS server has no VirtualMachine. The break below reaches it.
+        - name: Check the OpenShift VM behind the server
+          when: (ao_rh_target[0].variables | from_json).vm_provider | default('ocpvirt') == 'ocpvirt'
+          vars:
+            ao_rh_vm_name: "{{ (ao_rh_target[0].variables | from_json).vm_name | default(ao_rh_target[0].name) }}"
+          block:
+            - name: Read the Windows demo VM
+              kubernetes.core.k8s_info:
+                api_version: kubevirt.io/v1
+                kind: VirtualMachine
+                namespace: "{{ ocpvirt_namespace }}"
+                name: "{{ ao_rh_vm_name }}"
+              register: ao_rh_vm
+
+            - name: Assert the Windows demo VM is running
+              ansible.builtin.assert:
+                that:
+                  - ao_rh_vm.resources | length > 0
+                  - (ao_rh_vm.resources[0].status | default({})).printableStatus | default('') == 'Running'
+                fail_msg: >-
+                  {{ ao_rh_vm_name }} in {{ ocpvirt_namespace }} is
+                  {{ ((ao_rh_vm.resources[0] | default({})).status | default({})).printableStatus | default('missing') }}.
+                  Build it with the Windows Day 1 - 0 Workflow, or remove the
+                  stale host in AAP (#616).
+                quiet: true
 
         - name: Preflight passed
           ansible.builtin.debug:
             msg:
               - "ao-worker allows {{ aap_hostname }} (#621)"
               - "'{{ ao_rehearse_workflow }}' exists; its credential works for this user (#622, #474)"
-              - "{{ ao_rehearse_vm_name }} is Running; {{ ao_rehearse_host_group }} holds {{ ao_rh_hosts.json.results[0].name }} (#616)"
+              - "Rehearsing on {{ ao_rh_target[0].name }}"
 
         # --- break -------------------------------------------------------
         - name: Break compliance on the guest
@@ -357,7 +373,7 @@
           ansible.controller.job_launch:
             name: "{{ ao_rehearse_break_template }}"
             organization: "{{ aap_organization_name }}"
-            limit: "{{ ao_rehearse_host_group }}"
+            limit: "{{ ao_rh_target[0].name }}"
             wait: true
             timeout: 600
             controller_host: "https://{{ aap_hostname }}"
@@ -387,7 +403,8 @@
                   workflow_id: "{{ ao_rh_workflow_id }}"
                   trigger_node_id: "{{ ao_rh_trigger_id }}"
                   use_published: false
-                  input_data: {}
+                  input_data:
+                    target_host: "{{ ao_rh_target[0].name }}"
                 headers: "{{ ao_auth_header }}"
                 validate_certs: false
                 status_code: [200, 201, 202]
