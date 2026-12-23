@@ -52,6 +52,8 @@ mock_modules:
   # serve_model.yml reads the Lightspeed chatbot pod log after a bounce to
   # assert the model registered successfully (#738).
   - kubernetes.core.k8s_log
+  # portal.yml hands the app-config ConfigMap back to Helm with this (#642).
+  - kubernetes.core.k8s_json_patch
   # OpenShift Virtualization — VM lifecycle (Phases 1-4).
   - redhat.openshift_virtualization.kubevirt_vm
   - redhat.openshift_virtualization.kubevirt_vm_info
