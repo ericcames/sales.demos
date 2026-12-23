@@ -107,12 +107,6 @@ resource "aws_security_group" "demo" {
   }
 }
 
-# Makes the AAP host name unique per build, as terraform/ocpvirt does (#354).
-resource "random_id" "linux_instance" {
-  count       = var.vm_count
-  byte_length = 3
-}
-
 resource "aws_instance" "linux" {
   count = var.vm_count
 
@@ -127,7 +121,6 @@ resource "aws_instance" "linux" {
     ssh_pwauth: false
     ssh_authorized_keys:
       - ${var.demo_ssh_public_key}
-    hostname: ${local.vm_names[count.index]}
   EOT
 
   metadata_options {

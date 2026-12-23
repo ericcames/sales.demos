@@ -22,10 +22,11 @@ output "linux_inventory" {
       vm_index       = i + 1
       vm_size_tier   = var.vm_size_tier
       vm_size_chosen = vm.instance_type
-      aap_host_name  = "${local.vm_names[i]}-${random_id.linux_instance[i].hex}.${var.environment}.${var.aws_region}.aws"
-      web_url        = local.web_urls[i]
-      cockpit_url    = null
-      ssh_command    = local.ssh_commands[i]
+      # Unique per build, and the name that works in a browser and over SSH (#938).
+      aap_host_name = vm.public_dns
+      web_url       = local.web_urls[i]
+      cockpit_url   = null
+      ssh_command   = local.ssh_commands[i]
       # Empty, so the demo page does not claim our CIS golden image.
       golden_image_source    = ""
       golden_image_cis_level = ""

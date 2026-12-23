@@ -12,6 +12,8 @@ terraform {
       source  = "hashicorp/aws"
       version = "~> 6.0"
     }
+    # Unused since #938. State written before then still lists it, and terraform
+    # needs the provider to destroy it.
     random = {
       source  = "hashicorp/random"
       version = "~> 3.6"
