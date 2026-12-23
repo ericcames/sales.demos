@@ -83,8 +83,8 @@
     group: apache
     mode: "0644"
 
-# Terraform asks cloud-init for this name, but on EC2 cloud-init uses the one in
-# the instance metadata, ip-10-99-1-57.ec2.internal, and would again on reboot.
+# On EC2, cloud-init uses the private name in the instance metadata, such as
+# ip-10-99-1-57.ec2.internal, and would again on reboot.
 - name: Give an AWS server its own name
   when: linux_configure_aws_hostname | length > 0
   block:
