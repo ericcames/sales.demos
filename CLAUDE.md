@@ -453,8 +453,10 @@ environments (`sandbox`/`demo`) consume the endpoint. Issue
   `<env>-aws-<os>-<role>`. Losing the cluster loses the state, so tear AWS down
   before retiring an environment. Resources are tagged
   `sales-demos:managed-by=terraform`.
-- **AWS guests are on public addresses.** SSH is key-only, no password is set and
-  Cockpit is not exposed. Keep it that way.
+- **AWS guests are on public addresses.** On Linux, SSH is key-only, no password
+  is set and Cockpit is not exposed. On Windows, which needs a password, WinRM is
+  open only to AAP's address and Remote Desktop only to the one in `rdp_from`,
+  closed when it is empty (#940). Keep it that way.
 
 ## Workflow
 
