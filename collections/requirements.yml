@@ -101,3 +101,9 @@ collections:
   # templates can run.
   - name: community.postgresql
     version: "4.2.0"
+
+  # F5 BIG-IP (#248, #952): profiles, pools, virtual servers and pool member
+  # state. It needs ansible.netcommon >= 8.6.1, newer than the EE base ships,
+  # so the build upgrades that as a dependency.
+  - name: f5networks.f5_modules
+    version: "1.46.0"

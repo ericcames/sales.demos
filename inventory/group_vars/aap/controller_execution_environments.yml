@@ -31,8 +31,8 @@ controller_execution_environments_all:
   - name: "Sales Demos - OCP Virt EE"
     description: |-
       {%- raw -%}
-      sales.demos EE v1.3.0 (base ee-supported-rhel9, AAP 2.7) — Terraform 1.15.8 · Helm 3.21.4
-      Collections: cloud.terraform · kubernetes.core · redhat.openshift_virtualization · infra.aap_configuration · community.postgresql{%- endraw -%}
+      sales.demos EE v1.4.0 (base ee-supported-rhel9, AAP 2.7) — Terraform 1.15.8 · Helm 3.21.4
+      Collections: cloud.terraform · kubernetes.core · redhat.openshift_virtualization · infra.aap_configuration · community.postgresql · f5networks.f5_modules{%- endraw -%}
     organization: "IT Service Automation"
     # PULLED FROM THIS ENVIRONMENT'S OWN PRIVATE AUTOMATION HUB (#35), not from
     # quay.io directly. quay remains the published artifact and the source of
@@ -56,13 +56,18 @@ controller_execution_environments_all:
     #
     # Upstream audit trail — if the digest under the quay tag ever differs from
     # this, someone re-pushed:
+    #   sha256:6922e3b53e8fd50a70cb5b10fc9d78950e141fe8718b3f005dbbfc4f33d7db4c
+    #   skopeo inspect --no-creds docker://quay.io/zigfreed/sales-demos-ee:v1.4.0
+    # and for the previous ones:
     #   sha256:64e95a36bde6dd0eb0822d3ee05b5a8e4d456d1f655a81d0dddb7800caebe172
     #   skopeo inspect --no-creds docker://quay.io/zigfreed/sales-demos-ee:v1.3.0
-    # and for the previous one:
     #   sha256:be41f1ffdfef21fdcd45bc134dd564cf91525c5ebd235f2ecfc03d88b632ff2b
     #   skopeo inspect --no-creds docker://quay.io/zigfreed/sales-demos-ee:v1.1.0
     #
-    # v1.3.0 SINCE #885: adds community.postgresql 4.2.0 (#875), which every
+    # v1.4.0 SINCE #952: adds f5networks.f5_modules 1.46.0 for the F5 demo (#248),
+    # and ansible.netcommon 8.8.1, which it needs. Same base, terraform and helm.
+    #
+    # v1.3.0 (#885) added community.postgresql 4.2.0 (#875), which every
     # Compliance as Code template that touches the AAC evidence database needs
     # (#878). Same base digest, same terraform and helm; one collection added.
     #
@@ -81,7 +86,7 @@ controller_execution_environments_all:
     # its gate is both: the portal template completing, AND `Linux Day 1 - 0
     # Workflow` still green end to end on the new image. A helm binary should
     # not disturb terraform or kubernetes.core, but "should not" is not evidence.
-    image: "{{ aap_hostname }}/sales_demos_ee:v1.3.0"
+    image: "{{ aap_hostname }}/sales_demos_ee:v1.4.0"
     # PAH requires authentication for container pulls even when the repository
     # is not private, so this is required regardless of visibility.
     credential: "Sales Demos - PAH Registry"
