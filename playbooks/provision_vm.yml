@@ -92,6 +92,8 @@
     # cluster, so the ocpvirt_api_* and ocpvirt_state_namespace values below
     # apply to AWS as well.
     aws_terraform_dir: "{{ playbook_dir }}/../terraform/aws"
+    # The one address Remote Desktop opens to on Windows. Empty keeps it closed.
+    provision_rdp_from: "{{ rdp_from | default('', true) | trim }}"
 
     # --- OCP Virt-specific (used when hypervisor=ocpvirt) -------------------
     ocpvirt_terraform_dir: "{{ playbook_dir }}/../terraform/ocpvirt"
@@ -114,11 +116,10 @@
       ansible.builtin.assert:
         that:
           - provision_hypervisor in ['ocpvirt', 'aws']
-          # AWS builds Linux only so far (#244).
-          - provision_hypervisor != 'aws' or provision_os_type == 'linux'
           - provision_size_tier in ['small', 'medium', 'large', 'small-1cpu-2gb', 'medium-1cpu-4gb', 'large-2cpu-6gb']
           - provision_os_type in ['windows', 'linux']
           - provision_name_suffix is match('^[a-z0-9]*$')
+          - provision_rdp_from is match('^([0-9]{1,3}([.][0-9]{1,3}){3})?$')
           # Mirrors the variable validations in terraform/ocpvirt/variables.tf,
           # so a bad value fails here rather than several minutes later inside
           # terraform. The 8-character cap on the role is the Windows NetBIOS
@@ -128,11 +129,12 @@
           - (provision_vm_count | int) >= 1
           - (provision_vm_count | int) <= 2
         fail_msg: >-
-          Need hypervisor (ocpvirt, or aws for linux only), vm_size_tier (small|medium|large) and
+          Need hypervisor (ocpvirt|aws), vm_size_tier (small|medium|large) and
           os_type (windows|linux). `both` was removed in #301 — state is keyed
           per OS, so one run builds one OS; run it twice for both.
           Got hypervisor={{ provision_hypervisor }},
           vm_size_tier={{ provision_size_tier }},
+          rdp_from={{ provision_rdp_from }} (one IPv4 address, or empty),
           os_type={{ provision_os_type }},
           vm_role={{ provision_vm_role }},
           vm_count={{ provision_vm_count }}. name_suffix must be lowercase

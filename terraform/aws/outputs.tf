@@ -6,7 +6,7 @@
 # ---------------------------------------------------------------------------
 
 locals {
-  web_urls     = [for i in aws_instance.linux : "http://${i.public_dns}"]
+  web_urls     = [for i in concat(aws_instance.linux, aws_instance.windows) : "http://${i.public_dns}"]
   ssh_commands = [for i in aws_instance.linux : "ssh ${var.linux_admin_username}@${i.public_dns}"]
 }
 
@@ -35,8 +35,23 @@ output "linux_inventory" {
 }
 
 output "windows_inventory" {
-  description = "Always empty: this module builds linux only."
-  value       = []
+  description = "The same, for Windows VMs."
+  value = [
+    for i, vm in aws_instance.windows : {
+      host                   = vm.public_dns
+      ansible_host           = vm.public_dns
+      ansible_user           = var.windows_admin_username
+      vm_name                = local.vm_names[i]
+      vm_role                = var.vm_role
+      vm_index               = i + 1
+      vm_size_tier           = var.vm_size_tier
+      vm_size_chosen         = vm.instance_type
+      aap_host_name          = vm.public_dns
+      web_url                = local.web_urls[i]
+      golden_image_source    = ""
+      golden_image_cis_level = ""
+    }
+  ]
 }
 
 output "web_urls" {
@@ -56,5 +71,5 @@ output "ssh_commands" {
 
 output "ami_name" {
   description = "Newest matching marketplace image. A VM built earlier keeps its own."
-  value       = data.aws_ami.rhel9.name
+  value       = data.aws_ami.os.name
 }

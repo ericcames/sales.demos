@@ -98,3 +98,12 @@ controller_schedules_demo:
     extra_data:
       all_roles: true
       hypervisor: aws
+
+  - name: "Windows Day 1 - Nightly AWS teardown (6 PM)"
+    unified_job_template: "Windows Day 1 - Teardown"
+    description: "Destroy demo Windows EC2 demo VMs every day at 6:45 PM America/Phoenix. EC2 is billed by the second."
+    rrule: "DTSTART;TZID=America/Phoenix:20260810T184500 RRULE:FREQ=DAILY;INTERVAL=1"
+    enabled: true
+    extra_data:
+      all_roles: true
+      hypervisor: aws

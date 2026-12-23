@@ -394,10 +394,6 @@ controller_workflows_all:
         # without it here the workflow silently fell back to the ocpvirt
         # default and the choice was unreachable from every entry point.
         #
-        # ONE CHOICE TODAY, AND THAT IS NOT A REASON TO DROP IT. provision_vm.yml
-        # accepts only ocpvirt for Windows, so listing aws/azure/ibm would offer
-        # values that fail. They arrive as later phases of #237.
-        #
         # ask_variables_on_launch STAYS OFF until something needs a variable
         # that is not a question here -- #243's ticket_number / ticket_sys_id /
         # ansible_eda are the known ones. Turning it on early would open both
@@ -405,15 +401,16 @@ controller_workflows_all:
         # opposite of the #300 safety posture.
         - question_name: Hypervisor
           question_description: >-
-            Which infrastructure provider to provision on. OCP Virt is the
-            default and only provider today; others will be added in later
-            phases of #237.
+            Where to build it. ocpvirt is this cluster; aws is an EC2 instance
+            in the AWS environment that came with this RHDP order, and needs
+            its keys in the vault (#244).
           variable: hypervisor
           type: multiplechoice
           required: true
           default: ocpvirt
           choices:
             - ocpvirt
+            - aws
         - question_name: VM size tier
           question_description: >-
             T-shirt size (2v/4G, 2v/8G, 4v/16G). Windows gets a 60 GiB root
@@ -464,6 +461,16 @@ controller_workflows_all:
           default: 1
           min: 1
           max: 2
+        - question_name: Remote Desktop from (AWS only)
+          question_description: >-
+            Your internet address, to open Remote Desktop to it alone. Find it
+            at https://checkip.amazonaws.com. Leave it empty to keep Remote
+            Desktop closed. To change it later, launch Windows Day 1 - 1
+            Provision again with the new address; the server is not rebuilt.
+          variable: rdp_from
+          type: text
+          required: false
+          default: ""
 
     related:
       workflow_nodes:

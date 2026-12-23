@@ -232,9 +232,7 @@
         label: "{{ item.name }}"
 
 - name: Create the demo local account
-  # OFF BY DEFAULT. See defaults/main.yml for why this neither joins
-  # Administrators nor relaxes password complexity, both of which the source
-  # role in aap.dailydemo.windows did.
+  # On AWS only. See defaults/main.yml.
   when: windows_configure_create_demo_user | bool
   block:
     - name: Require a compliant password before creating an account
@@ -284,6 +282,11 @@
         {{ 'Open it:   ' ~ windows_configure_web_url
            if (windows_configure_web_url | length > 0)
            else 'Open it:   run `terraform output -json web_urls`; re-provision to have it printed here.' }}
+      - >-
+        {{ 'Remote Desktop: ' ~ inventory_hostname ~ ' as ' ~ windows_configure_demo_user
+           ~ ', from the address given as rdp_from when it was provisioned.'
+           if (windows_configure_create_demo_user | bool)
+           else 'Remote Desktop: see the summary below.' }}
       - >-
         {{ 'Compliance: ' ~ windows_configure_compliance_url ~ ' (published by the next node, Windows Day 1 - 4 Compliance Scan).'
            if (windows_configure_compliance_url | length > 0)

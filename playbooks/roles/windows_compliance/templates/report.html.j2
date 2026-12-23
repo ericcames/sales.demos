@@ -18,7 +18,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{ inventory_hostname_short }} — CIS L1 verification</title>
+<title>{{ inventory_hostname if vm_provider | default('ocpvirt') == 'aws' else inventory_hostname_short }} — CIS L1 verification</title>
 <style>
   :root { color-scheme: light dark; }
   * { box-sizing: border-box; }
@@ -96,7 +96,7 @@
 
   <h1>CIS Level 1 verification report</h1>
   <div class="bar"></div>
-  <p class="host">{{ inventory_hostname_short }}</p>
+  <p class="host">{{ inventory_hostname if vm_provider | default('ocpvirt') == 'aws' else inventory_hostname_short }}</p>
 
   <div class="score">
     <div><div class="n">{{ windows_compliance_score | int }}%</div><div class="l">of checked controls</div></div>
