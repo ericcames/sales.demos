@@ -1,0 +1,91 @@
+# ---------------------------------------------------------------------------
+# The shared names (vm_size_tier, os_type, vm_role, vm_count, name_suffix) are
+# the contract with the AAP survey and terraform/ocpvirt. Keep them identical.
+# ---------------------------------------------------------------------------
+
+variable "azure_resource_group" {
+  description = "The resource group RHDP created with the environment. Its region decides where everything is built."
+  type        = string
+}
+
+variable "environment" {
+  description = "sales.demos environment name (sandbox, demo). Tagged on every resource and part of the AAP host name."
+  type        = string
+}
+
+variable "vm_size_tier" {
+  description = "T-shirt size from the AAP survey. Mapped to an Azure VM size in tiers.yaml."
+  type        = string
+  default     = "small"
+
+  validation {
+    condition     = contains(["small", "medium", "large"], var.vm_size_tier)
+    error_message = "vm_size_tier must be one of: small, medium, large."
+  }
+}
+
+variable "os_type" {
+  description = "linux only, for now."
+  type        = string
+  default     = "linux"
+
+  validation {
+    condition     = var.os_type == "linux"
+    error_message = "Azure builds Linux only."
+  }
+}
+
+variable "vm_role" {
+  description = "Workload role. Part of the VM name and of the Terraform state key."
+  type        = string
+  default     = "web"
+
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9]{0,7}$", var.vm_role))
+    error_message = "vm_role must be 1-8 characters, lowercase alphanumeric, starting with a letter."
+  }
+}
+
+variable "vm_count" {
+  description = "Number of VMs to create for this role."
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.vm_count >= 1 && var.vm_count <= 2 && floor(var.vm_count) == var.vm_count
+    error_message = "vm_count must be 1 or 2."
+  }
+}
+
+variable "name_suffix" {
+  description = "Short suffix appended to VM names. Empty for deterministic names."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = can(regex("^[a-z0-9]*$", var.name_suffix))
+    error_message = "name_suffix must be lowercase alphanumeric only."
+  }
+}
+
+variable "linux_admin_username" {
+  description = "Login user. cloud-user, so AAP's one Linux Machine credential works on every provider."
+  type        = string
+  default     = "cloud-user"
+}
+
+variable "demo_ssh_public_key" {
+  description = "SSH public key for the login user. The only way in: password SSH is off."
+  type        = string
+
+  validation {
+    condition     = can(regex("^(ssh-|ecdsa-)", var.demo_ssh_public_key))
+    error_message = "demo_ssh_public_key must be an SSH public key. Without it nothing can log in to the guest."
+  }
+}
+
+variable "ssh_allowed_cidrs" {
+  description = "Source ranges allowed to reach port 22. Open by default because AAP's and the presenter's addresses are not known in advance; login is key-only."
+  type        = list(string)
+  default     = ["0.0.0.0/0"]
+}

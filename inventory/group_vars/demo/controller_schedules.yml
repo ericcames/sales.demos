@@ -107,3 +107,13 @@ controller_schedules_demo:
     extra_data:
       all_roles: true
       hypervisor: aws
+
+  # Azure too (#246). After both AWS sweeps, so the three never start together.
+  - name: "Linux Day 1 - Nightly Azure teardown (6 PM)"
+    unified_job_template: "Linux Day 1 - Teardown"
+    description: "Destroy demo Azure demo VMs every day at 7:00 PM America/Phoenix. Azure VMs are billed while they exist."
+    rrule: "DTSTART;TZID=America/Phoenix:20260810T190000 RRULE:FREQ=DAILY;INTERVAL=1"
+    enabled: true
+    extra_data:
+      all_roles: true
+      hypervisor: azure

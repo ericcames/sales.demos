@@ -1,0 +1,14 @@
+---
+# The same three tiers as terraform/ocpvirt/tiers.yaml, on Azure. vCPU and
+# memory match tier for tier. disk_gb cannot go below 64, the size of the RHEL
+# marketplace image.
+tiers:
+  small:   # 2 vCPU / 4 GiB
+    vm_size: Standard_B2s
+    disk_gb: 64
+  medium:  # 2 vCPU / 8 GiB
+    vm_size: Standard_B2ms
+    disk_gb: 64
+  large:   # 4 vCPU / 16 GiB
+    vm_size: Standard_B4ms
+    disk_gb: 64
