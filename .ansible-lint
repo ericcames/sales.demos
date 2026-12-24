@@ -97,6 +97,17 @@ mock_modules:
   # Rehearsing the drift demo (#722, playbooks/ao_rehearse_drift.yml) asks and
   # breaks the guest with ad-hoc commands. Controller-domain, as above.
   - ansible.controller.ad_hoc_command
+  # The F5 demo (#956, playbooks/f5_*.yml).
+  - f5networks.f5_modules.bigip_config
+  - f5networks.f5_modules.bigip_node
+  - f5networks.f5_modules.bigip_pool
+  - f5networks.f5_modules.bigip_pool_member
+  - f5networks.f5_modules.bigip_profile_client_ssl
+  - f5networks.f5_modules.bigip_profile_http
+  - f5networks.f5_modules.bigip_profile_tcp
+  - f5networks.f5_modules.bigip_ssl_key_cert
+  - f5networks.f5_modules.bigip_virtual_server
+  - f5networks.f5_modules.bigip_wait
   # Guest configuration (Phase 4, playbooks/run_demo.yml).
   - ansible.posix.firewalld
   # Agentic drift remediation (#665, playbooks/remediate_selinux.yml).
