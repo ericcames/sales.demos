@@ -6,8 +6,8 @@
 #
 # ONE NETWORK CARD, TWO ADDRESSES. BIG-IP serves its admin page on 8443 of the
 # first. The virtual server listens on the second, which has the Elastic IP.
-# Both share one security group, so 80 and 443 are open on the first as well;
-# nothing listens there once BIG-IP has moved its admin page to 8443.
+# Both share one security group, so 80 and 443 open only once the admin page has
+# left 443: see bigip_admin_moved below.
 #
 # NO PASSWORD HERE. AWS gives the admin user our SSH key, and the playbooks set
 # the password over SSH, so it never reaches the plan or the state.
@@ -69,40 +69,64 @@ resource "aws_security_group" "bigip" {
   description = "sales.demos: BIG-IP admin from named addresses, web from anywhere"
   vpc_id      = aws_vpc.demo.id
   tags        = { Name = local.bigip_name }
+}
 
-  ingress {
-    description = "Admin page and API, from AAP and the presenter only"
-    from_port   = 8443
-    to_port     = 8443
-    protocol    = "tcp"
-    cidr_blocks = var.bigip_admin_cidrs
+resource "aws_vpc_security_group_egress_rule" "bigip" {
+  count             = local.bigip_count
+  security_group_id = aws_security_group.bigip[0].id
+  ip_protocol       = "-1"
+  cidr_ipv4         = "0.0.0.0/0"
+}
+
+# Admin page and API, and SSH: AAP and the presenter only.
+resource "aws_vpc_security_group_ingress_rule" "bigip_admin" {
+  for_each = var.bigip_enabled ? {
+    for pair in setproduct([22, 8443], var.bigip_admin_cidrs) : "${pair[0]} ${pair[1]}" => pair
+  } : {}
+
+  security_group_id = aws_security_group.bigip[0].id
+  description       = "BIG-IP admin, from AAP and the presenter only"
+  from_port         = each.value[0]
+  to_port           = each.value[0]
+  ip_protocol       = "tcp"
+  cidr_ipv4         = each.value[1]
+}
+
+# A BOOTING BIG-IP SERVES ITS ADMIN LOGIN PAGE ON 443, for about a minute, and
+# only then moves it to 8443 (measured 2026-12-23, #956). So 80 and 443 open to
+# the internet after 8443 answers, not before.
+resource "terraform_data" "bigip_admin_moved" {
+  count            = local.bigip_count
+  triggers_replace = aws_instance.bigip[0].id
+
+  provisioner "local-exec" {
+    command = <<-EOT
+      for i in $(seq 90); do
+        curl -sk -m 5 -o /dev/null "https://${aws_instance.bigip[0].public_ip}:8443/" && exit 0
+        sleep 5
+      done
+      echo "The BIG-IP admin page never answered on 8443, so its web ports stay closed." >&2
+      exit 1
+    EOT
   }
 
-  ingress {
-    description = "SSH, from AAP and the presenter only"
-    from_port   = 22
-    to_port     = 22
-    protocol    = "tcp"
-    cidr_blocks = var.bigip_admin_cidrs
-  }
+  depends_on = [
+    aws_vpc_security_group_ingress_rule.bigip_admin,
+    aws_vpc_security_group_egress_rule.bigip,
+  ]
+}
 
-  dynamic "ingress" {
-    for_each = [80, 443]
-    content {
-      description = "The load-balanced web page"
-      from_port   = ingress.value
-      to_port     = ingress.value
-      protocol    = "tcp"
-      cidr_blocks = ["0.0.0.0/0"]
-    }
-  }
+resource "aws_vpc_security_group_ingress_rule" "bigip_web" {
+  for_each = var.bigip_enabled ? toset(["80", "443"]) : []
 
-  egress {
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
+  security_group_id = aws_security_group.bigip[0].id
+  description       = "The load-balanced web page"
+  from_port         = tonumber(each.value)
+  to_port           = tonumber(each.value)
+  ip_protocol       = "tcp"
+  cidr_ipv4         = "0.0.0.0/0"
+
+  depends_on = [terraform_data.bigip_admin_moved]
 }
 
 resource "aws_instance" "bigip" {
