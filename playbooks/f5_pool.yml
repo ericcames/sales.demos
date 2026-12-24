@@ -39,7 +39,7 @@
         aggregate: >-
           {%- set ns = namespace(rows=[]) -%}
           {%- for m in f5_members -%}
-          {%- set ns.rows = ns.rows + [{'name': m.vm_name, 'host': m.private_ip, 'port': 80}] -%}
+          {%- set ns.rows = ns.rows + [{'name': m.name, 'host': m.host, 'port': m.port}] -%}
           {%- endfor -%}
           {{ ns.rows }}
         state: present
@@ -49,8 +49,8 @@
       when: f5_state == 'absent'
       f5networks.f5_modules.bigip_node:
         provider: "{{ f5_provider }}"
-        name: "{{ item.vm_name }}"
+        name: "{{ item.name }}"
         state: absent
       loop: "{{ f5_members }}"
       loop_control:
-        label: "{{ item.vm_name }}"
+        label: "{{ item.name }}"

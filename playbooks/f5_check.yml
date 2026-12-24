@@ -33,8 +33,8 @@
         f5_share: >-
           {%- set ns = namespace(share={}) -%}
           {%- for m in f5_members -%}
-          {%- set hits = f5_visits.results | map(attribute='content') | select('search', '<title>' ~ (m.ansible_host | regex_escape)) | list | length -%}
-          {%- set ns.share = ns.share | combine({m.vm_name: hits}) -%}
+          {%- set hits = f5_visits.results | map(attribute='content') | select('search', '<title>' ~ (m.page | regex_escape)) | list | length -%}
+          {%- set ns.share = ns.share | combine({m.name: hits}) -%}
           {%- endfor -%}
           {{ ns.share }}
 

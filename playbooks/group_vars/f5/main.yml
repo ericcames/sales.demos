@@ -20,11 +20,21 @@ f5_provider:
 f5_app: "{{ app_name | default('cool_app', true) }}"
 
 # The web servers built with this BIG-IP: same provider, same role.
+#
+# NOT vm_name. Provision publishes the FIRST server's vm_name to the rest of the
+# workflow as an extra var, which overrides it on every host. Both servers went
+# into the pool under one name, so only one was there. vm_index is not published.
 f5_members: >-
-  {{ groups['linuxweb'] | default([]) | map('extract', hostvars)
-     | selectattr('vm_provider', 'defined') | selectattr('vm_provider', 'equalto', 'aws')
-     | selectattr('vm_role', 'equalto', vm_role)
-     | selectattr('private_ip', 'defined') | list }}
+  {%- set ns = namespace(rows=[]) -%}
+  {%- for h in groups['linuxweb'] | default([]) -%}
+  {%- set v = hostvars[h] -%}
+  {%- if v.vm_provider | default('') == 'aws' and v.vm_role | default('') == vm_role
+         and v.private_ip | default('') and v.vm_index is defined -%}
+  {%- set ns.rows = ns.rows + [{'name': v.vm_role ~ '-lnx-' ~ v.vm_index,
+                                'host': v.private_ip, 'port': 80, 'page': v.ansible_host}] -%}
+  {%- endif -%}
+  {%- endfor -%}
+  {{ ns.rows }}
 
 # present builds the app, absent removes it. "F5 Day 2 - Remove Web App" runs the
 # same templates as "Deploy Web App", with state=absent.
