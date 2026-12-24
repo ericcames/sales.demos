@@ -107,3 +107,8 @@ collections:
   # so the build upgrades that as a dependency.
   - name: f5networks.f5_modules
     version: "1.46.0"
+
+  # Palo Alto firewalls (#977, #978): interfaces, zones, rules and commits. The
+  # build installs its Python libraries from its own requirements.txt.
+  - name: paloaltonetworks.panos
+    version: "3.4.2"
