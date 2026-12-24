@@ -59,7 +59,9 @@
           Missing: {{ ao_wf_missing | join('; ') }}.
           AO credentials and the integration come from
           /sales-demos-orchestrator-config; AAP job templates from
-          /sales-demos-config.
+          /sales-demos-config; the MCP integration and its credential from
+          playbooks/ao_mcp_integration.yml (AAP Ecosystem - Connect Automation
+          Orchestrator to the MCP Server).
         quiet: true
       vars:
         ao_wf_jt_nodes: "{{ ao_wf.nodes | selectattr('type', 'equalto', 'aap_job_template') | list }}"

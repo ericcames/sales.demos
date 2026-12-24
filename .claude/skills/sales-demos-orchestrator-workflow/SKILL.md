@@ -104,7 +104,10 @@ oc get configmap ao-admin-settings -n automation-orchestrator >/dev/null 2>&1 \
 
 Also check with MCP, not config files: `ao-<env>` `credentials_list` shows
 **AAP Admin**, and `integrations_list` shows the AAP integration. Both come from
-`/sales-demos-orchestrator-config`.
+`/sales-demos-orchestrator-config`. `integrations_list` must also show **AAP MCP
+Server**, which the Compliance as Code workflows use. Setup creates it in stage
+10; on an environment set up before #966, launch **AAP Ecosystem - Connect
+Automation Orchestrator to the MCP Server** once.
 
 If any check fails, stop and tell the user exactly which one and the fix shown
 beside it.
@@ -153,6 +156,7 @@ From AAP, launch **AAP Ecosystem - Load Automation Orchestrator Workflows**.
 | Symptom | Cause | Fix |
 |---|---|---|
 | "… not found in AO" for a credential or integration | `/sales-demos-orchestrator-config` has not run here | Run it, then re-run this |
+| "Missing: MCP integration: AAP MCP Server; MCP credential: AAP MCP Token" | AO is not connected to the AAP MCP server (#966) | Launch **AAP Ecosystem - Connect Automation Orchestrator to the MCP Server**, or run `playbooks/ao_mcp_integration.yml`, then re-run this |
 | "… not found in AAP" for a job template | AAP config-as-code not applied, or the template was renamed | Run `/sales-demos-config`, or fix the name in `ao_workflows.yml` |
 | Validation findings printed and the run stops | A reference in the file does not match a node ID, or a field AO requires is missing | Fix `ao_workflows.yml` — the findings name the node |
 | Warning that no SSO approver was found | Nobody has logged in to AO through AAP SSO yet | Log in once through SSO and re-run, or accept "any authorized user" |
