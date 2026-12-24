@@ -118,10 +118,12 @@ a second visit. Write posture comes from the environment's own group_vars.
 Installs AO and the PostgreSQL it cannot run without, via CloudNativePG. Default
 on, skipped with `-e install_ao=false`.
 
-**10. Configure Automation Orchestrator** (`configure_ao.yml`)
+**10. Configure Automation Orchestrator** (`configure_ao.yml`, `ao_mcp_integration.yml`)
 
 Connects AO to AAP — OIDC SSO and the AAP integration so AO can see job
-templates. Gated on the same `install_ao` flag.
+templates. Then connects AO to the AAP MCP server, which the Compliance as Code
+workflows need before they load (#966); skip that part with
+`-e connect_ao_mcp=false`. Both are gated on the same `install_ao` flag.
 
 **11. Publish the model endpoint and enable Lightspeed** (`publish_inference.yml`)
 
@@ -183,6 +185,7 @@ times and a total.
 - `mcp_server.yml` — only the MCP server needs redeploying
 - `install_ao.yml` — only AO needs installing
 - `configure_ao.yml` — only AO needs reconfiguring
+- `ao_mcp_integration.yml` — only AO's connection to the AAP MCP server
 - `portal.yml` — only the portal needs redeploying
 - `generate_env_urls.yml` — only the URL reference needs refreshing
 - `probe_env.yml` — re-measure `available_memory_gb` after workload changes

@@ -62,6 +62,10 @@
 #  10. configure_ao.yml            Connect AO to AAP — OIDC SSO and the AAP
 #                                  integration so AO can see job templates.
 #                                  Gated on install_ao (#457).
+#      ao_mcp_integration.yml      Then connect AO to the AAP MCP server from
+#                                  stage 8, which two of the as-code AO
+#                                  workflows need before they load (#966).
+#                                  Skippable: `-e connect_ao_mcp=false`.
 #  11. publish_inference.yml     Publish the LiteMaaS model endpoint to AAP
 #                                  (the Inference Endpoint credential), to AO
 #                                  (the LLM integration the drift workflow's
@@ -314,6 +318,16 @@
   # someone wants AO installed but unconfigured, and that is not a use case yet.
   ansible.builtin.import_playbook: configure_ao.yml
   when: install_ao | default(true) | bool
+
+- name: Phase 0 (10/15) — connect Automation Orchestrator to the AAP MCP server
+  # Without it, ao_workflows.yml stops at the first workflow with an MCP node on
+  # every fresh environment (#966). Part of stage 10, not a stage of its own: it
+  # is the rest of connecting AO to AAP. Its AAP token is held only in AO, and
+  # each run retires the previous one. `-e connect_ao_mcp=false` skips it.
+  ansible.builtin.import_playbook: ao_mcp_integration.yml
+  when:
+    - install_ao | default(true) | bool
+    - connect_ao_mcp | default(true) | bool
 
 - name: "Timer: after AO configure"
   hosts: aap
