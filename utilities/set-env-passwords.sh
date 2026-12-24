@@ -27,10 +27,12 @@
 # one is refused rather than leaving a new key ID beside an old secret.
 #
 # And the environment's Azure service principal (#246), for an order that comes
-# with an Azure open environment: subscription, tenant, client ID and client
-# secret. Also PER ENVIRONMENT and OPTIONAL. The four go together, so pressing
-# Enter on the first skips the rest. The first three must be GUIDs, which
-# catches a value pasted at the wrong prompt.
+# with an Azure open environment. The prompts use the RHDP page's own labels and
+# order: "Azure Client ID", "Azure Password", "Azure Subscription ID". The
+# password is stored as azure_client_secret. Also PER ENVIRONMENT and OPTIONAL:
+# pressing Enter on the first skips the rest. The IDs must be GUIDs, which
+# catches a value pasted at the wrong prompt. RHDP does not show the tenant ID,
+# so it is looked up from the subscription.
 #
 # openshift_api_token is NOT asked for — derive-ocp-token.sh derives it from
 # kubeadmin_password (#559). --derive-token runs that afterwards, which only
@@ -147,29 +149,40 @@ if [[ -n "$NEW_AWS_ACCESS_KEY_ID" && -z "$NEW_AWS_SECRET_ACCESS_KEY" ]] \
   exit 1
 fi
 
-NEW_AZURE_TENANT_ID="" NEW_AZURE_CLIENT_ID="" NEW_AZURE_CLIENT_SECRET=""
-read_secret NEW_AZURE_SUBSCRIPTION_ID "  Azure subscription ID (optional, Enter skips Azure): "
-if [[ -n "$NEW_AZURE_SUBSCRIPTION_ID" ]]; then
-  read_secret NEW_AZURE_TENANT_ID "  Azure tenant ID: "
-  read_secret NEW_AZURE_CLIENT_ID "  Azure client (application) ID: "
-  read_secret NEW_AZURE_CLIENT_SECRET "  Azure client secret: "
+NEW_AZURE_CLIENT_SECRET="" NEW_AZURE_SUBSCRIPTION_ID="" NEW_AZURE_TENANT_ID=""
+read_secret NEW_AZURE_CLIENT_ID "  Azure Client ID (optional, Enter skips Azure): "
+if [[ -n "$NEW_AZURE_CLIENT_ID" ]]; then
+  read_secret NEW_AZURE_CLIENT_SECRET "  Azure Password: "
+  read_secret NEW_AZURE_SUBSCRIPTION_ID "  Azure Subscription ID: "
 
   GUID='^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$'
-  for _name in SUBSCRIPTION_ID TENANT_ID CLIENT_ID; do
-    _var="NEW_AZURE_$_name"
-    if [[ ! "${!_var}" =~ $GUID ]]; then
-      echo "❌ the Azure $_name is not a GUID (8-4-4-4-12 hex characters). Vault unchanged." >&2
-      exit 1
-    fi
-  done
-  if [[ -z "$NEW_AZURE_CLIENT_SECRET" || "$NEW_AZURE_CLIENT_SECRET" =~ $GUID ]]; then
-    echo "❌ the Azure client secret is empty, or is an ID rather than the secret. Vault unchanged." >&2
+  if [[ ! "$NEW_AZURE_CLIENT_ID" =~ $GUID || ! "$NEW_AZURE_SUBSCRIPTION_ID" =~ $GUID ]]; then
+    echo "❌ the Azure Client ID and Subscription ID must both look like 8-4-4-4-12 hex characters. Vault unchanged." >&2
     exit 1
   fi
+  if [[ "$NEW_AZURE_CLIENT_ID" == "$NEW_AZURE_SUBSCRIPTION_ID" ]]; then
+    echo "❌ the Azure Client ID and Subscription ID are the same value. Vault unchanged." >&2
+    exit 1
+  fi
+  if [[ -z "$NEW_AZURE_CLIENT_SECRET" || "$NEW_AZURE_CLIENT_SECRET" =~ $GUID ]]; then
+    echo "❌ the Azure Password is empty, or is an ID rather than the password. Vault unchanged." >&2
+    exit 1
+  fi
+
+  # Asked without signing in, Azure refuses, and names the subscription's tenant
+  # in the refusal.
+  NEW_AZURE_TENANT_ID="$(curl -s -m 20 -D - -o /dev/null \
+    "https://management.azure.com/subscriptions/$NEW_AZURE_SUBSCRIPTION_ID?api-version=2021-04-01" \
+    | grep -i '^www-authenticate:' | grep -oE 'login\.[a-z.]+/[0-9a-fA-F-]{36}' | head -1 | cut -d/ -f2 || true)"
+  if [[ ! "$NEW_AZURE_TENANT_ID" =~ $GUID ]]; then
+    echo "❌ could not look up the Azure tenant. Check the Subscription ID and your network. Vault unchanged." >&2
+    exit 1
+  fi
+  echo "  Azure tenant: looked up from the subscription"
 fi
 
 if [[ -z "$NEW_AAP_PASSWORD" && -z "$NEW_KUBEADMIN_PASSWORD" && -z "$NEW_LITEMAAS_API_KEY" \
-  && -z "$NEW_AWS_ACCESS_KEY_ID" && -z "$NEW_AZURE_SUBSCRIPTION_ID" ]]; then
+  && -z "$NEW_AWS_ACCESS_KEY_ID" && -z "$NEW_AZURE_CLIENT_ID" ]]; then
   echo "Nothing entered — vault unchanged."
 else
   umask 077
