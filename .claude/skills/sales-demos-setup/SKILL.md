@@ -160,14 +160,12 @@ then builds one real VM, times it, and destroys it.
 
 ## How long
 
-**Roughly 40-50 minutes**: about 5-10 for the node tuning reboot, about 2 for the monitoring storage switch,
-about 4 for CNV, 1-2 for the RHEL 9 golden image
-import, about 7-10 for the Windows golden image import, a few for shared
-objects, several for the AAP objects and the first Hub image mirror, about 1
-for the MCP server, about 5 for AO and its database, about 2 to configure AO,
-1-6 to publish LiteMaaS and enable Lightspeed, about 5-10 for the portal, about 1 for env URLs, about 1 for the probe, and
-about 1 to verify. That is on top of RHDP provisioning the environment itself,
-so **budget ~50-60 minutes from ordering an environment to demoing on it**.
+**About 70 minutes** on a fresh environment: 70 min 26 s for all 15 stages in
+one pass, measured 2026-12-24. The longest are LiteMaaS and Lightspeed (about
+16) and the node tuning reboot (about 15). A re-run is much shorter. The
+stage-by-stage figures are in the
+[docs](https://ericcames.github.io/sales.demos-docs/reference/new-environment/#how-long-it-takes).
+RHDP's own provisioning time comes on top of that.
 
 A timing summary is printed at the end of the run showing per-stage elapsed
 times and a total.

@@ -175,7 +175,7 @@
         setup_t_start: "{{ now(utc=true).strftime('%s') | int }}"
 
 - name: Phase 0 (1/15) — tune kubelet disk management
-  # REBOOTS THE NODE (~5-10 min on a single-node cluster). First for exactly
+  # REBOOTS THE NODE (up to ~15 min on a single-node cluster). First for exactly
   # that reason: on a bare environment there is nothing running to disturb.
   # Skipped with `-e configure_node=false` -- which is the right flag on any
   # environment you cannot afford to reboot right now.

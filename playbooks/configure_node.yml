@@ -13,7 +13,7 @@
 # THIS REBOOTS THE NODE. A KubeletConfig is rendered into a MachineConfig and
 # the Machine Config Operator drains and reboots to apply it. On an RHDP
 # single-node cluster that is the whole cluster: AAP, the demo VMs, the portal
-# and the API server all go away for roughly 5-10 minutes. Never run it during
+# and the API server all go away for up to about 15 minutes. Never run it during
 # a demo, and never from an AAP job template -- see the bottom of this header.
 # ===========================================================================
 #
@@ -191,7 +191,7 @@
     node_gc_low_percent: 79
     node_log_max_size: "10Mi"
     node_log_max_files: 3
-    # The reboot budget. 60 x 20s = 20 minutes, against a measured 5-10 minute
+    # The reboot budget. 60 x 20s = 20 minutes, against a measured 5-15 minute
     # rollout on SNO. Generous on purpose: the failure mode of being too short
     # is a red playbook over a cluster that is fine.
     node_tuning_retries: 60
@@ -288,7 +288,7 @@
                  ', container logs ' ~ node_log_max_size ~ ' x ' ~ node_log_max_files,
                  'kubelet returns to its shipped defaults (85/80, logs 50Mi x 5)') }}
           - "Currently on rendered config: {{ node_config_before }}"
-          - "THIS REBOOTS THE NODE. On a single-node cluster the API, AAP and every VM go away for ~5-10 minutes."
+          - "THIS REBOOTS THE NODE. On a single-node cluster the API, AAP and every VM go away for up to ~15 minutes."
           - "The apiserver audit profile is NOT touched — see this playbook's header."
 
     # -------------------------------------------------------------------

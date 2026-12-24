@@ -304,7 +304,7 @@ not Python, Ansible or a Red Hat tool — worth knowing before it surprises you.
 
 ## Step 5 — Run-log directory
 
-`setup.yml` takes 25–30 minutes. If it fails and the terminal is gone, so is the
+`setup.yml` takes about 70 minutes. If it fails and the terminal is gone, so is the
 evidence.
 
 ```bash
