@@ -97,7 +97,12 @@
     # An F5 BIG-IP beside the web servers (#954). Leaving it out of a later run
     # of the same vm_role removes it.
     provision_bigip: "{{ bigip | default(false) | bool }}"
-    provision_bigip_admin_from: "{{ bigip_admin_from | default('', true) | trim }}"
+    # A Palo Alto firewall in front of the web server (#979), on the same terms.
+    provision_firewall: "{{ firewall | default(false) | bool }}"
+    provision_appliance: >-
+      {{ 'Palo Alto firewall' if provision_firewall | bool else 'F5 BIG-IP' if provision_bigip | bool else '' }}
+    # Who may open its admin page, besides AAP.
+    provision_admin_from: "{{ (firewall_admin_from if provision_firewall | bool else bigip_admin_from) | default('', true) | trim }}"
 
     # --- Azure-specific (used when hypervisor=azure, #246) ------------------
     azure_terraform_dir: "{{ playbook_dir }}/../terraform/azure"
@@ -127,8 +132,9 @@
           - provision_os_type in ['windows', 'linux']
           - provision_name_suffix is match('^[a-z0-9]*$')
           - provision_rdp_from is match('^([0-9]{1,3}([.][0-9]{1,3}){3})?$')
-          - provision_bigip_admin_from is match('^([0-9]{1,3}([.][0-9]{1,3}){3})?$')
-          - not (provision_bigip | bool) or (provision_hypervisor == 'aws' and provision_os_type == 'linux')
+          - provision_admin_from is match('^([0-9]{1,3}([.][0-9]{1,3}){3})?$')
+          - provision_appliance | length == 0 or (provision_hypervisor == 'aws' and provision_os_type == 'linux')
+          - not (provision_firewall | bool) or (not (provision_bigip | bool) and provision_vm_count | int == 1)
           # Mirrors the variable validations in terraform/ocpvirt/variables.tf,
           # so a bad value fails here rather than several minutes later inside
           # terraform. The 8-character cap on the role is the Windows NetBIOS
@@ -145,7 +151,8 @@
           vm_size_tier={{ provision_size_tier }},
           rdp_from={{ provision_rdp_from }} (one IPv4 address, or empty),
           bigip={{ provision_bigip }} (needs hypervisor=aws and os_type=linux),
-          bigip_admin_from={{ provision_bigip_admin_from }} (one IPv4 address, or empty),
+          firewall={{ provision_firewall }} (the same, with vm_count=1 and no bigip),
+          bigip_admin_from or firewall_admin_from={{ provision_admin_from }} (one IPv4 address, or empty),
           os_type={{ provision_os_type }},
           vm_role={{ provision_vm_role }},
           vm_count={{ provision_vm_count }}. name_suffix must be lowercase
@@ -189,6 +196,18 @@
           bigip=true needs env_secrets.{{ aap_env_name }}.bigip_admin_password in
           the vault: 14 characters or more, letters, digits and _ . + - only.
           Then re-run config.yml so the "Sales Demos - BIG-IP" credential gets it.
+        quiet: true
+
+    - name: Assert the firewall admin password is set before paying for a firewall
+      when: provision_firewall | bool
+      ansible.builtin.assert:
+        that:
+          - panos_admin_password | default('') is match('^[A-Za-z0-9_.+-]{14,}$')
+          - panos_admin_password | default('') != 'not-configured'
+        fail_msg: >-
+          firewall=true needs env_secrets.{{ aap_env_name }}.panos_admin_password in
+          the vault: 14 characters or more, letters, digits and _ . + - only.
+          Then re-run config.yml.
         quiet: true
 
     - name: Assert the AAP connection is resolved

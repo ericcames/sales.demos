@@ -441,6 +441,9 @@ Automation Orchestrator, and to AAP Lightspeed.
   is set and Cockpit is not exposed. On Windows, which needs a password, WinRM is
   open only to AAP's address and Remote Desktop only to the one in `rdp_from`,
   closed when it is empty (#940). Keep it that way.
+  The exception is `firewall=true` (#979): the web server then has no public
+  address, and everything to and from it passes the Palo Alto firewall. The
+  firewall's admin page opens only to AAP and `firewall_admin_from`.
 - **`terraform/azure` follows the AWS rules** (#246): state in the cluster, keyed
   `<env>-azure-<os>-<role>`, so tear Azure down before retiring an environment.
   It builds inside the resource group RHDP created, which is

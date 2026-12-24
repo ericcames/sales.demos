@@ -9,6 +9,7 @@
 # key-only, no password is set on a Linux guest, IMDSv2 is required, and Cockpit
 # (password login on 9090) is not opened. Windows does log in with a password,
 # so WinRM is open only to AAP, and RDP only to an address given at launch (#940).
+# The exception is a web server behind the Palo Alto: see firewall.tf.
 # ---------------------------------------------------------------------------
 
 locals {
@@ -129,6 +130,19 @@ resource "aws_security_group" "demo" {
     }
   }
 
+  # The other demo ports. The server has no public address then, so only what the
+  # firewall lets through arrives here.
+  dynamic "ingress" {
+    for_each = var.firewall_enabled ? setsubtract(local.fw_demo_ports, ["80"]) : []
+    content {
+      description = "Demo port, through the firewall"
+      from_port   = tonumber(ingress.value)
+      to_port     = tonumber(ingress.value)
+      protocol    = "tcp"
+      cidr_blocks = ["0.0.0.0/0"]
+    }
+  }
+
   ingress {
     description = "Demo web page"
     from_port   = 80
@@ -150,7 +164,8 @@ resource "aws_instance" "linux" {
 
   ami                    = data.aws_ami.os.id
   instance_type          = local.tier.instance_type
-  subnet_id              = aws_subnet.demo.id
+  subnet_id              = var.firewall_enabled ? aws_subnet.firewall["inside"].id : aws_subnet.demo.id
+  private_ip             = var.firewall_enabled ? local.fw_server_ip : null
   vpc_security_group_ids = [aws_security_group.demo.id]
 
   user_data = <<-EOT

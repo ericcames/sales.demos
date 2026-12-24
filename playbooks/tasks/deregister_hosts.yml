@@ -36,7 +36,7 @@
     force_basic_auth: true
     validate_certs: "{{ aap_validate_certs | default(false) }}"
   vars:
-    _os_group: "{{ provision_windows_group if provision_os_type == 'windows' else provision_linux_group ~ ',f5' }}"
+    _os_group: "{{ provision_windows_group if provision_os_type == 'windows' else provision_linux_group ~ ',f5,panos' }}"
   register: _registered_hosts
 
 # A host without vm_provider was registered before #244 or #940, and is ocpvirt.

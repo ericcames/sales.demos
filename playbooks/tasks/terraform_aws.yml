@@ -23,14 +23,14 @@
       ansible.builtin.include_tasks: tasks/aws_terraform_init.yml
 
     # First, because Terraform would build everything else before failing.
-    - name: Check that the F5 Marketplace terms are accepted
-      when: provision_bigip | bool
+    - name: Check that the vendor's Marketplace terms are accepted
+      when: provision_appliance | length > 0
       ansible.builtin.command:
         argv:
           - "{{ ansible_playbook_python }}"
           - "{{ playbook_dir }}/files/check_marketplace_terms.py"
           - "{{ aws_region }}"
-          - "{{ aws_bigip_image }}"
+          - "{{ aws_firewall_image if provision_firewall | bool else aws_bigip_image }}"
       environment: "{{ aws_tf_env }}"
       register: aws_terms
       changed_when: false
@@ -38,19 +38,19 @@
 
     - name: Stop if they are not
       when:
-        - provision_bigip | bool
+        - provision_appliance | length > 0
         - aws_terms.rc != 0
       ansible.builtin.fail:
         msg: >-
-          {{ 'This AWS account has not accepted the F5 terms, so nothing was built. Open the link while signed in to it, accept, and re-run.'
-             if aws_terms.rc == 3 else 'Could not check the F5 Marketplace terms, so nothing was built.' }}
+          {{ 'This AWS account has not accepted the terms for the ' ~ provision_appliance ~ ', so nothing was built. Open the link while signed in to it, accept, and re-run.'
+             if aws_terms.rc == 3 else 'Could not check the Marketplace terms for the ' ~ provision_appliance ~ ', so nothing was built.' }}
           {{ aws_terms.stdout }} {{ aws_terms.stderr }}
 
-    # WinRM and the BIG-IP admin page are password logins on a public address,
+    # WinRM and an appliance's admin page are password logins on a public address,
     # so they open only to the address AAP connects from (#940, #954).
     - name: Find the address AAP connects from
       when:
-        - provision_os_type == 'windows' or provision_bigip | bool
+        - provision_os_type == 'windows' or provision_appliance | length > 0
         - aws_winrm_allowed_cidrs | default([]) | length == 0
       ansible.builtin.include_tasks: tasks/find_aap_address.yml
       vars:
@@ -65,28 +65,29 @@
     # AAP's address was given, so this may be a laptop: let its owner in.
     - name: Look up the presenter's address
       when:
-        - provision_bigip | bool
-        - provision_bigip_admin_from | length == 0
+        - provision_appliance | length > 0
+        - provision_admin_from | length == 0
         - aws_winrm_allowed_cidrs | default([]) | length > 0
       ansible.builtin.include_tasks: tasks/find_my_address.yml
 
-    - name: Choose who may reach the BIG-IP admin page
+    - name: Choose who may reach the admin page
       vars:
-        _presenter: "{{ provision_bigip_admin_from | default(my_address | default(''), true) }}"
+        _presenter: "{{ provision_admin_from | default(my_address | default(''), true) }}"
       ansible.builtin.set_fact:
-        aws_bigip_admin_cidrs: >-
+        aws_admin_cidrs: >-
           {{ (aws_aap_cidrs + ([_presenter ~ '/32'] if _presenter | length > 0 else [])) | unique
-             if provision_bigip | bool else [] }}
+             if provision_appliance | length > 0 else [] }}
 
     - name: Say so when only AAP can open the admin page
       when:
-        - provision_bigip | bool
-        - aws_bigip_admin_cidrs | difference(aws_aap_cidrs) | length == 0
+        - provision_appliance | length > 0
+        - aws_admin_cidrs | difference(aws_aap_cidrs) | length == 0
       ansible.builtin.debug:
         msg: >-
-          The BIG-IP admin page is open to AAP only. To open it from your
-          browser, re-run with bigip_admin_from set to your own address
-          (https://checkip.amazonaws.com).
+          The {{ provision_appliance }} admin page is open to AAP only. To open it
+          from your browser, re-run with
+          {{ 'firewall_admin_from' if provision_firewall | bool else 'bigip_admin_from' }}
+          set to your own address (https://checkip.amazonaws.com).
 
     - name: Apply Terraform (create or converge the VMs)
       ansible.builtin.command:
@@ -112,7 +113,11 @@
           - "-var=bigip_enabled={{ provision_bigip | bool | lower }}"
           - "-var=bigip_image={{ aws_bigip_image }}"
           - "-var=bigip_instance_type={{ aws_bigip_instance_type }}"
-          - "-var=bigip_admin_cidrs={{ aws_bigip_admin_cidrs | to_json }}"
+          - "-var=bigip_admin_cidrs={{ (aws_admin_cidrs if provision_bigip | bool else []) | to_json }}"
+          - "-var=firewall_enabled={{ provision_firewall | bool | lower }}"
+          - "-var=firewall_image={{ aws_firewall_image }}"
+          - "-var=firewall_instance_type={{ aws_firewall_instance_type }}"
+          - "-var=firewall_admin_cidrs={{ (aws_admin_cidrs if provision_firewall | bool else []) | to_json }}"
         chdir: "{{ aws_terraform_dir }}"
       environment: "{{ aws_tf_env }}"
       no_log: true
@@ -161,6 +166,7 @@
         web_urls: "{{ tf.web_urls.value | default([], true) }}"
         cockpit_urls: []
         bigip_built: "{{ (tf.bigip | default({})).value | default({}, true) }}"
+        firewall_built: "{{ (tf.firewall | default({})).value | default({}, true) }}"
         ssh_commands: "{{ tf.ssh_commands.value | default([], true) }}"
 
   always:

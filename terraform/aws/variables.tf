@@ -149,3 +149,32 @@ variable "bigip_admin_cidrs" {
     error_message = "bigip_admin_cidrs takes single addresses (/32) only."
   }
 }
+
+variable "firewall_enabled" {
+  description = "Build a Palo Alto firewall in front of the web server. Linux only, one server."
+  type        = bool
+  default     = false
+}
+
+variable "firewall_image" {
+  description = "Marketplace image name pattern. The ID at the end is VM-Series Bundle 1, billed by the hour. The AWS account must have accepted the terms of that exact product."
+  type        = string
+  default     = "PA-VM-AWS-11.2*-0825b781-215f-4686-8da2-b95275cc8dd0"
+}
+
+variable "firewall_instance_type" {
+  description = "EC2 type for the firewall. It needs three network cards or more."
+  type        = string
+  default     = "m5.xlarge"
+}
+
+variable "firewall_admin_cidrs" {
+  description = "Addresses allowed to log in to the firewall, and to the web server through it: AAP, and the presenter. terraform_aws.yml looks them up."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for c in var.firewall_admin_cidrs : endswith(c, "/32")])
+    error_message = "firewall_admin_cidrs takes single addresses (/32) only."
+  }
+}
