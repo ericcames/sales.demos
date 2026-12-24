@@ -36,12 +36,7 @@
         provider: "{{ f5_provider }}"
         pool: "{{ f5_app }}_pool"
         replace_all_with: true
-        aggregate: >-
-          {%- set ns = namespace(rows=[]) -%}
-          {%- for m in f5_members -%}
-          {%- set ns.rows = ns.rows + [{'name': m.name, 'host': m.host, 'port': m.port}] -%}
-          {%- endfor -%}
-          {{ ns.rows }}
+        aggregate: "{{ f5_members }}"
         state: present
 
     # Deleting a pool leaves its servers behind on the BIG-IP as nodes.
