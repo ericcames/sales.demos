@@ -12,6 +12,7 @@ including *why* each choice was made.
 | Platform add-ons (MCP servers) | [`platform-addons-plan`](https://ericcames.github.io/sales.demos-docs/plan/platform-addons-plan/) |
 | Automation Orchestrator | [`automation-orchestrator-plan`](https://ericcames.github.io/sales.demos-docs/plan/automation-orchestrator-plan/) |
 | Grafana Cloud observability | [`grafana-plan`](https://ericcames.github.io/sales.demos-docs/plan/grafana-plan/) |
+| Red Hat Identity Management (IdM) | [`idm-plan`](https://ericcames.github.io/sales.demos-docs/plan/idm-plan/) |
 
 **The plans live in [sales.demos-docs](https://github.com/ericcames/sales.demos-docs),
 not here** (#422). So do the talk tracks, run sheets and every documentation
