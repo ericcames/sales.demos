@@ -91,6 +91,7 @@ nothing, and nothing deploys from CI.
 | [`/sales-demos-ocpvirt-demo`](.claude/skills/sales-demos-ocpvirt-demo/SKILL.md) | `repair_linux_vm.yml` | Repair an existing Linux VM: register, configure, rescan |
 | [`/sales-demos-facts`](.claude/skills/sales-demos-facts/SKILL.md) | `check_linux_vm.yml`, `check_windows_vm.yml` | Gather, cache and publish a guest's facts: AAP's Facts tab plus `<web_url>/facts.html` |
 | [`/sales-demos-f5`](.claude/skills/sales-demos-f5/SKILL.md) | `provision_vm.yml`, `f5_*.yml` | Build two web servers behind an F5 BIG-IP on AWS; deploy and remove the app; patch the servers with it staying up |
+| [`/sales-demos-panos`](.claude/skills/sales-demos-panos/SKILL.md) | `provision_vm.yml`, `panos_*.yml` | Build a web server behind a Palo Alto firewall on AWS, and open the app with one rule |
 | [`/sales-demos-teardown`](.claude/skills/sales-demos-teardown/SKILL.md) | `teardown.yml` | Destroy VMs; keep CNV and the golden images |
 
 📦 **Private Automation Hub**

@@ -66,6 +66,9 @@ controller_labels_all:
   # The F5 BIG-IP demo (#956).
   - name: f5
     organization: "IT Service Automation"
+  # The Palo Alto firewall demo (#980).
+  - name: panos
+    organization: "IT Service Automation"
 
   # --- phase ----------------------------------------------------------
   - name: install

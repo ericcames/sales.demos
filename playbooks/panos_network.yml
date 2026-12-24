@@ -1,0 +1,98 @@
+---
+# panos_network.yml — connect the firewall to both networks and forward traffic
+# to the web server, which has no public address. Issue #980. The zones come from
+# Mark Lowcher's playbooks: https://gitlab.com/mlowcher/panos
+#
+# It opens two things: the web server's own way out, for updates, and SSH to it,
+# which AWS already limits to AAP and the presenter. The app stays blocked.
+
+- name: Palo Alto — connect the networks
+  hosts: panos
+  gather_facts: false
+
+  tasks:
+    # This creates the zones too. Creating them in a step of their own removed
+    # the cards from them on every run (measured 2026-12-24).
+    - name: Create the zones and configure the network cards
+      paloaltonetworks.panos.panos_interface:
+        provider: "{{ panos_provider }}"
+        if_name: "{{ item.card }}"
+        mode: layer3
+        enable_dhcp: false
+        ip: ["{{ item.address }}/24"]
+        zone_name: "{{ item.zone }}"
+        vr_name: "{{ panos_router }}"
+      loop:
+        - {card: ethernet1/1, zone: "{{ panos_outside_zone }}", address: "{{ outside_private }}"}
+        - {card: ethernet1/2, zone: "{{ panos_inside_zone }}", address: "{{ inside_private }}"}
+      loop_control:
+        label: "{{ item.card }}, {{ item.zone }}, {{ item.address }}"
+
+    - name: Send everything else to the internet
+      paloaltonetworks.panos.panos_static_route:
+        provider: "{{ panos_provider }}"
+        name: default
+        destination: 0.0.0.0/0
+        nexthop: "{{ outside_gateway }}"
+        interface: ethernet1/1
+        virtual_router: "{{ panos_router }}"
+
+    - name: Name the ports
+      paloaltonetworks.panos.panos_service_object:
+        provider: "{{ panos_provider }}"
+        name: "tcp-{{ item }}"
+        protocol: tcp
+        destination_port: "{{ item }}"
+      loop: "{{ panos_forwarded_ports }}"
+
+    - name: Share the outside address for traffic leaving
+      paloaltonetworks.panos.panos_nat_rule2:
+        provider: "{{ panos_provider }}"
+        name: outbound
+        from_zones: ["{{ panos_inside_zone }}"]
+        to_zones: ["{{ panos_outside_zone }}"]
+        source_translation_type: dynamic-ip-and-port
+        source_translation_address_type: interface-address
+        source_translation_interface: ethernet1/1
+
+    # The destination zone is outside, because translation is decided on the
+    # address the visitor used.
+    - name: Forward each port to the web server
+      paloaltonetworks.panos.panos_nat_rule2:
+        provider: "{{ panos_provider }}"
+        name: "to-web-server-{{ item }}"
+        from_zones: ["{{ panos_outside_zone }}"]
+        to_zones: ["{{ panos_outside_zone }}"]
+        destination_addresses: ["{{ outside_private }}"]
+        service: "tcp-{{ item }}"
+        destination_translated_address: "{{ server_private }}"
+        destination_translated_port: "{{ item }}"
+      loop: "{{ panos_forwarded_ports }}"
+
+    - name: Let the web server out, and let SSH in
+      paloaltonetworks.panos.panos_security_rule:
+        provider: "{{ panos_provider }}"
+        rule_name: "{{ item.name }}"
+        description: "{{ item.why }}"
+        source_zone: ["{{ item.from }}"]
+        destination_zone: ["{{ item.to }}"]
+        destination_ip: ["{{ item.address | default('any') }}"]
+        application: ["any"]
+        service: ["{{ item.service }}"]
+        action: allow
+        log_end: true
+      loop:
+        - {name: web-server-out, from: "{{ panos_inside_zone }}", to: "{{ panos_outside_zone }}", service: any, why: Updates for the web server}
+        - {name: ssh-from-aap, from: "{{ panos_outside_zone }}", to: "{{ panos_inside_zone }}", address: "{{ outside_private }}", service: tcp-22, why: AWS limits this to AAP and the presenter}
+      loop_control:
+        label: "{{ item.name }}"
+
+    # Nothing above takes effect until this.
+    - name: Commit
+      ansible.builtin.include_tasks: tasks/panos_commit.yml
+      vars:
+        panos_commit_why: "connect the networks"
+
+    - name: Say what happened
+      ansible.builtin.debug:
+        msg: "The web server is reachable by SSH at {{ outside_host }}. The app is still blocked."

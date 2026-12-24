@@ -2590,3 +2590,149 @@ controller_templates_all:
       os_type: linux
       vm_role: f5
       vm_count: 2
+
+  # =====================================================================
+  # PALO ALTO (#980). A firewall in front of one web server, on AWS. Like F5:
+  # one template a step, `aws` only where Terraform runs, and a vm_role of its
+  # own, so it never shares a state and the nightly AWS sweep removes it.
+  # =====================================================================
+  - name: "Palo Alto Day 1 - 1 Provision"
+    description: "Build a web server behind a Palo Alto firewall on AWS, and register both in AAP. The firewall is billed by the hour."
+    labels:
+      - panos
+      - day-1
+      - aws
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Sales Demo VMs"
+    project: "Sales Demos"
+    playbook: playbooks/provision_vm.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    credentials:
+      - "Sales Demos - Vault"
+      - "Sales Demos - Env Secrets"
+      - "Sales Demos - AWS"
+      - "Sales Demos - Palo Alto"
+    limit: "{{ aap_env_name }}"
+    extra_vars:
+      target_env: "{{ aap_env_name }}"
+      provision_inventory: "Sales Demo VMs"
+      hypervisor: aws
+      os_type: linux
+      vm_role: panos
+      vm_count: 1
+      vm_size_tier: medium
+      firewall: true
+    survey_enabled: true
+    survey_spec:
+      name: ""
+      description: "Who may open the firewall admin page"
+      spec:
+        - question_name: Who may open the firewall admin page
+          question_description: >-
+            One IPv4 address, besides AAP. Filled in with the address of the
+            laptop that last ran config.yml. If you are somewhere else, look
+            yours up at https://checkip.amazonaws.com. Leave it empty to let
+            only AAP in.
+          variable: firewall_admin_from
+          type: text
+          required: false
+          default: "{{ my_address | default('') }}"
+          min: 0
+          max: 15
+
+  - name: "Palo Alto Day 1 - 2 Set Admin Password"
+    description: "Wait for the firewall to boot, about ten minutes, then set its admin password."
+    labels:
+      - panos
+      - day-1
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Sales Demo VMs"
+    project: "Sales Demos"
+    playbook: playbooks/panos_set_admin_password.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    credentials:
+      # admin logs in with our SSH key until the password is set.
+      - "Sales Demos - Linux Machine"
+      - "Sales Demos - Palo Alto"
+    limit: panos
+
+  - name: "Palo Alto Day 1 - 3 Connect Networks"
+    description: "Create the zones, addresses, route and address translation. The app stays blocked."
+    labels:
+      - panos
+      - day-1
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Sales Demo VMs"
+    project: "Sales Demos"
+    playbook: playbooks/panos_network.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    credentials:
+      - "Sales Demos - Palo Alto"
+    limit: panos
+
+  - name: "Palo Alto Day 1 - 4 App Rule"
+    description: "Open the web app on the firewall with one security rule, or close it with state=absent."
+    labels:
+      - panos
+      - day-1
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Sales Demo VMs"
+    project: "Sales Demos"
+    playbook: playbooks/panos_app_rule.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    credentials:
+      - "Sales Demos - Palo Alto"
+    limit: panos
+    # So a workflow can pass state and app_port.
+    ask_variables_on_launch: true
+
+  - name: "Palo Alto Day 1 - 5 Check"
+    description: "Prove the app answers through the firewall and a port with no rule does not. Changes nothing."
+    labels:
+      - panos
+      - day-1
+      - read-only
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Sales Demo VMs"
+    project: "Sales Demos"
+    playbook: playbooks/panos_check.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    credentials:
+      - "Sales Demos - Palo Alto"
+    limit: panos
+
+  - name: "Palo Alto Day 1 - Teardown"
+    description: "Destroy the firewall and its web server on AWS, and deregister them."
+    labels:
+      - panos
+      - day-1
+      - aws
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Sales Demo VMs - Control"
+    project: "Sales Demos"
+    playbook: playbooks/teardown.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    credentials:
+      - "Sales Demos - Vault"
+      - "Sales Demos - Env Secrets"
+      - "Sales Demos - AWS"
+    limit: "{{ aap_env_name }}"
+    # Rendered by config.yml for the reason given on "Linux Day 1 - Teardown".
+    extra_vars:
+      target_env: "{{ aap_env_name }}"
+      provision_inventory: "Sales Demo VMs"
+      aap_hostname: "{{ aap_hostname }}"
+      openshift_api_url: "{{ openshift_api_url }}"
+      openshift_apps_domain: "{{ openshift_apps_domain }}"
+      ocpvirt_namespace: "{{ ocpvirt_namespace }}"
+      demo_ssh_public_key: "{{ demo_ssh_public_key }}"
+      hypervisor: aws
+      os_type: linux
+      vm_role: panos
+      vm_count: 1

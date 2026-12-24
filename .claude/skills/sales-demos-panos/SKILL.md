@@ -1,0 +1,65 @@
+---
+name: sales-demos-panos
+description: "Build the Palo Alto demo on AWS: a web server with no public address behind a VM-Series firewall, with the zones, address translation and security rules created by Ansible. Launches Palo Alto Day 1 - 0 Workflow in AAP, checks the app answers through the firewall and an unruled port does not, and tears it down. TRIGGER when: the user wants the Palo Alto, PAN-OS, Panos or firewall demo, asks for a firewall in front of a web app, asks why the Palo Alto workflow failed, or wants it removed. SKIP: if the user wants a load balancer — that is sales-demos-f5 — or web servers with no firewall — that is sales-demos-provision."
+---
+
+# sales-demos-panos
+
+Runs `Palo Alto Day 1 - 0 Workflow`. The firewall steps build on Mark Lowcher's
+[panos](https://gitlab.com/mlowcher/panos) playbooks.
+
+**This costs money every hour**: the firewall licence, its instance, and a web
+server. Confirm with the user before launching, and tear it down afterwards.
+
+## Preflight Check
+
+```bash
+# 1. The environment has AWS keys and a firewall password (prints names, not values)
+ansible-vault view playbooks/group_vars/all/secrets.yml \
+  --vault-id sales.demos@~/secrets/.vault_pass_sales_demos \
+  | python3 -c "import sys,yaml; e=yaml.safe_load(sys.stdin)['env_secrets']['sandbox']; [print('✅' if 'CHANGEME' not in str(e.get(k) or 'CHANGEME') else '❌', k) for k in ('aws_access_key_id','aws_secret_access_key','panos_admin_password')]"
+```
+
+If `panos_admin_password` is missing, add it to the vault under the environment:
+14 characters or more, with upper, lower, a digit and one of `_ . + -`. Then run
+`config.yml`, which also fills in your laptop's address as the one allowed to
+open the firewall admin page.
+
+The AWS account must have accepted the Palo Alto terms. The workflow checks
+first, and prints the link if it has not. On that page, accept only: do not
+launch anything from it.
+
+## Run
+
+Launch `Palo Alto Day 1 - 0 Workflow` in AAP. It runs from AAP only, because the
+admin page opens to AAP's address.
+
+| Variable | Values | Default |
+|---|---|---|
+| `firewall_admin_from` | one IPv4 address, or empty | the laptop that last ran `config.yml` |
+
+The steps run in a line, and it is quiet for about ten minutes while the
+firewall boots. The web server has no public address, so nothing can configure
+it until the firewall passes its SSH.
+
+`Palo Alto Day 1 - 4 App Rule` also works on its own. It adds the one rule that
+opens the app. Launch it with `state: absent` to close the app again.
+
+## Verify
+
+The last step, `Palo Alto Day 1 - 5 Check`, opens the app through the firewall
+and proves port 8080, which has no rule, does not answer. Check it yourself too:
+
+```bash
+curl -s -m 10 http://<outside_host>/ | grep -o '<title>[^<]*'
+curl -s -m 10 http://<outside_host>:8080/ || echo blocked
+```
+
+`outside_host` and `admin_url` are variables on the firewall's host in AAP. Sign
+in to the admin page as `admin`. Its certificate is self-signed, so a browser
+warns first.
+
+## Remove
+
+Launch `Palo Alto Day 1 - Teardown`. On sandbox the nightly AWS teardown (6:30 PM
+and 10:30 PM Phoenix time) removes it too, so do not start a demo just before it.

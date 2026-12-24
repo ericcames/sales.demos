@@ -109,6 +109,14 @@ mock_modules:
   - f5networks.f5_modules.bigip_ssl_key_cert
   - f5networks.f5_modules.bigip_virtual_server
   - f5networks.f5_modules.bigip_wait
+  # The Palo Alto demo (#980, playbooks/panos_*.yml).
+  - paloaltonetworks.panos.panos_commit_firewall
+  - paloaltonetworks.panos.panos_interface
+  - paloaltonetworks.panos.panos_nat_rule2
+  - paloaltonetworks.panos.panos_security_rule
+  - paloaltonetworks.panos.panos_service_object
+  - paloaltonetworks.panos.panos_static_route
+  - paloaltonetworks.panos.panos_zone
   # Guest configuration (Phase 4, playbooks/run_demo.yml).
   - ansible.posix.firewalld
   # Agentic drift remediation (#665, playbooks/remediate_selinux.yml).

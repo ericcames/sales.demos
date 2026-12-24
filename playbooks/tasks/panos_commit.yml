@@ -1,0 +1,17 @@
+---
+# ============================================================================
+# tasks/panos_commit.yml — put the firewall's pending changes into effect (#980).
+# Input: panos_commit_why, the description in the firewall's commit log.
+#
+# A commit takes a minute or more, and the admin service can drop the connection
+# meanwhile while the commit itself carries on (measured 2026-12-24). So ask
+# again: with nothing left to commit, a retry succeeds and changes nothing.
+# ============================================================================
+- name: Commit
+  paloaltonetworks.panos.panos_commit_firewall:
+    provider: "{{ panos_provider }}"
+    description: "sales.demos: {{ panos_commit_why }}"
+  register: panos_commit
+  until: panos_commit is succeeded
+  retries: 6
+  delay: 30
