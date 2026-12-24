@@ -38,6 +38,11 @@ locals {
     rdp-from-presenter = { priority = 130, port = "3389", from = local.is_windows ? var.rdp_allowed_cidrs : [] }
   } : name => rule if length(rule.from) > 0 }
 
+  # A teardown passes no password, and the provider refuses an empty one even
+  # then. A build cannot use the stand-in: the precondition on the VM checks the
+  # real variable.
+  windows_password = var.windows_admin_password != "" ? var.windows_admin_password : "Never-used-to-build-0"
+
   location = data.azurerm_resource_group.rhdp.location
   rg       = data.azurerm_resource_group.rhdp.name
 }
@@ -204,7 +209,7 @@ resource "azurerm_windows_virtual_machine" "windows" {
   resource_group_name   = local.rg
   size                  = local.tier.vm_size
   admin_username        = var.windows_admin_username
-  admin_password        = var.windows_admin_password
+  admin_password        = local.windows_password
   network_interface_ids = [azurerm_network_interface.demo[count.index].id]
   tags                  = local.tags
 
