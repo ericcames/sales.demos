@@ -85,8 +85,8 @@
 
 # On EC2, cloud-init uses the private name in the instance metadata, such as
 # ip-10-99-1-57.ec2.internal, and would again on reboot.
-- name: Give an AWS server its own name
-  when: linux_configure_aws_hostname | length > 0
+- name: Give a public cloud server its own name
+  when: linux_configure_public_hostname | length > 0
   block:
     - name: Stop cloud-init from resetting the name at boot
       ansible.builtin.copy:
@@ -98,7 +98,7 @@
 
     - name: Set the name
       ansible.builtin.hostname:
-        name: "{{ linux_configure_aws_hostname }}"
+        name: "{{ linux_configure_public_hostname }}"
 
 - name: Publish the product logos
   # SERVED FROM THIS HOST, not fetched from redhat.com at render time. The page
@@ -165,11 +165,11 @@
 
 # Here rather than a condition in defaults/main.yml: that list is mirrored by
 # utilities/render-demo-assets.py and compared literally by CI.
-- name: Credit AWS as the host on the login banner
-  when: vm_provider | default('ocpvirt') == 'aws'
+- name: Credit the public cloud as the host on the login banner
+  when: vm_provider | default('ocpvirt') != 'ocpvirt'
   ansible.builtin.set_fact:
     linux_configure_motd_credits: >-
-      {{ ['Amazon Web Services         (host)'] + linux_configure_motd_credits[1:] }}
+      {{ ['%-28s(host)' | format(linux_configure_platform)] + linux_configure_motd_credits[1:] }}
 
 - name: Write the login banner
   # /etc/motd, not /etc/motd.d/. pam_motd on RHEL 9 reads both, but /etc/motd

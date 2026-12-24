@@ -20,7 +20,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{ inventory_hostname if vm_provider | default('ocpvirt') == 'aws' else inventory_hostname_short }} — gathered facts</title>
+<title>{{ inventory_hostname if vm_provider | default('ocpvirt') != 'ocpvirt' else inventory_hostname_short }} — gathered facts</title>
 <style>
   :root { color-scheme: light dark; }
   * { box-sizing: border-box; }
@@ -102,7 +102,7 @@
     <tr><td class="k">Addresses</td><td class="v">{{ s.network.addresses | join(', ') if s.network.addresses else 'none reported' }}</td></tr>
     <tr><td class="k">DNS servers</td><td class="v">{{ s.network.dns_servers | join(', ') if s.network.dns_servers else 'none reported' }}</td></tr>
     <tr><td class="k">Domain</td><td class="v">{{ s.network.domain }}</td></tr>
-    <tr><td class="k">{{ 'Public' if vm_provider | default('ocpvirt') == 'aws' else 'In-cluster' }} address</td><td class="v">{{ s.provisioning.in_cluster_address }}</td></tr>
+    <tr><td class="k">{{ 'Public' if vm_provider | default('ocpvirt') != 'ocpvirt' else 'In-cluster' }} address</td><td class="v">{{ s.provisioning.in_cluster_address }}</td></tr>
   </table></div>
 
   <h2>Uptime</h2>

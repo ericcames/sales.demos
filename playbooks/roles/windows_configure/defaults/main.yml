@@ -16,14 +16,14 @@
 # and the facts table are where the guest OS is identified.
 windows_configure_message: >-
   Running on Microsoft Windows Server 2022,
-  {{ 'hosted on' if vm_provider | default('ocpvirt') == 'aws' else 'virtualized by' }}
+  {{ 'hosted on' if vm_provider | default('ocpvirt') != 'ocpvirt' else 'virtualized by' }}
   {{ windows_configure_platform }}, provisioned by Terraform and configured by
   Red Hat Ansible Automation Platform.
 
 # Where the guest runs, from the vm_provider host variable.
 windows_configure_platform: >-
-  {{ 'Amazon Web Services' if vm_provider | default('ocpvirt') == 'aws'
-     else 'Red Hat OpenShift Virtualization' }}
+  {{ {'aws': 'Amazon Web Services', 'azure': 'Microsoft Azure'}[vm_provider | default('ocpvirt')]
+     | default('Red Hat OpenShift Virtualization') }}
 
 # Shown in the "this VM is temporary" notice. Kept in step BY HAND with the
 # schedules in inventory/group_vars/<env>/controller_schedules.yml — sandbox
@@ -78,13 +78,13 @@ windows_configure_legal_caption: "AUTHORIZED ACCESS ONLY"
 
 # --- Remote Desktop account (#940) ------------------------------------------
 # The account a PERSON signs in with, named like the Linux one. AAP keeps its
-# own, demoadmin. Created on AWS only: the OpenShift guests are CIS hardened,
+# own, demoadmin. Created on a public cloud only: the OpenShift guests are CIS hardened,
 # and Remote Desktop to them goes through `virtctl port-forward`.
 #
 # An administrator, as cloud-user is through sudo on Linux. Its password is the
 # environment's windows_admin_password, 14 characters or more (CIS 1.1.4).
 # Nothing here relaxes password complexity, which would fail CIS 1.1.5.
-windows_configure_create_demo_user: "{{ vm_provider | default('ocpvirt') == 'aws' }}"
+windows_configure_create_demo_user: "{{ vm_provider | default('ocpvirt') != 'ocpvirt' }}"
 windows_configure_demo_user: "cloud-user"
 windows_configure_demo_user_groups:
   - Users

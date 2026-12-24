@@ -17,7 +17,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{ linux_configure_aws_hostname | default('', true) or inventory_hostname_short }} — sales.demos</title>
+<title>{{ linux_configure_public_hostname | default('', true) or inventory_hostname_short }} — sales.demos</title>
 <style>
   :root { color-scheme: light dark; }
   * { box-sizing: border-box; }
@@ -94,7 +94,7 @@
   <h1>{{ linux_configure_message }}</h1>
   <div class="bar"></div>
 
-  <p class="host"><span class="dot"></span>{{ linux_configure_aws_hostname | default('', true) or inventory_hostname_short }}</p>
+  <p class="host"><span class="dot"></span>{{ linux_configure_public_hostname | default('', true) or inventory_hostname_short }}</p>
 
   <div class="card">
     <table>
@@ -110,7 +110,7 @@
       <tr><td class="k">Virtualization</td><td class="v">
         {{- linux_configure_virt_type }} ({{ linux_configure_virt_role -}})
       </td></tr>
-      <tr><td class="k">{{ 'Public' if vm_provider | default('ocpvirt') == 'aws' else 'In-cluster' }} address</td><td class="v">{{ ansible_host | default(inventory_hostname) }}</td></tr>
+      <tr><td class="k">{{ 'Public' if vm_provider | default('ocpvirt') != 'ocpvirt' else 'In-cluster' }} address</td><td class="v">{{ ansible_host | default(inventory_hostname) }}</td></tr>
       <tr><td class="k">Configured</td><td class="v">{{ ansible_date_time.iso8601 }}</td></tr>
     </table>
   </div>

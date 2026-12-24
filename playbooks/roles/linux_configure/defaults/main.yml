@@ -3,20 +3,20 @@
 # American spelling: this is a US-facing sales demo.
 linux_configure_message: >-
   Running on Red Hat Enterprise Linux,
-  {{ 'hosted on' if vm_provider | default('ocpvirt') == 'aws' else 'virtualized by' }}
+  {{ 'hosted on' if vm_provider | default('ocpvirt') != 'ocpvirt' else 'virtualized by' }}
   {{ linux_configure_platform }}, provisioned by Terraform and configured by
   Red Hat Ansible Automation Platform.
 
 # Where the guest runs, from the vm_provider host variable (#244).
 linux_configure_platform: >-
-  {{ 'Amazon Web Services' if vm_provider | default('ocpvirt') == 'aws'
-     else 'Red Hat OpenShift Virtualization' }}
+  {{ {'aws': 'Amazon Web Services', 'azure': 'Microsoft Azure'}[vm_provider | default('ocpvirt')]
+     | default('Red Hat OpenShift Virtualization') }}
 
-# The name an AWS server is given and shows on its page: its public DNS name,
+# The name a public cloud server is given and shows on its page: its public DNS name,
 # which is also its name in AAP (#936, #938). Empty elsewhere: an OpenShift
 # Virtualization guest already gets its name from cloud-init.
-linux_configure_aws_hostname: >-
-  {{ inventory_hostname if vm_provider | default('ocpvirt') == 'aws' else '' }}
+linux_configure_public_hostname: >-
+  {{ inventory_hostname if vm_provider | default('ocpvirt') != 'ocpvirt' else '' }}
 
 # Shown in the "this VM is temporary" notice. Kept in step BY HAND with the
 # schedules in inventory/group_vars/<env>/controller_schedules.yml — sandbox
