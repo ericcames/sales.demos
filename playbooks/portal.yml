@@ -408,13 +408,13 @@
                   apiVersion: backstage.io/v1alpha1
                   kind: API
                   metadata:
-                    name: granite-inference-api
-                    title: Granite Inference API
+                    name: litemaas-inference-api
+                    title: LiteMaaS Inference API
                     description: >-
-                      OpenAI-compatible inference endpoint served by vLLM on
-                      Red Hat OpenShift AI. The live endpoint URL is stored in
-                      the AAP credential "Sales Demos - Inference Endpoint"
-                      and rotates with the GPU cluster.
+                      OpenAI-compatible inference endpoint served by LiteMaaS,
+                      the Red Hat Demo Platform's model-as-a-service. AAP reads
+                      the endpoint and key from the credential "Sales Demos -
+                      Inference Endpoint".
                   spec:
                     type: openapi
                     lifecycle: production
@@ -422,9 +422,9 @@
                     definition: |
                       openapi: "3.0.0"
                       info:
-                        title: Granite Inference API (OpenAI-compatible)
+                        title: LiteMaaS Inference API (OpenAI-compatible)
                         version: "1.0"
-                        description: vLLM inference endpoint — OpenAI chat completions format
+                        description: LiteMaaS inference endpoint — OpenAI chat completions format
                       paths:
                         /v1/chat/completions:
                           post:
@@ -439,7 +439,7 @@
                                     properties:
                                       model:
                                         type: string
-                                        example: granite-3.3-8b-instruct
+                                        example: "{{ litemaas_model }}"
                                       messages:
                                         type: array
                                         items:

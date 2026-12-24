@@ -27,7 +27,7 @@
           Content-Type: "application/json"
         body_format: json
         body:
-          model: "{{ inference_model | default('granite-3-3-8b-instruct') }}"
+          model: "{{ inference_model | default('') }}"
           messages:
             - role: system
               content: >-

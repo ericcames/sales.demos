@@ -182,20 +182,15 @@ ansible-vault edit playbooks/group_vars/all/secrets.yml \
 
 ## Environments
 
-`sandbox` (building against), `demo` (showing customers), `edge`
-(bare-metal SNO on a NUC — on-prem / edge demo), and `gpu` (RHDP "Red Hat
-OpenShift AI" — model serving only). There is no `golden` environment —
-proven-good config is `main` plus a release tag, not a connection target.
+`sandbox` (building against), `demo` (showing customers), and `edge`
+(bare-metal SNO on a NUC — on-prem / edge demo). There is no `golden`
+environment — proven-good config is `main` plus a release tag, not a connection
+target.
 
 `edge` differs from the RHDP environments: it is a persistent bare-metal
 cluster on a home network, not an ephemeral RHDP provisioning. DNS is local
 (dnsmasq, not a public domain). The same playbooks target it via `--limit edge`.
 Its SNO installer is produced by `image.builder.pipeline` Phase 5 (#86).
-
-`gpu` differs from every other group: it is NOT a child of `aap` in
-`hosts.yml`. It has no `aap_hostname`, no CNV, and no VMs — it exists solely to
-serve an inference model via RHOAI/KServe. See the GPU/AI inference section
-below for the conventions this creates.
 
 ## Skills and playbooks
 
@@ -405,48 +400,32 @@ Environment secrets.
   maintains it; sales.demos aligns its bootstrap patterns with this collection's
   approach (laptop bootstraps AAP, then AAP handles day-2).
 
-## GPU/AI inference
+## AI inference (LiteMaaS)
 
-The `gpu` inventory group targets a separate RHDP "Red Hat OpenShift AI"
-cluster that serves an inference model via vLLM/RHOAI/KServe. The AAP
-environments (`sandbox`/`demo`) consume the endpoint. Issue
-[#661](https://github.com/ericcames/sales.demos/issues/661) tracks the work.
+LiteMaaS, RHDP's model-as-a-service, is this repo's only LLM path
+([#825](https://github.com/ericcames/sales.demos/issues/825)).
+`publish_inference.yml` (setup stage 11) publishes the endpoint to AAP, to
+Automation Orchestrator, and to AAP Lightspeed.
 
-- **The `gpu` group is NOT a child of `aap`.** It has no `aap_hostname`.
-  Playbooks targeting it use `--limit gpu` (single-host plays) or
-  `--limit gpu,sandbox` (two-host plays that span both clusters).
-- **Two-host play pattern.** `serve_model.yml` and `teardown_model.yml` run two
-  plays: `hosts: gpu` then `hosts: aap`. Values pass between plays via
-  `set_fact` + `hostvars`. `benchmark_model.yml` is single-host (`hosts: gpu`).
-- **Top-level vault keys.** GPU credentials are `gpu_admin_password` and
-  `gpu_openshift_api_token`, NOT under `env_secrets`. A cluster with no AAP, no
-  VMs, and no per-environment passwords would force dummy keys for credentials
-  that do not exist.
+- **The key is each SE's own.** It is the top-level vault key
+  `litemaas_api_key`, created once in the LiteMaaS portal with expiry "never".
+  The key on an APD's service page lasts 3 days and cannot be extended. The URL
+  and model are not credentials, so they are committed in
+  `inventory/group_vars/aap/litemaas.yml`.
 - **The inference credential type lives in config-as-code, and only there**
   (#826). "Sales Demos - Inference Endpoint" is in
   `controller_credential_types.yml`, and the credential is in
   `controller_credentials.yml`, filled from `litemaas_*`.
-  `publish_inference.yml` and `serve_model.yml` only refresh the credential's
-  inputs; they never create the type. That is load-bearing: they used to
-  create it with `ansible.controller.credential_type`, which does not rewrite
-  the `{  {` injector escape. AAP stored the literal text, and every AAP-side
-  model call silently fell back for ten days. Three templates consume it:
+  `publish_inference.yml` only refreshes the credential's inputs; it never
+  creates the type. That is load-bearing: it used to create it with
+  `ansible.controller.credential_type`, which does not rewrite the `{  {`
+  injector escape. AAP stored the literal text, and every AAP-side model call
+  silently fell back for ten days. Three templates consume it:
   `Linux Day 2 - Gather Facts`, `Windows Day 2 - Gather Facts`, and
   `Linux Day 2 - Decide Remediation`.
-- **Three laptop-only playbooks** — `serve_model.yml`, `teardown_model.yml`,
-  and `benchmark_model.yml` have no AAP job template. Same structural constraint
-  as `pah-sync`: the target has no AAP, so there is nothing to create a template
-  on. `teardown_model.yml` is documented in the `sales-demos-serve-model` skill;
-  `benchmark_model.yml` is a one-off development tool. Neither needs its own
-  skill.
-- **No `openshift-gpu` MCP server.** `make-kubeconfig.sh` reads tokens from
-  `env_secrets[ENV_NAME]` and targets the `aap` group; `gpu` uses neither. The
-  GPU cluster hosts only the `granite-serving` namespace, so MCP adds no
-  operational value today. Revisit if Phase 4 (Lightspeed) needs cluster
-  interaction.
-- **Rotating the GPU cluster** means updating `inventory/group_vars/gpu/local.yml`
-  and re-running `serve_model.yml`, which re-creates the credential on AAP. The
-  AAP templates that consume inference do not change.
+- **The self-hosted GPU path is retired** (#962). Its last commit is tagged
+  `gpu-path-final`. Do not run `teardown_model.yml` from that tag against a live
+  environment: it deletes the credential LiteMaaS uses and disables Lightspeed.
 
 ## Terraform
 

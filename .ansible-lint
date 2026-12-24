@@ -49,7 +49,7 @@ mock_modules:
   # stage SQL files in the CNPG primary with this. #858 used it first and passed
   # only because syntax-check does not follow a dynamic include_tasks.
   - kubernetes.core.k8s_cp
-  # serve_model.yml reads the Lightspeed chatbot pod log after a bounce to
+  # publish_inference.yml reads the Lightspeed chatbot pod log after a bounce to
   # assert the model registered successfully (#738).
   - kubernetes.core.k8s_log
   # portal.yml hands the app-config ConfigMap back to Helm with this (#642).
@@ -79,9 +79,9 @@ mock_modules:
   # inventory sources are a controller concept and ansible.platform ships no
   # equivalent.
   - ansible.controller.inventory_source_update
-  # Credential type and credential lifecycle (serve_model.yml, #677).
-  # ansible.platform ships no credential module as of 2.7.20260604.
-  - ansible.controller.credential_type
+  # Refreshing the inference credential's inputs (publish_inference.yml, #818).
+  # ansible.platform ships no credential module as of 2.7.20260604. There is no
+  # credential_type here on purpose: config-as-code owns the type (#826).
   - ansible.controller.credential
   # Firing a workflow from the self-service portal's launcher job template
   # (#242, playbooks/launch_workflow.yml). ansible.controller for the third

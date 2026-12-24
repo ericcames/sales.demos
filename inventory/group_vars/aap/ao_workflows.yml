@@ -59,10 +59,8 @@
 # ============================================================================
 
 # Which AO LLM Provider integration the drift workflow's agentic node uses
-# (#818). LiteMaaS is published by publish_inference.yml from the sandbox's
-# own model-as-a-service; the GPU cluster's is published by serve_model.yml.
-# Load against the GPU instead with:
-#   -e ao_llm_integration="GPU Inference (Granite)" -e ao_llm_credential="LLM Inference Token"
+# (#818). publish_inference.yml publishes LiteMaaS under these names. Override
+# them with -e ao_llm_integration=... / -e ao_llm_credential=...
 ao_llm_integration: "LiteMaaS"
 ao_llm_credential: "LiteMaaS API Key"
 
