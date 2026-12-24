@@ -1,6 +1,6 @@
 ---
 name: sales-demos-f5
-description: "Build the F5 demo on AWS: two web servers behind an F5 BIG-IP, with the certificate, profiles, pool and virtual server created by Ansible. Launches F5 Day 1 - 0 Workflow in AAP, checks the app answers from both servers, and tears it down. TRIGGER when: the user wants the F5 demo, a BIG-IP, a load balancer, a VIP or a pool built, asks why the F5 workflow failed, or wants it removed. SKIP: if the user wants web servers with no load balancer — that is sales-demos-provision."
+description: "Build the F5 demo on AWS: two web servers behind an F5 BIG-IP, with the certificate, profiles, pool and virtual server created by Ansible. Launches F5 Day 1 - 0 Workflow in AAP, checks the app answers from both servers, patches the servers with the app staying up, and tears it down. TRIGGER when: the user wants the F5 demo, a BIG-IP, a load balancer, a VIP or a pool built, asks for rolling patching behind a load balancer, asks why the F5 workflow failed, or wants it removed. SKIP: if the user wants web servers with no load balancer — that is sales-demos-provision."
 ---
 
 # sales-demos-f5
@@ -56,6 +56,19 @@ for i in $(seq 6); do curl -sk https://<vip_host>/ | grep -o '<title>[^<]*'; don
 ```
 
 Both servers should appear.
+
+## Patch the servers with the app staying up
+
+Launch `F5 Day 2 - 0 Rolling Patching`, then approve it in AAP. One server at a
+time leaves the pool, gets every update, reboots if RHEL asks for it, and returns
+once it is healthy. Set `patch_reboot` to `always` to show a reboot regardless.
+
+The patch job opens the app two or three times a second and prints how many
+requests it sent and how many failed. One failure fails the job.
+
+If a server is unhealthy afterwards, it stays out of the pool and the run stops.
+Fix the server, then launch **`F5 Day 2 - 1 Rolling Patch`** on its own. The
+workflow will not start, because its first check needs every server answering.
 
 ## Remove
 
