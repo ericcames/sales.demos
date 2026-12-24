@@ -47,7 +47,8 @@ hub_ee_repositories_all:
     # create a second, moving copy of an image the whole design treats as
     # immutable (see utilities/build-ee.sh — never re-push a tag).
     include_tags:
-      # ALL FIVE, and that is the additive rule (#122). v1.4.0 adds
+      # ALL SIX, and that is the additive rule (#122). v1.5.0 adds
+      # paloaltonetworks.panos (#978) and v1.4.0 stays as its rollback; v1.4.0 adds
       # f5networks.f5_modules (#952) and v1.3.0 stays as its rollback; v1.3.0 adds
       # community.postgresql (#885) and v1.2.0 stays mirrored as its rollback;
       # v1.2.0 added the helm binary (#324) and v1.1.0 was its rollback. Reverting
@@ -60,6 +61,7 @@ hub_ee_repositories_all:
       - v1.2.0
       - v1.3.0
       - v1.4.0
+      - v1.5.0
     # ROLE GATE, and the one place the flag's VALUE is read (#831). Dispatch
     # only checks that hub_ee_repository_sync is defined, so `-e
     # hub_ee_repository_sync=false` used to change nothing. Deriving the role
