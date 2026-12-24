@@ -1053,3 +1053,84 @@ controller_workflows_all:
             type: workflow_job_template
             organization:
               name: "IT Service Automation"
+
+  # -------------------------------------------------------------------
+  # F5 DAY 2 (#958) — patch the servers with the app staying up.
+  # The check runs before and after; a person approves in between.
+  # -------------------------------------------------------------------
+  - name: "F5 Day 2 - 0 Rolling Patching"
+    description: >-
+      Patch the web servers behind the BIG-IP one at a time, after an approval, while
+      the app stays up.
+    organization: "IT Service Automation"
+    labels:
+      - f5
+      - day-2
+      - linux
+    destroy_current_nodes: true
+    inventory: "Sales Demo VMs"
+    survey_enabled: true
+    survey_spec:
+      name: ""
+      description: "Patch the web servers"
+      spec:
+        - question_name: App name
+          question_description: "The app on the BIG-IP whose servers to patch."
+          variable: app_name
+          type: text
+          required: true
+          default: cool_app
+          min: 1
+          max: 32
+        - question_name: Reboot
+          question_description: >-
+            RHEL says whether an update needs a reboot. Choose always to show one
+            even when it does not.
+          variable: patch_reboot
+          type: multiplechoice
+          required: true
+          default: when needed
+          choices:
+            - when needed
+            - always
+
+    related:
+      workflow_nodes:
+        - identifier: check_before
+          unified_job_template:
+            name: "F5 Day 1 - 9 Check"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: approve
+
+        - identifier: approve
+          unified_job_template:
+            name: "Rolling Patching Approval"
+            type: workflow_approval
+            timeout: 3600
+            description: >-
+              Both servers answer. Approve to patch them one at a time. Each one
+              leaves the pool, is updated, and returns only if it is healthy.
+          related:
+            success_nodes:
+              - identifier: patch
+
+        - identifier: patch
+          unified_job_template:
+            name: "F5 Day 2 - 1 Rolling Patch"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: check_after
+
+        - identifier: check_after
+          unified_job_template:
+            name: "F5 Day 1 - 9 Check"
+            type: job_template
+            organization:
+              name: "IT Service Automation"

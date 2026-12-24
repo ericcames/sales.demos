@@ -1,0 +1,17 @@
+---
+# Ask the BIG-IP about every server in the pool. Sets f5_pool_now.
+#   state:   up or down, from the BIG-IP's own health check
+#   session: monitor-enabled in the pool, user-disabled out of it
+- name: Ask the BIG-IP about the pool
+  ansible.builtin.uri:
+    url: "https://{{ f5.server }}:{{ f5.server_port }}/mgmt/tm/ltm/pool/~Common~{{ f5_pool }}/members"
+    url_username: "{{ f5.user }}"
+    url_password: "{{ f5.password }}"
+    force_basic_auth: true
+    validate_certs: "{{ f5.validate_certs }}"
+  delegate_to: "{{ f5_host }}"
+  become: false
+  register: f5_pool_now
+  until: f5_pool_now is succeeded
+  retries: 3
+  delay: 5

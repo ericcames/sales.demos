@@ -1,0 +1,266 @@
+---
+# ============================================================================
+# f5_rolling_patch.yml — patch the web servers one at a time, app staying up
+# ============================================================================
+# Ported from Mark Lowcher's day2patching.yml in ericcames/aap.dailydemo.F5.
+# Issue #958.
+#
+# For each server: out of the pool, let its connections finish, update every
+# package, reboot, health check, back in the pool. The app is opened about four
+# times a second throughout, and one failed request fails the job.
+#
+# A server that is not healthy afterwards stays out of the pool, and the run
+# stops there. Fix it and run this again: servers already out go first.
+#
+# "Out of the pool" is disabled, not forced offline. Both stop new visits, but
+# the BIG-IP keeps health-checking a disabled server, so its own verdict is
+# known BEFORE visitors are sent back.
+#
+#   patch_reboot   when needed (default) or always
+#   health_path    page that must answer 200, default /
+# ============================================================================
+
+- name: F5 — find the servers and start counting requests
+  hosts: f5
+  gather_facts: false
+  vars:
+    f5: "{{ f5_provider }}"
+    f5_host: "{{ inventory_hostname }}"
+    f5_pool: "{{ f5_app }}_pool"
+
+  tasks:
+    - name: Assert the inputs make sense
+      ansible.builtin.assert:
+        that:
+          - f5_members | length > 1
+          - patch_reboot | default('when needed', true) in ['when needed', 'always']
+        fail_msg: >-
+          Patching with the app up needs two or more web servers, and AAP has
+          {{ f5_members | length }}. patch_reboot must be "when needed" or "always".
+        quiet: true
+
+    - name: Read the pool
+      ansible.builtin.include_tasks: tasks/f5_member_state.yml
+
+    # A server a failed run left out goes first, while the others carry the app.
+    - name: Line the servers up
+      ansible.builtin.add_host:
+        name: "{{ item.name }}"
+        groups: f5_patch
+      loop: >-
+        {{ (f5_members | rejectattr('name', 'in', f5_serving) | list)
+           + (f5_members | selectattr('name', 'in', f5_serving) | list) }}
+      loop_control:
+        label: "{{ item.name }}"
+      changed_when: false
+      vars:
+        f5_serving: >-
+          {{ f5_pool_now.json['items'] | selectattr('session', 'equalto', 'monitor-enabled')
+             | selectattr('state', 'equalto', 'up') | map(attribute='name')
+             | map('regex_replace', ':80$', '') | list }}
+
+    - name: Make a folder for the counts
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: f5-watch-
+      register: f5_watch
+      changed_when: false
+
+    - name: Start opening the app, over and over
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - "{{ playbook_dir }}/files/watch_app.py"
+          - run
+          - "{{ f5_watch.path }}"
+          - "{{ vip_url }}"
+      async: 14400
+      poll: 0
+      changed_when: false
+
+    - name: Give it a few seconds with every server in place
+      ansible.builtin.pause:
+        seconds: 5
+
+- name: F5 — patch one server at a time
+  hosts: f5_patch
+  serial: 1
+  gather_facts: false
+  become: true
+  vars:
+    f5_host: "{{ groups['f5'] | first }}"
+    f5: "{{ hostvars[f5_host].f5_provider }}"
+    f5_pool: "{{ hostvars[f5_host].f5_app }}_pool"
+    f5_me: "{{ inventory_hostname }}:80"
+
+  tasks:
+    - name: Patch this server
+      block:
+        - name: Read the pool
+          ansible.builtin.include_tasks: tasks/f5_member_state.yml
+
+        - name: Assert another server can carry the app
+          ansible.builtin.assert:
+            that:
+              - >-
+                f5_pool_now.json['items'] | rejectattr('name', 'equalto', f5_me)
+                | selectattr('session', 'equalto', 'monitor-enabled')
+                | selectattr('state', 'equalto', 'up') | list | length > 0
+            fail_msg: "No other server in {{ f5_pool }} is up. Taking this one out would take the app down."
+            quiet: true
+
+        - name: Take it out of the pool
+          f5networks.f5_modules.bigip_pool_member:
+            provider: "{{ f5 }}"
+            pool: "{{ f5_pool }}"
+            name: "{{ inventory_hostname }}"
+            host: "{{ private_ip }}"
+            port: 80
+            state: disabled
+          delegate_to: "{{ f5_host }}"
+          become: false
+
+        - name: Let its connections finish, for up to two minutes
+          ansible.builtin.uri:
+            url: >-
+              https://{{ f5.server }}:{{ f5.server_port }}/mgmt/tm/ltm/pool/~Common~{{ f5_pool }}/members/~Common~{{ f5_me }}/stats
+            url_username: "{{ f5.user }}"
+            url_password: "{{ f5.password }}"
+            force_basic_auth: true
+            validate_certs: "{{ f5.validate_certs }}"
+          delegate_to: "{{ f5_host }}"
+          become: false
+          register: f5_drain
+          until: >-
+            f5_drain is succeeded and
+            (f5_drain.json.entries.values() | first).nestedStats.entries['serverside.curConns'].value | int == 0
+          retries: 24
+          delay: 5
+
+        - name: Update every package
+          ansible.builtin.dnf:
+            name: "*"
+            state: latest  # noqa: package-latest
+            update_cache: true
+          register: f5_updates
+
+        - name: Ask RHEL whether it needs a reboot
+          ansible.builtin.command: dnf needs-restarting -r
+          environment:
+            LC_ALL: C
+          register: f5_needs
+          changed_when: false
+          # 1 means "yes", and also "the command broke". The text tells them apart.
+          failed_when: f5_needs.stdout is not search('Reboot (is required|should not be necessary)')
+
+        - name: Reboot
+          when: f5_needs.rc == 1 or patch_reboot | default('when needed', true) == 'always'
+          ansible.builtin.reboot:
+            reboot_timeout: 900
+          register: f5_reboot
+
+        - name: Check its health on the server itself
+          ansible.builtin.uri:
+            url: "http://{{ private_ip }}{{ health_path | default('/', true) }}"
+          register: f5_health
+          until: f5_health is succeeded
+          retries: 12
+          delay: 5
+
+        - name: Wait for the BIG-IP's own health check to pass
+          ansible.builtin.uri:
+            url: "https://{{ f5.server }}:{{ f5.server_port }}/mgmt/tm/ltm/pool/~Common~{{ f5_pool }}/members/~Common~{{ f5_me }}"
+            url_username: "{{ f5.user }}"
+            url_password: "{{ f5.password }}"
+            force_basic_auth: true
+            validate_certs: "{{ f5.validate_certs }}"
+          delegate_to: "{{ f5_host }}"
+          become: false
+          register: f5_verdict
+          until: f5_verdict is succeeded and f5_verdict.json.state == 'up'
+          retries: 24
+          delay: 5
+
+        - name: Put it back in the pool
+          f5networks.f5_modules.bigip_pool_member:
+            provider: "{{ f5 }}"
+            pool: "{{ f5_pool }}"
+            name: "{{ inventory_hostname }}"
+            host: "{{ private_ip }}"
+            port: 80
+            state: present
+          delegate_to: "{{ f5_host }}"
+          become: false
+
+        - name: Report this server
+          ansible.builtin.debug:
+            msg: >-
+              {{ inventory_hostname }}: {{ f5_updates.results | default([]) | select('match', 'Installed') | list | length }}
+              packages installed, {{ 'rebooted' if f5_reboot is changed else 'no reboot needed' }}, back in the pool.
+
+        # Long enough for it to take visits before the next one leaves.
+        - name: Let it take visits
+          ansible.builtin.pause:
+            seconds: 5
+
+      rescue:
+        - name: Stop counting
+          ansible.builtin.command:
+            argv:
+              - "{{ hostvars[f5_host].ansible_playbook_python }}"
+              - "{{ playbook_dir }}/files/watch_app.py"
+              - stop
+              - "{{ hostvars[f5_host].f5_watch.path }}"
+          delegate_to: "{{ f5_host }}"
+          become: false
+          register: f5_counts
+          changed_when: false
+          failed_when: false
+
+        - name: Read the pool
+          ansible.builtin.include_tasks: tasks/f5_member_state.yml
+
+        - name: Stop here
+          vars:
+            f5_mine: "{{ f5_pool_now.json['items'] | selectattr('name', 'equalto', f5_me) | first }}"
+          ansible.builtin.fail:
+            msg:
+              - "Failed on {{ inventory_hostname }}, at: {{ ansible_failed_task.name }}."
+              - "This server is {{ 'STILL IN the pool' if f5_mine.session == 'monitor-enabled' else 'OUT of the pool' }}. No other server was touched after it."
+              - "Requests to the app: {{ f5_counts.stdout | default('no counts', true) }}"
+              - "Fix the server, then launch this job again."
+
+- name: F5 — stop counting and report
+  hosts: f5
+  gather_facts: false
+
+  tasks:
+    - name: Stop counting
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - "{{ playbook_dir }}/files/watch_app.py"
+          - stop
+          - "{{ f5_watch.path }}"
+      register: f5_counts
+      changed_when: false
+
+    - name: Report the requests
+      vars:
+        f5_result: "{{ f5_counts.stdout | from_json }}"
+      ansible.builtin.debug:
+        msg:
+          - "Requests sent:   {{ f5_result.sent }} in {{ f5_result.seconds }} seconds"
+          - "Requests failed: {{ f5_result.failed }}"
+          - "Answered by:     {{ f5_result.served_by }}"
+          - "Failures:        {{ f5_result.failures }}"
+
+    - name: Assert no request failed
+      vars:
+        f5_result: "{{ f5_counts.stdout | from_json }}"
+      ansible.builtin.assert:
+        that:
+          - f5_result.sent > 0
+          - f5_result.failed == 0
+        fail_msg: "Every server was patched, but {{ f5_result.failed }} of {{ f5_result.sent }} requests failed."
+        success_msg: "{{ f5_result.sent }} requests, none failed."

@@ -90,7 +90,7 @@ NOT_A_VAULT_KEY = {
         "It is not a credential and must never be declared in the example."
     ),
     **dict.fromkeys(
-        ("vm_role", "vip_private", "vip_host", "vip_url", "admin_url"),
+        ("vm_role", "private_ip", "vip_private", "vip_host", "vip_url", "admin_url"),
         "AAP HOST VARIABLES of the BIG-IP, written by register_hosts.yml like web_url "
         "above and read by the f5_*.yml plays (#956). Addresses and names, not credentials.",
     ),
@@ -122,7 +122,7 @@ BUILTINS = set(
     strftime to_datetime human_readable human_to_bytes json_query mandatory type_debug comment indent
     truncate wordwrap capitalize title center format count reverse defined undefined equalto match
     search version subelements product zip lookup query range enumerate length dict vars item
-    mapping sequence iterable callable sameas escaped divisibleby even odd upper lower number""".split()
+    mapping sequence iterable callable changed sameas escaped divisibleby even odd upper lower number""".split()
 )
 GLOBALS = set(
     """hostvars inventory_hostname inventory_hostname_short groups group_names inventory_dir
