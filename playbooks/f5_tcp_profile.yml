@@ -14,4 +14,4 @@
         name: "{{ f5_app }}_tcp"
         parent: tcp
         idle_timeout: "300"
-        state: present
+        state: "{{ f5_state }}"

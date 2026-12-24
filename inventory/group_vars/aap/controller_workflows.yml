@@ -52,6 +52,210 @@
 # So: step 0 is the thing that runs steps 1-5. Measure, do not assume, if this
 # is ever renamed again.
 controller_workflows_all:
+  # -------------------------------------------------------------------
+  # Mark Lowcher's deploy and remove workflows, for use on a running BIG-IP.
+  # Both run the same templates; removal passes state=absent, in reverse order.
+  # KEEP THESE FIRST IN THE LIST. "F5 Day 1 - 0 Workflow" at the end runs one of
+  # them, and the collection starts creating each workflow without waiting for
+  # the one before. Naming one that does not exist yet fails config.yml.
+  # -------------------------------------------------------------------
+  - name: "F5 Day 2 - Deploy Web App"
+    description: >-
+      Publish the web app on a BIG-IP that is already running: certificate, profiles,
+      pool and virtual server. Ends by proving both servers answer.
+    organization: "IT Service Automation"
+    labels:
+      - f5
+      - day-2
+    destroy_current_nodes: true
+    inventory: "Sales Demo VMs"
+    survey_enabled: true
+    survey_spec:
+      name: ""
+      description: "Name the app"
+      spec:
+        - question_name: App name
+          question_description: >-
+            What the app is called on the BIG-IP. Letters, digits and
+            underscores, starting with a letter.
+          variable: app_name
+          type: text
+          required: true
+          default: cool_app
+          min: 1
+          max: 32
+
+    related:
+      workflow_nodes:
+        - identifier: certificate
+          unified_job_template:
+            name: "F5 Day 1 - 3 Certificate"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: ssl
+
+        - identifier: ssl
+          unified_job_template:
+            name: "F5 Day 1 - 4 Client SSL Profile"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: virtual_server
+
+        - identifier: tcp
+          unified_job_template:
+            name: "F5 Day 1 - 5 TCP Profile"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: virtual_server
+
+        - identifier: http
+          unified_job_template:
+            name: "F5 Day 1 - 6 HTTP Profile"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: virtual_server
+
+        - identifier: pool
+          unified_job_template:
+            name: "F5 Day 1 - 7 Pool and Members"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: virtual_server
+
+        - identifier: virtual_server
+          all_parents_must_converge: true
+          unified_job_template:
+            name: "F5 Day 1 - 8 Virtual Server"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: check
+
+        - identifier: check
+          unified_job_template:
+            name: "F5 Day 1 - 9 Check"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+
+  - name: "F5 Day 2 - Remove Web App"
+    description: >-
+      Take the web app off the BIG-IP: virtual server, pool, profiles, certificate.
+      The BIG-IP and the web servers keep running.
+    organization: "IT Service Automation"
+    labels:
+      - f5
+      - day-2
+    destroy_current_nodes: true
+    inventory: "Sales Demo VMs"
+    survey_enabled: true
+    survey_spec:
+      name: ""
+      description: "Name the app"
+      spec:
+        - question_name: App name
+          question_description: >-
+            What the app is called on the BIG-IP. Letters, digits and
+            underscores, starting with a letter.
+          variable: app_name
+          type: text
+          required: true
+          default: cool_app
+          min: 1
+          max: 32
+
+    related:
+      workflow_nodes:
+        - identifier: virtual_server
+          extra_data:
+            state: absent
+          unified_job_template:
+            name: "F5 Day 1 - 8 Virtual Server"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: pool
+              - identifier: ssl
+              - identifier: tcp
+              - identifier: http
+
+        - identifier: pool
+          extra_data:
+            state: absent
+          unified_job_template:
+            name: "F5 Day 1 - 7 Pool and Members"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: certificate
+
+        - identifier: ssl
+          extra_data:
+            state: absent
+          unified_job_template:
+            name: "F5 Day 1 - 4 Client SSL Profile"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: certificate
+
+        - identifier: tcp
+          extra_data:
+            state: absent
+          unified_job_template:
+            name: "F5 Day 1 - 5 TCP Profile"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: certificate
+
+        - identifier: http
+          extra_data:
+            state: absent
+          unified_job_template:
+            name: "F5 Day 1 - 6 HTTP Profile"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: certificate
+
+        - identifier: certificate
+          all_parents_must_converge: true
+          extra_data:
+            state: absent
+          unified_job_template:
+            name: "F5 Day 1 - 3 Certificate"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+
   # =====================================================================
   # CLUSTER DAY 0 (#330) — one button from a bare cluster to demo-ready.
   #
@@ -754,8 +958,8 @@ controller_workflows_all:
 
   # -------------------------------------------------------------------
   # F5 DAY 1 (#956). Two branches after Provision, because the BIG-IP takes
-  # several minutes to boot: the web servers are configured while it does. The
-  # pool waits for both, and the virtual server waits for everything it uses.
+  # several minutes to boot: the web servers are configured while it does. Then
+  # it runs "F5 Day 2 - Deploy Web App" above, which can also run on its own.
   # -------------------------------------------------------------------
   - name: "F5 Day 1 - 0 Workflow"
     description: >-
@@ -829,7 +1033,7 @@ controller_workflows_all:
               name: "IT Service Automation"
           related:
             success_nodes:
-              - identifier: pool
+              - identifier: deploy
 
         # The BIG-IP.
         - identifier: password
@@ -840,76 +1044,12 @@ controller_workflows_all:
               name: "IT Service Automation"
           related:
             success_nodes:
-              - identifier: certificate
-              - identifier: tcp
-              - identifier: http
-              - identifier: pool
+              - identifier: deploy
 
-        - identifier: certificate
-          unified_job_template:
-            name: "F5 Day 1 - 3 Certificate"
-            type: job_template
-            organization:
-              name: "IT Service Automation"
-          related:
-            success_nodes:
-              - identifier: ssl
-
-        - identifier: ssl
-          unified_job_template:
-            name: "F5 Day 1 - 4 Client SSL Profile"
-            type: job_template
-            organization:
-              name: "IT Service Automation"
-          related:
-            success_nodes:
-              - identifier: virtual_server
-
-        - identifier: tcp
-          unified_job_template:
-            name: "F5 Day 1 - 5 TCP Profile"
-            type: job_template
-            organization:
-              name: "IT Service Automation"
-          related:
-            success_nodes:
-              - identifier: virtual_server
-
-        - identifier: http
-          unified_job_template:
-            name: "F5 Day 1 - 6 HTTP Profile"
-            type: job_template
-            organization:
-              name: "IT Service Automation"
-          related:
-            success_nodes:
-              - identifier: virtual_server
-
-        - identifier: pool
+        - identifier: deploy
           all_parents_must_converge: true
           unified_job_template:
-            name: "F5 Day 1 - 7 Pool and Members"
-            type: job_template
-            organization:
-              name: "IT Service Automation"
-          related:
-            success_nodes:
-              - identifier: virtual_server
-
-        - identifier: virtual_server
-          all_parents_must_converge: true
-          unified_job_template:
-            name: "F5 Day 1 - 8 Virtual Server"
-            type: job_template
-            organization:
-              name: "IT Service Automation"
-          related:
-            success_nodes:
-              - identifier: check
-
-        - identifier: check
-          unified_job_template:
-            name: "F5 Day 1 - 9 Check"
-            type: job_template
+            name: "F5 Day 2 - Deploy Web App"
+            type: workflow_job_template
             organization:
               name: "IT Service Automation"

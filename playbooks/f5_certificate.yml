@@ -10,6 +10,7 @@
 
   tasks:
     - name: Make and load the certificate
+      when: f5_state == 'present'
       block:
         - name: Create a private working directory
           ansible.builtin.tempfile:
@@ -55,3 +56,19 @@
             state: absent
           when: f5_cert_dir.path is defined
           changed_when: false
+
+    # Last step of a removal, so it saves for all of them.
+    - name: Remove the certificate and key
+      when: f5_state == 'absent'
+      block:
+        - name: Delete them from the BIG-IP
+          f5networks.f5_modules.bigip_ssl_key_cert:
+            provider: "{{ f5_provider }}"
+            key_name: "{{ f5_app }}"
+            cert_name: "{{ f5_app }}"
+            state: absent
+
+        - name: Save the configuration
+          f5networks.f5_modules.bigip_config:
+            provider: "{{ f5_provider }}"
+            save: true

@@ -10,6 +10,7 @@
 
   tasks:
     - name: Assert there are web servers to add
+      when: f5_state == 'present'
       ansible.builtin.assert:
         that:
           - f5_members | length > 0
@@ -26,10 +27,11 @@
         monitor_type: and_list
         monitors:
           - /Common/http
-        state: present
+        state: "{{ f5_state }}"
 
     # replace_all_with, so a server from an earlier build does not linger.
     - name: Put the web servers in the pool
+      when: f5_state == 'present'
       f5networks.f5_modules.bigip_pool_member:
         provider: "{{ f5_provider }}"
         pool: "{{ f5_app }}_pool"
@@ -41,3 +43,14 @@
           {%- endfor -%}
           {{ ns.rows }}
         state: present
+
+    # Deleting a pool leaves its servers behind on the BIG-IP as nodes.
+    - name: Remove the web servers from the BIG-IP
+      when: f5_state == 'absent'
+      f5networks.f5_modules.bigip_node:
+        provider: "{{ f5_provider }}"
+        name: "{{ item.vm_name }}"
+        state: absent
+      loop: "{{ f5_members }}"
+      loop_control:
+        label: "{{ item.vm_name }}"

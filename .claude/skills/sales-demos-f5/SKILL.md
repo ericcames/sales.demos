@@ -38,6 +38,13 @@ page opens to AAP's address.
 | `app_name` | letters, digits, underscores | `cool_app` |
 | `bigip_admin_from` | one IPv4 address, or empty | the laptop that last ran `config.yml` |
 
+Two more workflows act on a BIG-IP that is already running, so the app can be
+deployed and removed live without rebuilding anything:
+
+- `F5 Day 2 - Deploy Web App` — the certificate, profiles, pool and virtual server.
+  The Day 1 workflow ends by running this one.
+- `F5 Day 2 - Remove Web App` — takes them off again. The servers stay up.
+
 ## Verify
 
 The last step, `F5 Day 1 - 9 Check`, prints the address and how many of 20 visits

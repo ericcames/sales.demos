@@ -15,4 +15,4 @@
         parent: http
         insert_xforwarded_for: true
         redirect_rewrite: all
-        state: present
+        state: "{{ f5_state }}"

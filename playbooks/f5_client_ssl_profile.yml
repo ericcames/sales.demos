@@ -16,4 +16,4 @@
         cert_key_chain:
           - cert: "{{ f5_app }}.crt"
             key: "{{ f5_app }}.key"
-        state: present
+        state: "{{ f5_state }}"

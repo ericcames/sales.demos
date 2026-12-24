@@ -25,3 +25,7 @@ f5_members: >-
      | selectattr('vm_provider', 'defined') | selectattr('vm_provider', 'equalto', 'aws')
      | selectattr('vm_role', 'equalto', vm_role)
      | selectattr('private_ip', 'defined') | list }}
+
+# present builds the app, absent removes it. "F5 Day 2 - Remove Web App" runs the
+# same templates as "Deploy Web App", with state=absent.
+f5_state: "{{ state | default('present', true) }}"

@@ -23,7 +23,7 @@
           - name: oneconnect
         enabled_vlans: all
         snat: Automap
-        state: present
+        state: "{{ f5_state }}"
 
     - name: Redirect HTTP to HTTPS
       f5networks.f5_modules.bigip_virtual_server:
@@ -36,7 +36,7 @@
         irules:
           - _sys_https_redirect
         enabled_vlans: all
-        state: present
+        state: "{{ f5_state }}"
 
     # The modules change the running config only. Without this, a reboot of the
     # BIG-IP loses the app.
@@ -46,5 +46,6 @@
         save: true
 
     - name: Say where it is
+      when: f5_state == 'present'
       ansible.builtin.debug:
         msg: "{{ f5_app }} is at {{ vip_url }}"
