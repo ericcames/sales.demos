@@ -443,7 +443,7 @@ Automation Orchestrator, and to AAP Lightspeed.
   closed when it is empty (#940). Keep it that way.
 - **`terraform/azure` follows the AWS rules** (#246): state in the cluster, keyed
   `<env>-azure-<os>-<role>`, so tear Azure down before retiring an environment.
-  Linux only so far. It builds inside the resource group RHDP created, which is
+  It builds inside the resource group RHDP created, which is
   looked up, never configured, and never destroyed. RHDP and Azure both add
   things of their own (a `cost-center` tag, a `NetworkWatcherRG` group), so do
   not treat either as drift.

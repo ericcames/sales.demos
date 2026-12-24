@@ -6,9 +6,9 @@
 # ---------------------------------------------------------------------------
 
 locals {
-  fqdns        = azurerm_public_ip.linux[*].fqdn
+  fqdns        = azurerm_public_ip.demo[*].fqdn
   web_urls     = [for f in local.fqdns : "http://${f}"]
-  ssh_commands = [for f in local.fqdns : "ssh ${var.linux_admin_username}@${f}"]
+  ssh_commands = [for f in local.is_windows ? [] : local.fqdns : "ssh ${var.linux_admin_username}@${f}"]
 }
 
 output "linux_inventory" {
@@ -37,8 +37,24 @@ output "linux_inventory" {
 }
 
 output "windows_inventory" {
-  description = "Always empty: Windows on Azure is not built yet."
-  value       = []
+  description = "The same, for Windows VMs. Waits for WinRM to be set up."
+  value = [
+    for i, vm in azurerm_windows_virtual_machine.windows : {
+      host                   = local.fqdns[i]
+      ansible_host           = local.fqdns[i]
+      ansible_user           = var.windows_admin_username
+      vm_name                = vm.name
+      vm_role                = var.vm_role
+      vm_index               = i + 1
+      vm_size_tier           = var.vm_size_tier
+      vm_size_chosen         = vm.size
+      aap_host_name          = local.fqdns[i]
+      web_url                = local.web_urls[i]
+      golden_image_source    = ""
+      golden_image_cis_level = ""
+    }
+  ]
+  depends_on = [azurerm_virtual_machine_extension.winrm]
 }
 
 output "web_urls" {

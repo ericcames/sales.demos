@@ -1183,9 +1183,9 @@ controller_templates_all:
       spec:
         - question_name: Hypervisor
           question_description: >-
-            Where to build it. ocpvirt is this cluster; aws is an EC2 instance
-            in the AWS environment that came with this RHDP order, and needs
-            its keys in the vault (#244).
+            Where to build it. ocpvirt is this cluster; aws and azure use
+            the cloud environment that came with this RHDP order, and need its
+            keys in the vault (#244, #246).
           variable: hypervisor
           type: multiplechoice
           required: true
@@ -1193,6 +1193,7 @@ controller_templates_all:
           choices:
             - ocpvirt
             - aws
+            - azure
         - question_name: VM size tier
           question_description: >-
             T-shirt size (2v/4G, 2v/8G, 4v/16G). Windows gets a 60 GiB root
@@ -1272,7 +1273,7 @@ controller_templates_all:
   # removed the dropdown that did it; #301 removed the possibility.
   # ---------------------------------------------------------------------
   - name: "Windows Day 1 - 1 Provision"
-    description: "Build a Windows demo VM: from the CIS L1 hardened golden image on OpenShift, or Amazon's image on AWS. Independent of the Linux VM — separate Terraform state."
+    description: "Build a Windows demo VM: from the CIS L1 hardened golden image on OpenShift, or the vendor's image on AWS or Azure. Independent of the Linux VM — separate Terraform state."
     labels:
       - windows
       - day-1
@@ -1287,6 +1288,7 @@ controller_templates_all:
       - "Sales Demos - Vault"
       - "Sales Demos - Env Secrets"
       - "Sales Demos - AWS"
+      - "Sales Demos - Azure"
     limit: "{{ aap_env_name }}"
     extra_vars:
       target_env: "{{ aap_env_name }}"
@@ -1300,9 +1302,9 @@ controller_templates_all:
       spec:
         - question_name: Hypervisor
           question_description: >-
-            Where to build it. ocpvirt is this cluster; aws is an EC2 instance
-            in the AWS environment that came with this RHDP order, and needs
-            its keys in the vault (#244).
+            Where to build it. ocpvirt is this cluster; aws and azure use
+            the cloud environment that came with this RHDP order, and need its
+            keys in the vault (#244, #246).
           variable: hypervisor
           type: multiplechoice
           required: true
@@ -1310,6 +1312,7 @@ controller_templates_all:
           choices:
             - ocpvirt
             - aws
+            - azure
         - question_name: VM size tier
           question_description: >-
             T-shirt size. Windows gets a 60 GiB root disk regardless of tier —
@@ -1359,7 +1362,7 @@ controller_templates_all:
           default: 1
           min: 1
           max: 2
-        - question_name: Remote Desktop from (AWS only)
+        - question_name: Remote Desktop from (AWS and Azure only)
           question_description: >-
             Your internet address, to open Remote Desktop to it alone. Find it
             at https://checkip.amazonaws.com. Leave it empty to keep Remote
@@ -1668,6 +1671,7 @@ controller_templates_all:
       - "Sales Demos - Vault"
       - "Sales Demos - Env Secrets"
       - "Sales Demos - AWS"
+      - "Sales Demos - Azure"
     limit: "{{ aap_env_name }}"
     extra_vars:
       target_env: "{{ aap_env_name }}"

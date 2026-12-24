@@ -397,8 +397,7 @@ controller_workflows_all:
         # without it here the workflow silently fell back to the ocpvirt
         # default and the choice was unreachable from every entry point.
         #
-        # ONLY WHAT provision_vm.yml ACCEPTS IS LISTED. aws is Linux only (#244),
-        # so the Windows workflow does not offer it. azure is Linux only (#246).
+        # ONLY WHAT provision_vm.yml ACCEPTS IS LISTED.
         #
         # ask_variables_on_launch STAYS OFF until something needs a variable
         # that is not a question here -- #243's ticket_number / ticket_sys_id /
@@ -605,9 +604,9 @@ controller_workflows_all:
         # opposite of the #300 safety posture.
         - question_name: Hypervisor
           question_description: >-
-            Where to build it. ocpvirt is this cluster; aws is an EC2 instance
-            in the AWS environment that came with this RHDP order, and needs
-            its keys in the vault (#244).
+            Where to build it. ocpvirt is this cluster; aws and azure use
+            the cloud environment that came with this RHDP order, and need its
+            keys in the vault (#244, #246).
           variable: hypervisor
           type: multiplechoice
           required: true
@@ -615,6 +614,7 @@ controller_workflows_all:
           choices:
             - ocpvirt
             - aws
+            - azure
         - question_name: VM size tier
           question_description: >-
             T-shirt size (2v/4G, 2v/8G, 4v/16G). Windows gets a 60 GiB root
@@ -665,7 +665,7 @@ controller_workflows_all:
           default: 1
           min: 1
           max: 2
-        - question_name: Remote Desktop from (AWS only)
+        - question_name: Remote Desktop from (AWS and Azure only)
           question_description: >-
             Your internet address, to open Remote Desktop to it alone. Find it
             at https://checkip.amazonaws.com. Leave it empty to keep Remote

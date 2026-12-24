@@ -1,0 +1,37 @@
+---
+# ===========================================================================
+# find_aap_address.yml — the address AAP connects from, in my_address.
+#
+# CALLERS: terraform_aws.yml and terraform_azure.yml, before opening a password
+# login (WinRM, the BIG-IP admin page) to that address alone. Only a job inside
+# the cluster can find it; a laptop would open the port to the laptop and lock
+# AAP out, so a laptop run stops here.
+#
+# aap_address_override: the name of the variable that skips this lookup, for
+# the message.
+# ===========================================================================
+
+- name: Check whether this is running in the cluster
+  ansible.builtin.command: getent hosts kubernetes.default.svc.cluster.local
+  register: aap_in_cluster
+  changed_when: false
+  failed_when: false
+
+- name: A build that only AAP may log in to runs from AAP, not a laptop
+  ansible.builtin.assert:
+    that:
+      - aap_in_cluster.rc == 0
+    fail_msg: >-
+      Launch the workflow in AAP instead, or pass
+      {{ aap_address_override }} with the address AAP connects from.
+    quiet: true
+
+- name: Look up AAP's address
+  ansible.builtin.include_tasks: tasks/find_my_address.yml
+
+- name: Assert the answer is an address
+  ansible.builtin.assert:
+    that:
+      - my_address | length > 0
+    fail_msg: "checkip.amazonaws.com did not return an IPv4 address."
+    quiet: true
