@@ -63,7 +63,7 @@ Launch `F5 Day 2 - 0 Rolling Patching`, then approve it in AAP. One server at a
 time leaves the pool, gets every update, reboots if RHEL asks for it, and returns
 once it is healthy. Set `patch_reboot` to `always` to show a reboot regardless.
 
-The patch job opens the app about four times a second and prints how many
+The patch job opens the app two or three times a second and prints how many
 requests it sent and how many failed. One failure fails the job.
 
 If a server is unhealthy afterwards, it stays out of the pool and the run stops.

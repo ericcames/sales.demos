@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Keep opening the app while its servers are patched, and count what fails (#958).
 
-watch_app.py run DIR URL    open URL about 4 times a second until DIR/stop exists
+watch_app.py run DIR URL    open URL two or three times a second until DIR/stop exists
 watch_app.py stop DIR       stop it, and print the counts as JSON
 
 Every request is a new connection, like a new visitor. Failures are never retried.

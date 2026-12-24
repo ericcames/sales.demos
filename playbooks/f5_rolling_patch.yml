@@ -6,7 +6,7 @@
 # Issue #958.
 #
 # For each server: out of the pool, let its connections finish, update every
-# package, reboot, health check, back in the pool. The app is opened about four
+# package, reboot, health check, back in the pool. The app is opened two or three
 # times a second throughout, and one failed request fails the job.
 #
 # A server that is not healthy afterwards stays out of the pool, and the run
