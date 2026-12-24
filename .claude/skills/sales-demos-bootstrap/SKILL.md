@@ -187,7 +187,9 @@ fresh token, or check `kubeadmin_password` in the vault.
 
 ## Step 7 — Run setup.yml
 
-This is the main event. All 15 stages, ~40-50 minutes (stage 1 reboots the node).
+This is the main event. All 15 stages, about 70 minutes on a fresh
+environment (stage 1 reboots the node). Stage-by-stage figures are in the
+[docs](https://ericcames.github.io/sales.demos-docs/reference/new-environment/#how-long-it-takes).
 
 ```bash
 mkdir -p ~/ansible-logs
@@ -199,9 +201,9 @@ export ANSIBLE_LOG_PATH=~/ansible-logs/sales-demos-bootstrap-${ENV}-$(date +%F-%
   --vault-id sales.demos@~/secrets/.vault_pass_sales_demos
 ```
 
-Tell the user **before starting** that this takes ~40-50 minutes, and that
+Tell the user **before starting** that this takes about 70 minutes, and that
 **stage 1 reboots the node: the AAP UI and every cluster route will be down for
-about 5-10 minutes early in the run.** That is expected, not a failure. On the
+up to about 15 minutes early in the run.** That is expected, not a failure. On the
 2026-09-28 bootstrap it read as "the app is not working" because the warning
 lived only in the log. The timing summary at the end shows per-stage elapsed
 times.
