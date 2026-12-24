@@ -26,6 +26,12 @@
 # press Enter on both if yours has no AWS. They are one pair, so entering only
 # one is refused rather than leaving a new key ID beside an old secret.
 #
+# And the environment's Azure service principal (#246), for an order that comes
+# with an Azure open environment: subscription, tenant, client ID and client
+# secret. Also PER ENVIRONMENT and OPTIONAL. The four go together, so pressing
+# Enter on the first skips the rest. The first three must be GUIDs, which
+# catches a value pasted at the wrong prompt.
+#
 # openshift_api_token is NOT asked for — derive-ocp-token.sh derives it from
 # kubeadmin_password (#559). --derive-token runs that afterwards, which only
 # works once local.yml already points at the new cluster.
@@ -141,8 +147,29 @@ if [[ -n "$NEW_AWS_ACCESS_KEY_ID" && -z "$NEW_AWS_SECRET_ACCESS_KEY" ]] \
   exit 1
 fi
 
+NEW_AZURE_TENANT_ID="" NEW_AZURE_CLIENT_ID="" NEW_AZURE_CLIENT_SECRET=""
+read_secret NEW_AZURE_SUBSCRIPTION_ID "  Azure subscription ID (optional, Enter skips Azure): "
+if [[ -n "$NEW_AZURE_SUBSCRIPTION_ID" ]]; then
+  read_secret NEW_AZURE_TENANT_ID "  Azure tenant ID: "
+  read_secret NEW_AZURE_CLIENT_ID "  Azure client (application) ID: "
+  read_secret NEW_AZURE_CLIENT_SECRET "  Azure client secret: "
+
+  GUID='^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$'
+  for _name in SUBSCRIPTION_ID TENANT_ID CLIENT_ID; do
+    _var="NEW_AZURE_$_name"
+    if [[ ! "${!_var}" =~ $GUID ]]; then
+      echo "❌ the Azure $_name is not a GUID (8-4-4-4-12 hex characters). Vault unchanged." >&2
+      exit 1
+    fi
+  done
+  if [[ -z "$NEW_AZURE_CLIENT_SECRET" || "$NEW_AZURE_CLIENT_SECRET" =~ $GUID ]]; then
+    echo "❌ the Azure client secret is empty, or is an ID rather than the secret. Vault unchanged." >&2
+    exit 1
+  fi
+fi
+
 if [[ -z "$NEW_AAP_PASSWORD" && -z "$NEW_KUBEADMIN_PASSWORD" && -z "$NEW_LITEMAAS_API_KEY" \
-  && -z "$NEW_AWS_ACCESS_KEY_ID" ]]; then
+  && -z "$NEW_AWS_ACCESS_KEY_ID" && -z "$NEW_AZURE_SUBSCRIPTION_ID" ]]; then
   echo "Nothing entered — vault unchanged."
 else
   umask 077
@@ -156,6 +183,10 @@ else
       NEW_LITEMAAS_API_KEY="$NEW_LITEMAAS_API_KEY" \
       NEW_AWS_ACCESS_KEY_ID="$NEW_AWS_ACCESS_KEY_ID" \
       NEW_AWS_SECRET_ACCESS_KEY="$NEW_AWS_SECRET_ACCESS_KEY" \
+      NEW_AZURE_SUBSCRIPTION_ID="$NEW_AZURE_SUBSCRIPTION_ID" \
+      NEW_AZURE_TENANT_ID="$NEW_AZURE_TENANT_ID" \
+      NEW_AZURE_CLIENT_ID="$NEW_AZURE_CLIENT_ID" \
+      NEW_AZURE_CLIENT_SECRET="$NEW_AZURE_CLIENT_SECRET" \
       python3 -c "
 import secrets, sys, yaml, os
 data = yaml.safe_load(sys.stdin)
@@ -163,7 +194,11 @@ env = data.setdefault('env_secrets', {}).setdefault(os.environ['ENV_NAME'], {})
 for key, var in (('aap_password', 'NEW_AAP_PASSWORD'),
                  ('kubeadmin_password', 'NEW_KUBEADMIN_PASSWORD'),
                  ('aws_access_key_id', 'NEW_AWS_ACCESS_KEY_ID'),
-                 ('aws_secret_access_key', 'NEW_AWS_SECRET_ACCESS_KEY')):
+                 ('aws_secret_access_key', 'NEW_AWS_SECRET_ACCESS_KEY'),
+                 ('azure_subscription_id', 'NEW_AZURE_SUBSCRIPTION_ID'),
+                 ('azure_tenant_id', 'NEW_AZURE_TENANT_ID'),
+                 ('azure_client_id', 'NEW_AZURE_CLIENT_ID'),
+                 ('azure_client_secret', 'NEW_AZURE_CLIENT_SECRET')):
     if os.environ[var]:
         env[key] = os.environ[var]
 # Made up here, not typed: nothing outside this environment knows it (#932).
@@ -179,7 +214,8 @@ yaml.dump(data, sys.stdout, default_flow_style=False, sort_keys=False, width=200
   chmod 600 "$SECRETS_FILE"
 fi
 unset NEW_AAP_PASSWORD NEW_KUBEADMIN_PASSWORD NEW_LITEMAAS_API_KEY \
-  NEW_AWS_ACCESS_KEY_ID NEW_AWS_SECRET_ACCESS_KEY
+  NEW_AWS_ACCESS_KEY_ID NEW_AWS_SECRET_ACCESS_KEY \
+  NEW_AZURE_SUBSCRIPTION_ID NEW_AZURE_TENANT_ID NEW_AZURE_CLIENT_ID NEW_AZURE_CLIENT_SECRET
 
 # ── Report what the vault now holds — presence only, never values ─────
 MISSING="$(ansible-vault view "$SECRETS_FILE" --vault-id "$VAULT_ID" 2>/dev/null \
@@ -200,12 +236,17 @@ if key and 'CHANGEME' not in key:
     print('  ✅ litemaas_api_key: present (all environments)', file=sys.stderr)
 else:
     print('  ⚠️  litemaas_api_key: MISSING -- setup stage 11 (LiteMaaS + Lightspeed) will fail; create a never-expiring key in the LiteMaaS portal', file=sys.stderr)
-# Also reported, not counted: only the AWS provider (#244) needs these.
-aws = [str(env.get(k) or '') for k in ('aws_access_key_id', 'aws_secret_access_key')]
-if all(v and 'CHANGEME' not in v for v in aws):
-    print('  ✅ aws keys: present', file=sys.stderr)
-else:
-    print('  ➖ aws keys: not set (optional)', file=sys.stderr)
+# Also reported, not counted: only the AWS (#244) and Azure (#246) providers
+# need these.
+for label, keys in (
+        ('aws keys', ('aws_access_key_id', 'aws_secret_access_key')),
+        ('azure service principal', ('azure_subscription_id', 'azure_tenant_id',
+                                     'azure_client_id', 'azure_client_secret'))):
+    values = [str(env.get(k) or '') for k in keys]
+    if all(v and 'CHANGEME' not in v for v in values):
+        print(f'  ✅ {label}: present', file=sys.stderr)
+    else:
+        print(f'  ➖ {label}: not set (optional)', file=sys.stderr)
 print(missing)
 ")"
 
