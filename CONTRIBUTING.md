@@ -14,7 +14,7 @@ Use generic placeholders in committed docs and examples:
 `playbooks/group_vars/all/secrets.yml` is **vault-encrypted and local only — it
 is not tracked** — and is the only secrets mechanism in this repo. It sits in the
 `all` group directory so it loads for every host — `sandbox`, `demo`, `edge`,
-`gpu`, and the demo VMs.
+and the demo VMs.
 
 On a fresh clone it does not exist. Build it from `secrets.yml.example`, which
 is the contract and is kept honest by CI (#128):
@@ -35,11 +35,7 @@ ansible-vault edit playbooks/group_vars/all/secrets.yml \
 **It holds credentials only.** Per-environment credentials are keyed under
 `env_secrets` by environment name. Everything that is not a credential —
 `aap_hostname`, `openshift_api_url`, usernames, namespaces — lives in the
-committed plaintext `inventory/group_vars/<env>/connection.yml`. The one
-exception is `gpu`, which has no AAP and no per-environment passwords, so its
-credentials are the top-level keys `gpu_admin_password` and
-`gpu_openshift_api_token` — see [CLAUDE.md § GPU/AI
-inference](CLAUDE.md#gpuai-inference).
+committed plaintext `inventory/group_vars/<env>/connection.yml`.
 
 **A new RHDP environment means `local.yml` plus two keys in the vault — not
 `connection.yml`.** Copy `inventory/group_vars/<env>/local.yml.example` to

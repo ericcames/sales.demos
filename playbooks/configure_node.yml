@@ -162,8 +162,8 @@
 # This reboots the node AAP runs on. A job template executing this playbook
 # would kill its own pod partway through and report `error` with no output --
 # the same signature as the evicted jobs this issue is about, which would be a
-# genuinely confusing way to fail. Same structural constraint as `sync_hub.yml`
-# and the GPU playbooks: nothing in controller_templates.yml.
+# genuinely confusing way to fail. Like `sync_hub.yml`,
+# it has nothing in controller_templates.yml.
 # ===========================================================================
 
 - name: Tune kubelet disk management on the cluster node

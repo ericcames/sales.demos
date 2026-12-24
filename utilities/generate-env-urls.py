@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate env-urls.yml from connection.yml (and local.yml overrides).
 
-Issue #426, #429, #582, #759.
+Issue #426, #429, #582.
 
 Every Route hostname in this platform follows a fixed prefix plus the cluster's
 *.apps domain.  The apps domain is already committed in each environment's
@@ -21,9 +21,6 @@ passes ``-i inventory``, and Ansible parses every file in an inventory
 directory as an inventory source, so the old inventory/env-urls.yml produced
 "Skipping key (portal) in group (sandbox)" warnings on every run. Writing the
 new file deletes a leftover copy at the old path.
-
-Environments that lack ``aap_hostname`` in their connection.yml (e.g. GPU)
-get only OCP routes and their own credential keys (#759).
 
 Usage:
     python3 utilities/generate-env-urls.py              # URLs + credentials
@@ -48,25 +45,16 @@ OUTPUT = REPO_ROOT / "env-urls.yml"
 # and a second plaintext copy of the credentials does not linger.
 LEGACY_OUTPUT = REPO_ROOT / "inventory" / "env-urls.yml"
 
-AAP_ROUTE_PREFIXES: List[Tuple[str, str]] = [
+ROUTE_PREFIXES: List[Tuple[str, str]] = [
     ("aap", "aap-aap"),
-]
-
-OCP_ROUTE_PREFIXES: List[Tuple[str, str]] = [
     ("ocp_console", "console-openshift-console"),
     ("ocp_oauth", "oauth-openshift"),
-]
-
-AAP_EXTRA_ROUTE_PREFIXES: List[Tuple[str, str]] = [
     ("ao", "ao-automation-orchestrator"),
     ("portal", "rhaap-portal-aap-portal"),
 ]
 
 APPS_DOMAIN_RE = re.compile(
     r'^openshift_apps_domain:\s*["\']?([^"\'#\s]+)["\']?\s*$'
-)
-AAP_HOSTNAME_RE = re.compile(
-    r'^aap_hostname:\s*["\']?([^"\'#\s]+)["\']?\s*$'
 )
 
 USERNAME_KEYS = [
@@ -78,11 +66,6 @@ USERNAME_RES = {
     for key in USERNAME_KEYS
 }
 
-GPU_VAULT_KEYS: Dict[str, str] = {
-    "gpu_admin_password": "openshift_admin_password",
-    "gpu_openshift_api_token": "openshift_api_token",
-}
-
 
 def read_apps_domain(connection: pathlib.Path) -> str | None:
     for line in connection.read_text().splitlines():
@@ -90,17 +73,6 @@ def read_apps_domain(connection: pathlib.Path) -> str | None:
         if m:
             return m.group(1)
     return None
-
-
-def has_aap_hostname(env_dir: pathlib.Path) -> bool:
-    for filename in ("local.yml", "connection.yml"):
-        path = env_dir / filename
-        if not path.is_file():
-            continue
-        for line in path.read_text().splitlines():
-            if AAP_HOSTNAME_RE.match(line):
-                return True
-    return False
 
 
 def read_usernames(connection: pathlib.Path) -> Dict[str, str]:
@@ -113,8 +85,8 @@ def read_usernames(connection: pathlib.Path) -> Dict[str, str]:
     return usernames
 
 
-def read_vault_secrets() -> Tuple[Optional[Dict[str, Dict[str, str]]], Dict[str, Any]]:
-    """Decrypt secrets.yml and return (env_secrets, full_vault_data)."""
+def read_vault_secrets() -> Optional[Dict[str, Dict[str, str]]]:
+    """Decrypt secrets.yml and return env_secrets."""
     vault_pass = os.environ.get(
         "SALES_DEMOS_VAULT_PASS",
         str(pathlib.Path.home() / "secrets" / ".vault_pass_sales_demos"),
@@ -123,16 +95,16 @@ def read_vault_secrets() -> Tuple[Optional[Dict[str, Dict[str, str]]], Dict[str,
 
     if not secrets_path.exists():
         print(f"WARNING: {secrets_path} not found, skipping credentials", file=sys.stderr)
-        return None, {}
+        return None
     if not pathlib.Path(vault_pass).exists():
         print(f"WARNING: vault password file {vault_pass} not found", file=sys.stderr)
-        return None, {}
+        return None
 
     try:
         import yaml  # noqa: PLC0415
     except ImportError:
         print("WARNING: pyyaml not installed, skipping credentials", file=sys.stderr)
-        return None, {}
+        return None
 
     try:
         result = subprocess.run(
@@ -144,30 +116,23 @@ def read_vault_secrets() -> Tuple[Optional[Dict[str, Dict[str, str]]], Dict[str,
         )
     except FileNotFoundError:
         print("WARNING: ansible-vault not found, skipping credentials", file=sys.stderr)
-        return None, {}
+        return None
     except subprocess.CalledProcessError as exc:
         print(f"WARNING: ansible-vault failed: {exc.stderr.strip()}", file=sys.stderr)
-        return None, {}
+        return None
 
     try:
         data: Dict[str, Any] = yaml.safe_load(result.stdout) or {}
     except yaml.YAMLError as exc:
         print(f"WARNING: could not parse vault output: {exc}", file=sys.stderr)
-        return None, {}
+        return None
 
-    return data.get("env_secrets"), data
-
-
-class EnvInfo:
-    __slots__ = ("domain", "has_aap")
-
-    def __init__(self, domain: str, has_aap: bool) -> None:
-        self.domain = domain
-        self.has_aap = has_aap
+    return data.get("env_secrets")
 
 
-def discover_environments() -> Dict[str, EnvInfo]:
-    envs: Dict[str, EnvInfo] = {}
+def discover_environments() -> Dict[str, str]:
+    """Map each environment name to its apps domain."""
+    envs: Dict[str, str] = {}
     for env_dir in sorted(GROUP_VARS.iterdir()):
         conn = env_dir / "connection.yml"
         if not conn.is_file():
@@ -183,23 +148,16 @@ def discover_environments() -> Dict[str, EnvInfo]:
             if local_domain:
                 domain = local_domain
         if domain:
-            envs[env_dir.name] = EnvInfo(domain, has_aap_hostname(env_dir))
+            envs[env_dir.name] = domain
     return envs
 
 
-def _route_prefixes(info: EnvInfo) -> List[Tuple[str, str]]:
-    if info.has_aap:
-        return AAP_ROUTE_PREFIXES + OCP_ROUTE_PREFIXES + AAP_EXTRA_ROUTE_PREFIXES
-    return OCP_ROUTE_PREFIXES
-
-
 def build_yaml(
-    envs: Dict[str, EnvInfo],
+    envs: Dict[str, str],
     *,
     with_creds: bool = False,
     usernames: Optional[Dict[str, Dict[str, str]]] = None,
     secrets: Optional[Dict[str, Dict[str, str]]] = None,
-    vault_data: Optional[Dict[str, Any]] = None,
 ) -> str:
     regen_cmd = "python3 utilities/generate-env-urls.py"
     if not with_creds:
@@ -210,20 +168,14 @@ def build_yaml(
         f"#   {regen_cmd}",
         "---",
     ]
-    for env_name, info in envs.items():
+    for env_name, domain in envs.items():
         lines.append(f"{env_name}:")
-        for key, prefix in _route_prefixes(info):
-            lines.append(f'  {key}: "https://{prefix}.{info.domain}/"')
+        for key, prefix in ROUTE_PREFIXES:
+            lines.append(f'  {key}: "https://{prefix}.{domain}/"')
 
         if with_creds:
             env_usernames = (usernames or {}).get(env_name, {})
             env_secrets = (secrets or {}).get(env_name, {})
-
-            if not info.has_aap and vault_data:
-                for vault_key, output_key in GPU_VAULT_KEYS.items():
-                    val = vault_data.get(vault_key)
-                    if val:
-                        env_secrets[output_key] = val
 
             if env_usernames or env_secrets:
                 lines.append("  credentials:")
@@ -277,7 +229,6 @@ def main() -> None:
 
     usernames: Optional[Dict[str, Dict[str, str]]] = None
     secrets: Optional[Dict[str, Dict[str, str]]] = None
-    vault_data: Dict[str, Any] = {}
 
     if args.with_creds:
         usernames = {}
@@ -289,11 +240,11 @@ def main() -> None:
                 if local.is_file():
                     u.update(read_usernames(local))
                 usernames[env_name] = u
-        secrets, vault_data = read_vault_secrets()
+        secrets = read_vault_secrets()
 
     content = build_yaml(
         envs, with_creds=args.with_creds,
-        usernames=usernames, secrets=secrets, vault_data=vault_data,
+        usernames=usernames, secrets=secrets,
     )
 
     if args.check:
@@ -322,9 +273,8 @@ def main() -> None:
     if LEGACY_OUTPUT.exists():
         LEGACY_OUTPUT.unlink()
         print(f"Removed legacy {LEGACY_OUTPUT.relative_to(REPO_ROOT)} (#582)")
-    for env_name, info in envs.items():
-        n_urls = len(_route_prefixes(info))
-        detail = f"{n_urls} URLs"
+    for env_name in envs:
+        detail = f"{len(ROUTE_PREFIXES)} URLs"
         if args.with_creds:
             detail += " + credentials"
         print(f"  {env_name}: {detail}")

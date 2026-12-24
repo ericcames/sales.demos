@@ -154,11 +154,10 @@
       no_log: true
 
     # --------------------------------------------------------- Lightspeed --
-    # Opt-in (#823): the same block serve_model.yml runs for the GPU endpoint
-    # (#704), pointed at this one. LiteMaaS serves a publicly trusted cert,
-    # so the chatbot's hard-coded tls_verify: true (#740) is satisfied by the
-    # endpoint URL itself, with no -direct route. The key rotates every 3
-    # days: re-running this updates the Secret and bounces the pods.
+    # On by default (#829). LiteMaaS serves a publicly trusted cert, so the
+    # chatbot's hard-coded tls_verify: true (#740) is satisfied by the endpoint
+    # URL itself. After changing the key, re-running this updates the Secret
+    # and bounces the pods.
     - name: Enable Lightspeed on this endpoint
       when: publish_inference_enable_lightspeed | default(true) | bool
       vars:
