@@ -45,6 +45,10 @@ deployed and removed live without rebuilding anything:
   The Day 1 workflow ends by running this one.
 - `F5 Day 2 - Remove Web App` — takes them off again. The servers stay up.
 
+To show Ansible reading the BIG-IP before it changes anything, launch
+`F5 Day 2 - Gather Facts`. It prints the version, virtual servers, pools, and
+which servers are up.
+
 ## Verify
 
 The last step, `F5 Day 1 - 9 Check`, prints the address and how many of 20 visits

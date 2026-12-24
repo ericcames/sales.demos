@@ -1,0 +1,46 @@
+---
+# f5_facts.yml — what is this BIG-IP, and what is it serving? Changes nothing.
+# Ported from Mark Lowcher's F5_examples: https://gitlab.com/mlowcher/F5_examples
+# (0_bigip_facts.yml), with the virtual servers and pools added. Issue #960.
+
+- name: F5 — gather facts from the BIG-IP
+  hosts: f5
+  gather_facts: false
+
+  tasks:
+    - name: Read the BIG-IP
+      f5networks.f5_modules.bigip_device_info:
+        provider: "{{ f5_provider }}"
+        gather_subset:
+          - system-info
+          - virtual-servers
+          - ltm-pools
+      register: f5_facts
+
+    - name: Show the BIG-IP
+      ansible.builtin.debug:
+        msg:
+          - "Version:       {{ f5_facts.system_info.product_version }}"
+          - "Platform:      {{ f5_facts.system_info.marketing_name | default('unknown', true) }}"
+          - "Serial number: {{ f5_facts.system_info.chassis_serial | default('unknown', true) }}"
+          - "MAC address:   {{ f5_facts.system_info.base_mac_address | default('unknown', true) }}"
+
+    - name: Show the virtual servers
+      ansible.builtin.debug:
+        msg: >-
+          {{ item.name }}: {{ item.destination_address }}:{{ item.destination_port }},
+          {{ item.availability_status }}, pool {{ item.default_pool | default('none', true) | basename }}
+      loop: "{{ f5_facts.virtual_servers | default([], true) }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    # real_session says whether the server is in the pool, real_state whether it is
+    # healthy. The module's plain "state" mixes the two.
+    - name: Show the servers in each pool
+      ansible.builtin.debug:
+        msg: >-
+          {{ item.1.name }}: {{ item.1.real_state | default('unknown', true) }},
+          {{ 'out of the pool' if 'disabled' in (item.1.real_session | default('', true)) else 'in the pool' }}
+      loop: "{{ f5_facts.ltm_pools | default([], true) | subelements('members', skip_missing=True) }}"
+      loop_control:
+        label: "{{ item.0.name }}"

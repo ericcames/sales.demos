@@ -99,6 +99,7 @@ mock_modules:
   - ansible.controller.ad_hoc_command
   # The F5 demo (#956, playbooks/f5_*.yml).
   - f5networks.f5_modules.bigip_config
+  - f5networks.f5_modules.bigip_device_info
   - f5networks.f5_modules.bigip_node
   - f5networks.f5_modules.bigip_pool
   - f5networks.f5_modules.bigip_pool_member
