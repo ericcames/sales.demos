@@ -6,16 +6,18 @@
 # ---------------------------------------------------------------------------
 
 locals {
-  web_urls     = [for i in concat(aws_instance.linux, aws_instance.windows) : "http://${i.public_dns}"]
-  ssh_commands = [for i in aws_instance.linux : "ssh ${var.linux_admin_username}@${i.public_dns}"]
+  # Behind the firewall a server is reached at the firewall's outside address.
+  linux_hosts  = [for i in aws_instance.linux : var.firewall_enabled ? aws_eip.firewall["outside"].public_dns : i.public_dns]
+  web_urls     = [for h in concat(local.linux_hosts, aws_instance.windows[*].public_dns) : "http://${h}"]
+  ssh_commands = [for h in local.linux_hosts : "ssh ${var.linux_admin_username}@${h}"]
 }
 
 output "linux_inventory" {
   description = "One entry per VM, for AAP host registration."
   value = [
     for i, vm in aws_instance.linux : {
-      host           = vm.public_dns
-      ansible_host   = vm.public_dns
+      host           = local.linux_hosts[i]
+      ansible_host   = local.linux_hosts[i]
       private_ip     = vm.private_ip # the BIG-IP pool member address
       ansible_user   = var.linux_admin_username
       vm_name        = local.vm_names[i]
@@ -24,7 +26,7 @@ output "linux_inventory" {
       vm_size_tier   = var.vm_size_tier
       vm_size_chosen = vm.instance_type
       # Unique per build, and the name that works in a browser and over SSH (#938).
-      aap_host_name = vm.public_dns
+      aap_host_name = local.linux_hosts[i]
       web_url       = local.web_urls[i]
       cockpit_url   = null
       ssh_command   = local.ssh_commands[i]
@@ -87,5 +89,20 @@ output "bigip" {
     vip_url       = "https://${aws_eip.bigip[0].public_dns}"
     instance_type = aws_instance.bigip[0].instance_type
     image         = data.aws_ami.bigip[0].name
+  } : null
+}
+
+output "firewall" {
+  description = "The Palo Alto firewall, or null. The private addresses are what its interfaces and rules use."
+  value = var.firewall_enabled ? {
+    host            = aws_eip.firewall["mgmt"].public_dns
+    admin_url       = "https://${aws_eip.firewall["mgmt"].public_dns}"
+    outside_host    = aws_eip.firewall["outside"].public_dns
+    outside_private = local.fw_ips.outside
+    outside_gateway = cidrhost(local.fw_cidrs.outside, 1)
+    inside_private  = local.fw_ips.inside
+    server_private  = local.fw_server_ip
+    instance_type   = aws_instance.firewall[0].instance_type
+    image           = data.aws_ami.firewall[0].name
   } : null
 }

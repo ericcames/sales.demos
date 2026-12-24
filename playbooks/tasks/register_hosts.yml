@@ -98,6 +98,7 @@
     - "{{ provision_windows_group }}"
     - "{{ provision_linux_group }}"
     - f5
+    - panos
   register: _group_hosts_now
 
 - name: Keep the hosts other builds registered
@@ -267,4 +268,43 @@
         name: f5
         inventory: "{{ provision_aap_inventory }}"
         hosts: "{{ (_group_hosts_kept['f5'] + [bigip_built.host]) | unique }}"
+        state: present
+
+# --- Palo Alto firewall (#979) --------------------------------------------------
+- name: Register the Palo Alto firewall
+  when: firewall_built | default({}, true) | length > 0
+  block:
+    - name: Add the Palo Alto firewall as a host
+      ansible.controller.host:
+        controller_host: "{{ provision_aap_url }}"
+        controller_username: "{{ provision_aap_user }}"
+        controller_password: "{{ provision_aap_pass }}"
+        validate_certs: "{{ aap_validate_certs | default(false) }}"
+        request_timeout: "{{ provision_request_timeout }}"
+        name: "{{ firewall_built.host }}"
+        inventory: "{{ provision_aap_inventory }}"
+        enabled: true
+        state: present
+        variables:
+          ansible_host: "{{ firewall_built.host }}"
+          admin_url: "{{ firewall_built.admin_url }}"
+          outside_host: "{{ firewall_built.outside_host }}"
+          outside_private: "{{ firewall_built.outside_private }}"
+          outside_gateway: "{{ firewall_built.outside_gateway }}"
+          inside_private: "{{ firewall_built.inside_private }}"
+          server_private: "{{ firewall_built.server_private }}"
+          vm_role: "{{ provision_vm_role }}"
+          vm_provider: "{{ provision_hypervisor }}"
+          env_name: "{{ aap_env_name }}"
+
+    - name: Put it in the panos group
+      ansible.controller.group:
+        controller_host: "{{ provision_aap_url }}"
+        controller_username: "{{ provision_aap_user }}"
+        controller_password: "{{ provision_aap_pass }}"
+        validate_certs: "{{ aap_validate_certs | default(false) }}"
+        request_timeout: "{{ provision_request_timeout }}"
+        name: panos
+        inventory: "{{ provision_aap_inventory }}"
+        hosts: "{{ (_group_hosts_kept['panos'] + [firewall_built.host]) | unique }}"
         state: present

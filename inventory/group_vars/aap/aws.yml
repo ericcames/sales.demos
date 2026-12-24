@@ -22,3 +22,12 @@ aws_bigip_instance_type: "m5.xlarge"
 # Read here so a laptop run has it. In AAP the "Sales Demos - BIG-IP" credential
 # supplies it instead (#956).
 bigip_admin_password: "{{ env_secrets[aap_env_name].bigip_admin_password | default('not-configured', true) }}"
+
+# The Palo Alto firewall (#979). The ID ending the image name is VM-Series
+# Bundle 1, billed by the hour. Another bundle is another product, with its own
+# terms to accept.
+aws_firewall_image: "PA-VM-AWS-11.2*-0825b781-215f-4686-8da2-b95275cc8dd0"
+aws_firewall_instance_type: "m5.xlarge"
+
+# As for the BIG-IP: read here for a laptop run, from a credential in AAP.
+panos_admin_password: "{{ env_secrets[aap_env_name].panos_admin_password | default('not-configured', true) }}"
