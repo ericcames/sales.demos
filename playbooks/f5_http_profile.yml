@@ -1,0 +1,18 @@
+---
+# f5_http_profile.yml — pass the visitor's address on to the web servers.
+# Ported from Mark Lowcher's F5_examples: https://gitlab.com/mlowcher/F5_examples
+# (2_create_http_profile.yml). Issue #956.
+
+- name: F5 — create the HTTP profile
+  hosts: f5
+  gather_facts: false
+
+  tasks:
+    - name: Create the HTTP profile
+      f5networks.f5_modules.bigip_profile_http:
+        provider: "{{ f5_provider }}"
+        name: "{{ f5_app }}_http"
+        parent: http
+        insert_xforwarded_for: true
+        redirect_rewrite: all
+        state: "{{ f5_state }}"

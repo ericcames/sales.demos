@@ -18,3 +18,7 @@ aws_region: "us-east-1"
 # accept. Newer images come out often, so this matches the newest 17.5.1.
 aws_bigip_image: "F5 BIGIP-17.5.1*PAYG-Good 1Gbps*"
 aws_bigip_instance_type: "m5.xlarge"
+
+# Read here so a laptop run has it. In AAP the "Sales Demos - BIG-IP" credential
+# supplies it instead (#956).
+bigip_admin_password: "{{ env_secrets[aap_env_name].bigip_admin_password | default('not-configured', true) }}"

@@ -1,0 +1,17 @@
+---
+# f5_tcp_profile.yml — how the BIG-IP handles the app's connections.
+# Ported from Mark Lowcher's F5_examples: https://gitlab.com/mlowcher/F5_examples
+# (2_create_tcp_profile.yml). Issue #956.
+
+- name: F5 — create the TCP profile
+  hosts: f5
+  gather_facts: false
+
+  tasks:
+    - name: Create the TCP profile
+      f5networks.f5_modules.bigip_profile_tcp:
+        provider: "{{ f5_provider }}"
+        name: "{{ f5_app }}_tcp"
+        parent: tcp
+        idle_timeout: "300"
+        state: "{{ f5_state }}"

@@ -1,0 +1,74 @@
+---
+# f5_certificate.yml — make a certificate for the app and load it on the BIG-IP.
+# Ported from Mark Lowcher's F5_examples: https://gitlab.com/mlowcher/F5_examples
+# (1_bigip_cert_key_import.yml). Issue #956.
+# Made fresh each run and self-signed, so no key is ever stored in the repo.
+
+- name: F5 — load the app's certificate
+  hosts: f5
+  gather_facts: false
+
+  tasks:
+    - name: Make and load the certificate
+      when: f5_state == 'present'
+      block:
+        - name: Create a private working directory
+          ansible.builtin.tempfile:
+            state: directory
+          register: f5_cert_dir
+          changed_when: false
+
+        - name: Generate a self-signed certificate and key
+          ansible.builtin.command:
+            argv:
+              - openssl
+              - req
+              - -x509
+              - -newkey
+              - rsa:2048
+              - -nodes
+              - -days
+              - "30"
+              - -subj
+              - "/O=sales.demos/CN={{ f5_app }}"
+              - -addext
+              - "subjectAltName=DNS:{{ vip_host }}"
+              - -keyout
+              - "{{ f5_cert_dir.path }}/app.key"
+              - -out
+              - "{{ f5_cert_dir.path }}/app.crt"
+          changed_when: false
+
+        - name: Load the certificate and key
+          f5networks.f5_modules.bigip_ssl_key_cert:
+            provider: "{{ f5_provider }}"
+            key_name: "{{ f5_app }}"
+            key_content: "{{ lookup('ansible.builtin.file', f5_cert_dir.path ~ '/app.key') }}"
+            cert_name: "{{ f5_app }}"
+            cert_content: "{{ lookup('ansible.builtin.file', f5_cert_dir.path ~ '/app.crt') }}"
+            state: present
+          no_log: true
+
+      always:
+        - name: Delete the working copy of the key
+          ansible.builtin.file:
+            path: "{{ f5_cert_dir.path }}"
+            state: absent
+          when: f5_cert_dir.path is defined
+          changed_when: false
+
+    # Last step of a removal, so it saves for all of them.
+    - name: Remove the certificate and key
+      when: f5_state == 'absent'
+      block:
+        - name: Delete them from the BIG-IP
+          f5networks.f5_modules.bigip_ssl_key_cert:
+            provider: "{{ f5_provider }}"
+            key_name: "{{ f5_app }}"
+            cert_name: "{{ f5_app }}"
+            state: absent
+
+        - name: Save the configuration
+          f5networks.f5_modules.bigip_config:
+            provider: "{{ f5_provider }}"
+            save: true

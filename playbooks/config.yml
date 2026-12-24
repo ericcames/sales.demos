@@ -65,6 +65,11 @@
       ansible.builtin.debug:
         msg: "Applying configuration to {{ aap_env_name }} ({{ aap_hostname }})."
 
+    # The F5 survey offers this as the address allowed to open the BIG-IP admin
+    # page (#956). A failed lookup leaves the question empty.
+    - name: Look up this laptop's public address
+      ansible.builtin.include_tasks: tasks/find_my_address.yml
+
     # -------------------------------------------------------------------
     # Sync the project BEFORE the job templates are applied (#148).
     #

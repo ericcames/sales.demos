@@ -1,0 +1,41 @@
+---
+# ============================================================================
+# group_vars/f5 — how the playbooks reach the BIG-IP, and what they call things
+# on it (#956). The f5 group holds the BIG-IP that provision_vm.yml registers.
+#
+# Its modules talk to the BIG-IP's API from the job itself, so the connection is
+# local. bigip_admin_password comes from the "Sales Demos - BIG-IP" credential.
+# ============================================================================
+ansible_connection: local
+ansible_python_interpreter: "{{ ansible_playbook_python }}"
+
+f5_provider:
+  server: "{{ ansible_host }}"
+  server_port: 8443
+  user: admin
+  password: "{{ bigip_admin_password }}"
+  # A new BIG-IP has a self-signed certificate.
+  validate_certs: false
+
+f5_app: "{{ app_name | default('cool_app', true) }}"
+
+# The web servers built with this BIG-IP: same provider, same role. Each goes by
+# its AAP inventory name, the AWS public name. Traffic uses the private address.
+#
+# NOT vm_name. Provision publishes the FIRST server's vm_name to the rest of the
+# workflow as an extra var, which overrides it on every host, and both servers
+# went into the pool under one name.
+f5_members: >-
+  {%- set ns = namespace(rows=[]) -%}
+  {%- for h in groups['linuxweb'] | default([]) -%}
+  {%- set v = hostvars[h] -%}
+  {%- if v.vm_provider | default('') == 'aws' and v.vm_role | default('') == vm_role
+         and v.private_ip | default('') -%}
+  {%- set ns.rows = ns.rows + [{'name': h, 'host': v.private_ip, 'port': 80}] -%}
+  {%- endif -%}
+  {%- endfor -%}
+  {{ ns.rows }}
+
+# present builds the app, absent removes it. "F5 Day 2 - Remove Web App" runs the
+# same templates as "Deploy Web App", with state=absent.
+f5_state: "{{ state | default('present', true) }}"

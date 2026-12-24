@@ -1,0 +1,51 @@
+---
+# f5_virtual_server.yml — the address visitors use, on HTTPS, with HTTP redirected to it.
+# Ported from Mark Lowcher's F5_examples: https://gitlab.com/mlowcher/F5_examples
+# (4_bigip_virtual_server.yml). Issue #956.
+
+- name: F5 — create the virtual server
+  hosts: f5
+  gather_facts: false
+
+  tasks:
+    - name: Create the HTTPS virtual server
+      f5networks.f5_modules.bigip_virtual_server:
+        provider: "{{ f5_provider }}"
+        name: "{{ f5_app }}"
+        destination: "{{ vip_private }}"
+        port: "443"
+        pool: "{{ f5_app }}_pool"
+        profiles:
+          - name: "{{ f5_app }}_http"
+          - name: "{{ f5_app }}_clientssl"
+            context: client-side
+          - name: "{{ f5_app }}_tcp"
+          - name: oneconnect
+        enabled_vlans: all
+        snat: Automap
+        state: "{{ f5_state }}"
+
+    - name: Redirect HTTP to HTTPS
+      f5networks.f5_modules.bigip_virtual_server:
+        provider: "{{ f5_provider }}"
+        name: "{{ f5_app }}_redirect"
+        destination: "{{ vip_private }}"
+        port: "80"
+        profiles:
+          - http
+        irules:
+          - _sys_https_redirect
+        enabled_vlans: all
+        state: "{{ f5_state }}"
+
+    # The modules change the running config only. Without this, a reboot of the
+    # BIG-IP loses the app.
+    - name: Save the configuration
+      f5networks.f5_modules.bigip_config:
+        provider: "{{ f5_provider }}"
+        save: true
+
+    - name: Say where it is
+      when: f5_state == 'present'
+      ansible.builtin.debug:
+        msg: "{{ f5_app }} is at {{ vip_url }}"

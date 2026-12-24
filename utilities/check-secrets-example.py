@@ -89,6 +89,11 @@ NOT_A_VAULT_KEY = {
         "so a host without one degrades to a warning rather than failing the play. "
         "It is not a credential and must never be declared in the example."
     ),
+    **dict.fromkeys(
+        ("vm_role", "vip_private", "vip_host", "vip_url", "admin_url"),
+        "AAP HOST VARIABLES of the BIG-IP, written by register_hosts.yml like web_url "
+        "above and read by the f5_*.yml plays (#956). Addresses and names, not credentials.",
+    ),
     "target_env": (
         "supplied per run, never stored: `-e target_env=<env>` on the CLI and an "
         "extra_var on every job template. playbooks/tasks/assert_target_environment.yml "
@@ -110,7 +115,7 @@ KEYWORDS = set(
 )
 BUILTINS = set(
     """default bool int float string list join map select reject selectattr rejectattr attribute
-    trim upper lower replace regex_replace regex_search regex_findall to_nice_yaml to_nice_json
+    trim upper lower replace regex_escape regex_replace regex_search regex_findall to_nice_yaml to_nice_json
     to_json from_json to_yaml from_yaml first last unique sort combine ternary items2dict dict2items
     difference union intersect flatten batch min max sum round abs urlsplit urlencode basename dirname splitext
     path_join expanduser quote split splitlines b64encode b64decode hash checksum password_hash
