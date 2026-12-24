@@ -19,6 +19,8 @@ locals {
   prefix   = "sales-demos-${var.environment}-${var.vm_role}"
 
   # Azure has no provider-wide default tags, so every resource takes these.
+  # Each also ignores later tag changes: RHDP adds a cost-center tag of its own,
+  # and every run would try to remove it.
   tags = {
     "sales-demos:managed-by"  = "terraform"
     "sales-demos:environment" = var.environment
@@ -48,6 +50,10 @@ resource "azurerm_virtual_network" "demo" {
   resource_group_name = local.rg
   address_space       = ["10.98.0.0/16"]
   tags                = local.tags
+
+  lifecycle {
+    ignore_changes = [tags]
+  }
 }
 
 resource "azurerm_subnet" "demo" {
@@ -86,6 +92,10 @@ resource "azurerm_network_security_group" "demo" {
     destination_port_range     = "80"
     destination_address_prefix = "*"
   }
+
+  lifecycle {
+    ignore_changes = [tags]
+  }
 }
 
 resource "azurerm_subnet_network_security_group_association" "demo" {
@@ -103,6 +113,10 @@ resource "azurerm_public_ip" "linux" {
   sku                 = "Standard"
   domain_name_label   = "${local.vm_names[count.index]}-${random_string.dns.result}"
   tags                = local.tags
+
+  lifecycle {
+    ignore_changes = [tags]
+  }
 }
 
 resource "azurerm_network_interface" "linux" {
@@ -118,6 +132,10 @@ resource "azurerm_network_interface" "linux" {
     subnet_id                     = azurerm_subnet.demo.id
     private_ip_address_allocation = "Dynamic"
     public_ip_address_id          = azurerm_public_ip.linux[count.index].id
+  }
+
+  lifecycle {
+    ignore_changes = [tags]
   }
 }
 
@@ -156,7 +174,7 @@ resource "azurerm_linux_virtual_machine" "linux" {
 
   # A changed image or key must not replace a running demo VM.
   lifecycle {
-    ignore_changes = [source_image_reference, admin_ssh_key]
+    ignore_changes = [source_image_reference, admin_ssh_key, tags]
   }
 
   depends_on = [azurerm_subnet_network_security_group_association.demo]

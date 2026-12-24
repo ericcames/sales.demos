@@ -94,6 +94,9 @@
     # apply to AWS as well.
     aws_terraform_dir: "{{ playbook_dir }}/../terraform/aws"
 
+    # --- Azure-specific (used when hypervisor=azure, #246) ------------------
+    azure_terraform_dir: "{{ playbook_dir }}/../terraform/azure"
+
     # --- OCP Virt-specific (used when hypervisor=ocpvirt) -------------------
     ocpvirt_terraform_dir: "{{ playbook_dir }}/../terraform/ocpvirt"
 
@@ -122,9 +125,9 @@
     - name: Assert provisioning inputs are valid
       ansible.builtin.assert:
         that:
-          - provision_hypervisor in ['ocpvirt', 'aws']
+          - provision_hypervisor in ['ocpvirt', 'aws', 'azure']
         fail_msg: >-
-          Unknown hypervisor '{{ provision_hypervisor }}'. Supported: ocpvirt, aws.
+          Unknown hypervisor '{{ provision_hypervisor }}'. Supported: ocpvirt, aws, azure.
         quiet: true
 
     - name: Assert the role is a valid role name
@@ -221,8 +224,8 @@
     - name: Derive the roles that have state for this environment and OS
       when: teardown_all_roles | bool
       vars:
-        # <env>-<os>- for OCP Virt, <env>-aws-<os>- for AWS. Neither matches the
-        # other, so each sweep only ever sees its own provider (#244).
+        # <env>-<os>- for OCP Virt, <env>-aws-<os>- for AWS, <env>-azure-<os>- for
+        # Azure. None matches another, so each sweep only ever sees its own provider (#244).
         _state_prefix: "{{ aap_env_name }}-{{ '' if provision_hypervisor == 'ocpvirt' else provision_hypervisor ~ '-' }}{{ provision_os_type }}-"
       ansible.builtin.set_fact:
         teardown_roles: >-

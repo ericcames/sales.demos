@@ -1,0 +1,131 @@
+---
+# ===========================================================================
+# teardown_azure.yml — destroy the Azure demo VMs and everything around them,
+# then deregister them from AAP. Issue #246. RHDP's resource group stays.
+#
+# CALLER: teardown.yml, via tasks/teardown_{{ hypervisor }}.yml, once per role.
+#
+# NOTHING HERE CONNECTS TO A GUEST, for the reasons in teardown_aws.yml.
+# ===========================================================================
+
+- name: Report what is about to be destroyed
+  ansible.builtin.debug:
+    msg: >-
+      Destroying role '{{ provision_vm_role }}' / {{ provision_os_type }} on Azure
+      for {{ aap_env_name }}: the VMs, their disks, and the network built for
+      them.
+
+- name: Destroy the Azure VMs and deregister them
+  block:
+    - name: Connect to Azure and to the Terraform state
+      ansible.builtin.include_tasks: tasks/azure_terraform_init.yml
+
+    - name: Read the Terraform outputs BEFORE destroying
+      # They are gone afterwards, and they name the hosts to deregister.
+      ansible.builtin.command:
+        argv: [terraform, output, -json]
+        chdir: "{{ azure_terraform_dir }}"
+      changed_when: false
+      register: tf_output
+
+    - name: Remember which hosts to deregister
+      vars:
+        _outputs: "{{ tf_output.stdout | default('{}', true) | from_json }}"
+      ansible.builtin.set_fact:
+        teardown_hosts: >-
+          {{ ((_outputs.linux_inventory | default({})).value | default([], true)
+             ) | map(attribute='aap_host_name') | list }}
+
+    - name: Destroy the Azure VMs
+      ansible.builtin.command:
+        argv:
+          - terraform
+          - destroy
+          - -input=false
+          - -auto-approve
+          - -no-color
+          - "-var=azure_resource_group={{ azure_rg }}"
+          - "-var=environment={{ aap_env_name }}"
+          - "-var=os_type={{ provision_os_type }}"
+          - "-var=vm_role={{ provision_vm_role }}"
+          - "-var=vm_count={{ provision_vm_count }}"
+          - "-var=demo_ssh_public_key={{ demo_ssh_public_key | default('') }}"
+        chdir: "{{ azure_terraform_dir }}"
+      environment: "{{ azure_tf_env }}"
+      no_log: true
+      changed_when: "' 0 destroyed' not in (tf_destroy_result.stdout | default(''))"
+      register: tf_destroy_result
+      ignore_errors: true
+
+    - name: Show the Terraform error
+      when: tf_destroy_result is failed
+      ansible.builtin.debug:
+        msg: "{{ tf_destroy_result.stderr_lines | default([tf_destroy_result.stderr | default('no stderr')]) }}"
+
+    - name: Check whether a stale state lock caused it
+      ansible.builtin.include_tasks: tasks/terraform_lock_check.yml
+      vars:
+        tf_lock_result: "{{ tf_destroy_result }}"
+        tf_lock_operation: destroy
+        tf_lock_module: azure
+      when: tf_destroy_result is failed
+
+    - name: Fail if the destroy failed
+      when: tf_destroy_result is failed
+      ansible.builtin.fail:
+        msg: >-
+          terraform destroy exited {{ tf_destroy_result.rc | default('?') }}.
+          AZURE RESOURCES MAY STILL BE RUNNING AND BILLED. They carry the tag
+          sales-demos:managed-by=terraform.
+
+    # Waits for other jobs on the inventory, and picks up hosts an earlier
+    # teardown left behind (#616).
+    - name: Deregister the VMs from the AAP inventory
+      ansible.builtin.include_tasks: tasks/deregister_hosts.yml
+
+    - name: Check that the state is empty
+      ansible.builtin.command:
+        argv: [terraform, state, list]
+        chdir: "{{ azure_terraform_dir }}"
+      changed_when: false
+      register: tf_state_after
+
+    - name: Remove the empty state Secret and its lock Lease
+      # As teardown_ocpvirt.yml does (#783), so all_roles stops finding this role.
+      # Kept while a host is still registered, so the next sweep retries (#616).
+      when:
+        - tf_state_after.stdout | trim | length == 0
+        - teardown_role_is_clean | bool
+      kubernetes.core.k8s:
+        state: absent
+        api_version: "{{ item.api_version }}"
+        kind: "{{ item.kind }}"
+        name: "{{ item.name }}"
+        namespace: "{{ ocpvirt_state_namespace }}"
+      environment:
+        K8S_AUTH_HOST: "{{ ocpvirt_api_url }}"
+        K8S_AUTH_API_KEY: "{{ ocpvirt_api_token }}"
+        K8S_AUTH_VERIFY_SSL: "{{ openshift_validate_certs | default(false) | bool }}"
+      loop:
+        - api_version: v1
+          kind: Secret
+          name: "tfstate-default-{{ ocpvirt_state_suffix }}"
+        - api_version: coordination.k8s.io/v1
+          kind: Lease
+          name: "lock-tfstate-default-{{ ocpvirt_state_suffix }}"
+      loop_control:
+        label: "{{ item.kind }}/{{ item.name }}"
+
+    - name: Summarize
+      ansible.builtin.debug:
+        msg:
+          - "Destroyed the '{{ provision_vm_role }}' {{ provision_os_type }} VMs on Azure for {{ aap_env_name }}."
+          - "{{ 'Deregistered' if teardown_role_is_clean | bool else 'COULD NOT deregister all of' }} {{ teardown_hosts | length }} host(s) from '{{ provision_aap_inventory }}'."
+
+  always:
+    - name: Remove the temporary kubeconfig
+      ansible.builtin.file:
+        path: "{{ ocpvirt_kubeconfig.path }}"
+        state: absent
+      when: ocpvirt_kubeconfig.path is defined
+      changed_when: false

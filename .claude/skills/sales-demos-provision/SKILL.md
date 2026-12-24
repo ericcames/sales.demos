@@ -1,6 +1,6 @@
 ---
 name: sales-demos-provision
-description: "Phase 3 — build demo VMs on OpenShift Virtualization, or on AWS EC2, with Terraform and register them as managed hosts in AAP, ready for the daily-demo content to run against. Runs playbooks/provision_vm.yml. TRIGGER when: the user asks to provision, create, build or spin up demo VMs, wants a Linux or Windows VM for a demo, or asks for a specific size tier. SKIP: if the environment has never been set up — that is sales-demos-setup — or if the user wants to destroy VMs, which is sales-demos-teardown."
+description: "Phase 3 — build demo VMs on OpenShift Virtualization, on AWS EC2 or on Azure, with Terraform and register them as managed hosts in AAP, ready for the daily-demo content to run against. Runs playbooks/provision_vm.yml. TRIGGER when: the user asks to provision, create, build or spin up demo VMs, wants a Linux or Windows VM for a demo, or asks for a specific size tier. SKIP: if the environment has never been set up — that is sales-demos-setup — or if the user wants to destroy VMs, which is sales-demos-teardown."
 ---
 
 # sales-demos-provision
@@ -22,7 +22,7 @@ debugging a run without the controller in the way.
 
 | Variable | Values | Default |
 |---|---|---|
-| `hypervisor` | `ocpvirt`, `aws` | `ocpvirt` |
+| `hypervisor` | `ocpvirt`, `aws`, `azure` | `ocpvirt` |
 | `rdp_from` | one IPv4 address, Windows on AWS only | empty (Remote Desktop closed) |
 | `bigip` | `true`, `false`, Linux on AWS only | `false` |
 | `bigip_admin_from` | one IPv4 address | on a laptop, its own; from AAP, empty (only AAP gets in) |
@@ -55,6 +55,12 @@ the vault (`bash utilities/set-env-passwords.sh <env>`) and, for AAP, a
 golden image, so expect a much lower compliance score. The page is served over
 plain `http`, and there is no Cockpit link. **EC2 is billed while it runs**: tear
 it down with `hypervisor=aws` when you are done; the nightly sweep is the backstop.
+
+**`hypervisor=azure` builds on Azure, Linux only (#246).** The same rules as AWS:
+its keys in the vault, a `config.yml` run, a stock RHEL 9 image, plain `http`, no
+Cockpit, and **it is billed while it exists**. The state is
+`<env>-azure-<os>-<role>`. It builds in the resource group RHDP created, which is
+looked up, and the teardown leaves that group in place.
 
 **Windows on AWS is built from AAP only (#940)**, because WinRM opens to AAP's
 address alone. AAP signs in as `demoadmin`; a person signs in with Remote Desktop

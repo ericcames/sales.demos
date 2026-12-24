@@ -1,0 +1,103 @@
+---
+# ===========================================================================
+# azure_terraform_init.yml — resolve the Azure service principal, find its
+# resource group, and init terraform/azure against the state in the cluster.
+# Issue #246.
+#
+# CALLERS: terraform_azure.yml and teardown_azure.yml, both inside a block
+# whose `always:` removes ocpvirt_kubeconfig.path.
+#
+# WHERE THE KEYS COME FROM. On a laptop, env_secrets.<env> in the vault. From
+# AAP, the "Sales Demos - Azure" credential, whose built-in type injects
+# AZURE_*. Terraform reads ARM_*.
+#
+# NOTHING ASKS FOR THE RESOURCE GROUP. RHDP gives the service principal exactly
+# one, so it is looked up. Azure adds its own NetworkWatcherRG when the first
+# network is built, so that one is ignored. If there is ever another, set
+# azure_resource_group.
+#
+# Sets: azure_tf_env, azure_rg, and what cluster_state_init.yml sets.
+# ===========================================================================
+
+- name: Resolve the Azure service principal
+  no_log: true
+  vars:
+    _vault: "{{ (env_secrets | default({})).get(aap_env_name, {}) }}"
+  ansible.builtin.set_fact:
+    azure_tf_env:
+      ARM_SUBSCRIPTION_ID: "{{ _vault.azure_subscription_id | default(lookup('ansible.builtin.env', 'AZURE_SUBSCRIPTION_ID'), true) }}"
+      ARM_TENANT_ID: "{{ _vault.azure_tenant_id | default(lookup('ansible.builtin.env', 'AZURE_TENANT'), true) }}"
+      ARM_CLIENT_ID: "{{ _vault.azure_client_id | default(lookup('ansible.builtin.env', 'AZURE_CLIENT_ID'), true) }}"
+      ARM_CLIENT_SECRET: "{{ _vault.azure_client_secret | default(lookup('ansible.builtin.env', 'AZURE_SECRET'), true) }}"
+      # Never fall back to whoever is signed in with `az` on a laptop.
+      ARM_USE_CLI: "false"
+      TF_IN_AUTOMATION: "1"
+
+- name: Assert the service principal is real
+  # A shape check, because an environment without Azure carries a placeholder:
+  # see "Sales Demos - AWS" in controller_credentials.yml.
+  vars:
+    _guid: '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$'
+  ansible.builtin.assert:
+    that:
+      - azure_tf_env.ARM_SUBSCRIPTION_ID is match(_guid)
+      - azure_tf_env.ARM_TENANT_ID is match(_guid)
+      - azure_tf_env.ARM_CLIENT_ID is match(_guid)
+      - azure_tf_env.ARM_CLIENT_SECRET | length >= 16
+    fail_msg: >-
+      No usable Azure service principal for {{ aap_env_name }}. It comes from
+      the RHDP page of an order that includes an Azure environment. Enter it
+      with `bash utilities/set-env-passwords.sh {{ aap_env_name }}`, then re-run
+      config.yml so the "Sales Demos - Azure" credential in AAP gets it.
+    quiet: true
+
+- name: Sign in to Azure
+  ansible.builtin.uri:
+    url: "https://login.microsoftonline.com/{{ azure_tf_env.ARM_TENANT_ID }}/oauth2/v2.0/token"
+    method: POST
+    body_format: form-urlencoded
+    body:
+      grant_type: client_credentials
+      client_id: "{{ azure_tf_env.ARM_CLIENT_ID }}"
+      client_secret: "{{ azure_tf_env.ARM_CLIENT_SECRET }}"
+      scope: https://management.azure.com/.default
+    status_code: [200, 400, 401]
+  register: azure_login
+  no_log: true
+
+- name: Stop if Azure refused the sign-in
+  when: azure_login.status != 200
+  ansible.builtin.fail:
+    msg: >-
+      Azure refused the service principal:
+      {{ (azure_login.json.error_description | default('no reason given')).split(' Trace ID')[0] }}
+      If this worked before, the RHDP environment has probably expired.
+
+- name: List the resource groups the service principal can see
+  ansible.builtin.uri:
+    url: "https://management.azure.com/subscriptions/{{ azure_tf_env.ARM_SUBSCRIPTION_ID }}/resourcegroups?api-version=2021-04-01"
+    headers:
+      Authorization: "Bearer {{ azure_login.json.access_token }}"
+  register: azure_groups
+  no_log: true
+
+- name: Choose the resource group
+  vars:
+    _names: "{{ azure_groups.json.value | map(attribute='name') | reject('match', '(?i)^NetworkWatcherRG$') | list }}"
+  ansible.builtin.set_fact:
+    azure_rg: "{{ azure_resource_group | default(_names[0] if _names | length == 1 else '', true) }}"
+
+- name: Assert there is one to build in
+  ansible.builtin.assert:
+    that:
+      - azure_rg | length > 0
+    fail_msg: >-
+      Expected one Azure resource group and found
+      {{ azure_groups.json.value | map(attribute='name') | join(', ') | default('none', true) }}. Set azure_resource_group to the
+      one to build in.
+    quiet: true
+
+- name: Connect to the Terraform state in the cluster
+  ansible.builtin.include_tasks: tasks/cluster_state_init.yml
+  vars:
+    cluster_state_terraform_dir: "{{ azure_terraform_dir }}"
