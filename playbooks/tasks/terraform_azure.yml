@@ -4,7 +4,7 @@
 #
 # CALLER: provision_vm.yml, via tasks/terraform_{{ hypervisor }}.yml. Sets the
 # same facts as terraform_ocpvirt.yml: tf, linux_inventory, win_inventory,
-# vm_inventory, web_urls, cockpit_urls, ssh_commands. Linux only.
+# vm_inventory, web_urls, cockpit_urls, ssh_commands.
 # ===========================================================================
 
 - name: Report the target
@@ -20,7 +20,22 @@
     - name: Connect to Azure and to the Terraform state
       ansible.builtin.include_tasks: tasks/azure_terraform_init.yml
 
+    # WinRM is a password login on a public address, so it opens only to the
+    # address AAP connects from.
+    - name: Find the address AAP connects from
+      when:
+        - provision_os_type == 'windows'
+        - azure_winrm_allowed_cidrs | default([]) | length == 0
+      ansible.builtin.include_tasks: tasks/find_aap_address.yml
+      vars:
+        aap_address_override: azure_winrm_allowed_cidrs
+
     - name: Apply Terraform (create or converge the VMs)
+      vars:
+        _winrm_from: >-
+          {{ [] if provision_os_type != 'windows'
+             else azure_winrm_allowed_cidrs if azure_winrm_allowed_cidrs | default([]) | length > 0
+             else [my_address ~ '/32'] }}
       ansible.builtin.command:
         argv:
           - terraform
@@ -37,6 +52,10 @@
           - "-var=name_suffix={{ provision_name_suffix }}"
           - "-var=linux_admin_username={{ linux_admin_username | default('cloud-user') }}"
           - "-var=demo_ssh_public_key={{ demo_ssh_public_key | default('') }}"
+          - "-var=windows_admin_username={{ windows_admin_username | default('demoadmin') }}"
+          - "-var=windows_admin_password={{ windows_admin_password | default('') if provision_os_type == 'windows' else '' }}"
+          - "-var=winrm_allowed_cidrs={{ _winrm_from | to_json }}"
+          - "-var=rdp_allowed_cidrs={{ ([provision_rdp_from ~ '/32'] if provision_rdp_from | length > 0 else []) | to_json }}"
         chdir: "{{ azure_terraform_dir }}"
       environment: "{{ azure_tf_env }}"
       no_log: true
@@ -79,9 +98,9 @@
 
     - name: Publish the facts the shared tasks read
       ansible.builtin.set_fact:
-        win_inventory: []
+        win_inventory: "{{ tf.windows_inventory.value | default([], true) }}"
         linux_inventory: "{{ tf.linux_inventory.value | default([], true) }}"
-        vm_inventory: "{{ tf.linux_inventory.value | default([], true) }}"
+        vm_inventory: "{{ tf.linux_inventory.value | default([], true) + tf.windows_inventory.value | default([], true) }}"
         web_urls: "{{ tf.web_urls.value | default([], true) }}"
         cockpit_urls: []
         ssh_commands: "{{ tf.ssh_commands.value | default([], true) }}"

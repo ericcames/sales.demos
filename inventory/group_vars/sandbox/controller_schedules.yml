@@ -159,3 +159,21 @@ controller_schedules_sandbox:
     extra_data:
       all_roles: true
       hypervisor: azure
+
+  - name: "Windows Day 1 - Nightly Azure teardown (6 PM)"
+    unified_job_template: "Windows Day 1 - Teardown"
+    description: "Destroy sandbox Windows Azure demo VMs every day at 7:15 PM America/Phoenix. Azure VMs are billed while they exist."
+    rrule: "DTSTART;TZID=America/Phoenix:20260810T191500 RRULE:FREQ=DAILY;INTERVAL=1"
+    enabled: true
+    extra_data:
+      all_roles: true
+      hypervisor: azure
+
+  - name: "Windows Day 1 - Nightly Azure teardown (10 PM safety net)"
+    unified_job_template: "Windows Day 1 - Teardown"
+    description: "Destroy sandbox Windows Azure demo VMs every day at 11:15 PM America/Phoenix. Azure VMs are billed while they exist."
+    rrule: "DTSTART;TZID=America/Phoenix:20260810T231500 RRULE:FREQ=DAILY;INTERVAL=1"
+    enabled: true
+    extra_data:
+      all_roles: true
+      hypervisor: azure

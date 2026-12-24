@@ -34,7 +34,7 @@
       ansible.builtin.set_fact:
         teardown_hosts: >-
           {{ ((_outputs.linux_inventory | default({})).value | default([], true)
-             ) | map(attribute='aap_host_name') | list }}
+              + (_outputs.windows_inventory | default({})).value | default([], true)) | map(attribute='aap_host_name') | list }}
 
     - name: Destroy the Azure VMs
       ansible.builtin.command:

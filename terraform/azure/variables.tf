@@ -25,13 +25,13 @@ variable "vm_size_tier" {
 }
 
 variable "os_type" {
-  description = "linux only, for now."
+  description = "linux or windows. One state holds one OS."
   type        = string
   default     = "linux"
 
   validation {
-    condition     = var.os_type == "linux"
-    error_message = "Azure builds Linux only."
+    condition     = contains(["linux", "windows"], var.os_type)
+    error_message = "os_type must be linux or windows."
   }
 }
 
@@ -88,4 +88,34 @@ variable "ssh_allowed_cidrs" {
   description = "Source ranges allowed to reach port 22. Open by default because AAP's and the presenter's addresses are not known in advance; login is key-only."
   type        = list(string)
   default     = ["0.0.0.0/0"]
+}
+
+variable "windows_admin_username" {
+  description = "Local administrator AAP logs in as. Matches the Sales Demos - Windows Machine credential."
+  type        = string
+  default     = "demoadmin"
+}
+
+variable "windows_admin_password" {
+  description = "Its password."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "winrm_allowed_cidrs" {
+  description = "Source ranges allowed to reach WinRM: the address AAP connects from. terraform_azure.yml looks it up."
+  type        = list(string)
+  default     = []
+}
+
+variable "rdp_allowed_cidrs" {
+  description = "Source ranges allowed to reach Remote Desktop. Empty keeps it closed."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for c in var.rdp_allowed_cidrs : endswith(c, "/32")])
+    error_message = "rdp_allowed_cidrs takes single addresses (/32) only."
+  }
 }

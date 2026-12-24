@@ -47,38 +47,14 @@
           {{ aws_terms.stdout }} {{ aws_terms.stderr }}
 
     # WinRM and the BIG-IP admin page are password logins on a public address,
-    # so they open only to the address AAP connects from (#940, #954). Only a
-    # job inside the cluster can find that address; a laptop would open them to
-    # the laptop and lock AAP out.
+    # so they open only to the address AAP connects from (#940, #954).
     - name: Find the address AAP connects from
       when:
         - provision_os_type == 'windows' or provision_bigip | bool
         - aws_winrm_allowed_cidrs | default([]) | length == 0
-      block:
-        - name: Check whether this is running in the cluster
-          ansible.builtin.command: getent hosts kubernetes.default.svc.cluster.local
-          register: aws_in_cluster
-          changed_when: false
-          failed_when: false
-
-        - name: Provisioning Windows or a BIG-IP on AWS runs from AAP, not a laptop
-          ansible.builtin.assert:
-            that:
-              - aws_in_cluster.rc == 0
-            fail_msg: >-
-              Launch the workflow in AAP instead, or pass
-              aws_winrm_allowed_cidrs with the address AAP connects from.
-            quiet: true
-
-        - name: Look up AAP's address
-          ansible.builtin.include_tasks: tasks/find_my_address.yml
-
-        - name: Assert the answer is an address
-          ansible.builtin.assert:
-            that:
-              - my_address | length > 0
-            fail_msg: "checkip.amazonaws.com did not return an IPv4 address."
-            quiet: true
+      ansible.builtin.include_tasks: tasks/find_aap_address.yml
+      vars:
+        aap_address_override: aws_winrm_allowed_cidrs
 
     - name: Choose what counts as AAP's address
       ansible.builtin.set_fact:

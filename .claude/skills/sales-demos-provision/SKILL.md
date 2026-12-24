@@ -23,7 +23,7 @@ debugging a run without the controller in the way.
 | Variable | Values | Default |
 |---|---|---|
 | `hypervisor` | `ocpvirt`, `aws`, `azure` | `ocpvirt` |
-| `rdp_from` | one IPv4 address, Windows on AWS only | empty (Remote Desktop closed) |
+| `rdp_from` | one IPv4 address, Windows on AWS or Azure only | empty (Remote Desktop closed) |
 | `bigip` | `true`, `false`, Linux on AWS only | `false` |
 | `bigip_admin_from` | one IPv4 address | on a laptop, its own; from AAP, empty (only AAP gets in) |
 | `vm_size_tier` | `small`, `medium`, `large` | `small` |
@@ -56,13 +56,13 @@ golden image, so expect a much lower compliance score. The page is served over
 plain `http`, and there is no Cockpit link. **EC2 is billed while it runs**: tear
 it down with `hypervisor=aws` when you are done; the nightly sweep is the backstop.
 
-**`hypervisor=azure` builds on Azure, Linux only (#246).** The same rules as AWS:
-its keys in the vault, a `config.yml` run, a stock RHEL 9 image, plain `http`, no
+**`hypervisor=azure` builds on Azure (#246, #972).** The same rules as AWS: its
+keys in the vault, a `config.yml` run, a stock RHEL 9 or Windows Server 2022 image, plain `http`, no
 Cockpit, and **it is billed while it exists**. The state is
 `<env>-azure-<os>-<role>`. It builds in the resource group RHDP created, which is
 looked up, and the teardown leaves that group in place.
 
-**Windows on AWS is built from AAP only (#940)**, because WinRM opens to AAP's
+**Windows on AWS or Azure is built from AAP only (#940)**, because WinRM opens to AAP's
 address alone. AAP signs in as `demoadmin`; a person signs in with Remote Desktop
 as `cloud-user`, using the environment's `windows_admin_password`. Set `rdp_from`
 to your own address (<https://checkip.amazonaws.com>). To change it, run
