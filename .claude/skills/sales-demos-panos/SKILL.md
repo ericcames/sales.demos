@@ -42,6 +42,10 @@ The steps run in a line, and it is quiet for about ten minutes while the
 firewall boots. The web server has no public address, so nothing can configure
 it until the firewall passes its SSH.
 
+**Do not run other Linux jobs during the first 15 minutes.** The new server is
+already in AAP's `linuxweb` group, so they would try it and fail until
+`3 Connect Networks` is done.
+
 `Palo Alto Day 1 - 4 App Rule` also works on its own. It adds the one rule that
 opens the app. Launch it with `state: absent` to close the app again.
 
