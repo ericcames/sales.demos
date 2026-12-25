@@ -98,7 +98,7 @@ controller_schedules_demo:
     extra_data:
       all_roles: true
       hypervisor: aws
-      keep_roles: [panos]
+      keep_roles: [panos, f5]
 
   - name: "Windows Day 1 - Nightly AWS teardown (6 PM)"
     unified_job_template: "Windows Day 1 - Teardown"
@@ -136,4 +136,12 @@ controller_schedules_demo:
     unified_job_template: "Palo Alto Day 1 - Stop"
     description: "Stop the firewall and its web server every day at 6:05 PM America/Phoenix. Does nothing if they are not built."
     rrule: "DTSTART;TZID=America/Phoenix:20260810T180500 RRULE:FREQ=DAILY;INTERVAL=1"
+    enabled: true
+
+  # THE F5 BIG-IP TOO (#1028), on the same terms: kept by the AWS Linux teardown,
+  # so it has to be stopped here. Five minutes after the Palo Alto.
+  - name: "F5 Day 1 - Nightly stop (6 PM)"
+    unified_job_template: "F5 Day 1 - Stop"
+    description: "Stop the BIG-IP and its web servers every day at 6:10 PM America/Phoenix. Does nothing if they are not built."
+    rrule: "DTSTART;TZID=America/Phoenix:20260810T181000 RRULE:FREQ=DAILY;INTERVAL=1"
     enabled: true

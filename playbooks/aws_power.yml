@@ -4,16 +4,19 @@
 #
 # STOPPED IS NOT FREE, but close: the disks and the fixed (Elastic IP) addresses
 # are still billed. The addresses survive, so every URL stays the same. That is
-# true for the firewall demo only. A server without a fixed address gets a new
-# one when it starts, and AAP would then hold the old name.
+# true for the Palo Alto and F5 demos only (#1028). A server without a fixed
+# address gets a new one when it starts, and AAP would then hold the old name.
 #
 # THE FIREWALL FORGETS BLOCKED ADDRESSES when it stops: they are tags, not
 # configuration (#983). Measured 2026-12-25. Its rules survive.
 #
+# THE BIG-IP FORGETS WHAT WAS NOT SAVED. Its changes run at once but reach the
+# disk only when saved, and rolling patching does not save. So a stop saves first.
+#
 # WHILE STOPPED, THE WEB SERVER'S AAP HOST IS DISABLED (#1014), so jobs
 # limited to linuxweb skip it instead of failing on it.
 #
-#   power_role    the vm_role the servers were built with, e.g. panos
+#   power_role    the vm_role the servers were built with: panos or f5
 #   power_state   stopped or running
 
 - name: Stop or start the servers of one AWS role
@@ -39,8 +42,8 @@
         that:
           - power_state | default('') in ['stopped', 'running']
           # The roles whose servers have fixed addresses.
-          - power_role | default('') in ['panos']
-        fail_msg: "Pass power_state=stopped or running, and power_role=panos."
+          - power_role | default('') in ['panos', 'f5']
+        fail_msg: "Pass power_state=stopped or running, and power_role=panos or f5."
         quiet: true
 
     # `not-configured` is what the AWS credential holds in an environment that
@@ -77,6 +80,19 @@
         that: power_found.instances | length > 0 or power_state == 'stopped'
         fail_msg: "No {{ power_role }} servers on AWS for {{ aap_env_name }}. Build them first."
         quiet: true
+
+    # A BIG-IP that does not answer must not keep the servers running and billed,
+    # so a failed save is shown in the log and the stop goes ahead.
+    - name: Save the BIG-IP's configuration
+      when:
+        - power_role == 'f5' and power_state == 'stopped'
+        - power_found.instances | selectattr('state.name', 'equalto', 'running') | list | length > 0
+      f5networks.f5_modules.bigip_config:
+        provider: "{{ hostvars[item].f5_provider }}"
+        save: true
+      loop: "{{ groups['f5'] | default([]) }}"
+      register: power_saved
+      ignore_errors: true
 
     - name: "Set the servers to {{ power_state }}"
       when: power_found.instances | length > 0
@@ -164,3 +180,63 @@
         msg:
           - "App:   http://{{ outside_host }} answers."
           - "Admin: {{ admin_url }}"
+
+- name: Wait for the F5 BIG-IP
+  hosts: f5
+  gather_facts: false
+
+  tasks:
+    - name: Wait until the BIG-IP accepts changes
+      when: power_state == 'running' and power_role == 'f5'
+      f5networks.f5_modules.bigip_wait:
+        provider: "{{ f5_provider }}"
+        timeout: 1200
+
+    # ASK THE BIG-IP, NOT f5_check.yml. AAP leaves disabled hosts out of a job's
+    # inventory when the job starts, so this job cannot see the web servers it has
+    # just enabled. The BIG-IP health-checks them all, even one out of the pool.
+    # .get('items'), because ['items'] on a dict without that key is the dict's
+    # own items method. A BIG-IP with no pools leaves the key out.
+    - name: Wait until every server in the pools is healthy
+      when: power_state == 'running' and power_role == 'f5'
+      ansible.builtin.uri:
+        url: "https://{{ f5_provider.server }}:{{ f5_provider.server_port }}/mgmt/tm/ltm/pool?expandSubcollections=true"
+        url_username: "{{ f5_provider.user }}"
+        url_password: "{{ f5_provider.password }}"
+        force_basic_auth: true
+        validate_certs: "{{ f5_provider.validate_certs }}"
+      register: power_pools
+      vars:
+        power_members: >-
+          {%- set ns = namespace(rows=[]) -%}
+          {%- for pool in power_pools.json.get('items', []) -%}
+          {%- set ns.rows = ns.rows + pool.membersReference.get('items', []) -%}
+          {%- endfor -%}
+          {{ ns.rows }}
+      until: >-
+        power_pools is succeeded
+        and power_members | rejectattr('state', 'equalto', 'up') | list | length == 0
+      retries: 60
+      delay: 10
+
+    # "F5 Day 2 - Remove Web App" may have run before the stop. Then there is no
+    # app to open, and that is not a failure.
+    - name: Open the app the way a visitor does
+      when:
+        - power_state == 'running' and power_role == 'f5'
+        - power_pools.json.get('items', []) | length > 0
+      ansible.builtin.uri:
+        url: "{{ vip_url }}"
+        validate_certs: false
+        timeout: 10
+      register: power_f5_app
+      until: power_f5_app is succeeded
+      retries: 24
+      delay: 5
+
+    - name: Say it is ready
+      when: power_state == 'running' and power_role == 'f5'
+      ansible.builtin.debug:
+        msg:
+          - "App:   {{ vip_url ~ ' answers.' if power_pools.json.get('items', []) | length > 0 else 'not deployed. Launch F5 Day 2 - Deploy Web App.' }}"
+          - "Admin: {{ admin_url }} (user admin)"

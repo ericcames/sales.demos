@@ -2622,6 +2622,52 @@ controller_templates_all:
       - "Sales Demos - BIG-IP"
     limit: f5
 
+  - name: "F5 Day 1 - Stop"
+    description: "Save the BIG-IP's configuration, then stop it and its web servers, so only their disks and addresses are billed."
+    labels:
+      - f5
+      - day-1
+      - aws
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Sales Demo VMs"
+    project: "Sales Demos"
+    playbook: playbooks/aws_power.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    credentials:
+      - "Sales Demos - AWS"
+      - "Sales Demos - BIG-IP"
+      # Disables the web servers' hosts while they are stopped (#1014).
+      - "Sales Demos - Controller"
+    limit: "{{ aap_env_name }}"
+    extra_vars:
+      target_env: "{{ aap_env_name }}"
+      power_role: f5
+      power_state: stopped
+
+  - name: "F5 Day 1 - Start"
+    description: "Start the BIG-IP and its web servers, and wait until every server answers. The addresses stay the same."
+    labels:
+      - f5
+      - day-1
+      - aws
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Sales Demo VMs"
+    project: "Sales Demos"
+    playbook: playbooks/aws_power.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    credentials:
+      - "Sales Demos - AWS"
+      - "Sales Demos - BIG-IP"
+      # Enables the web servers' hosts again (#1014).
+      - "Sales Demos - Controller"
+    limit: "{{ aap_env_name }}:f5"
+    extra_vars:
+      target_env: "{{ aap_env_name }}"
+      power_role: f5
+      power_state: running
+
   - name: "F5 Day 1 - Teardown"
     description: "Destroy the BIG-IP and its web servers on AWS, and deregister them."
     labels:

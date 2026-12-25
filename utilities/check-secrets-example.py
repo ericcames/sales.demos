@@ -112,7 +112,7 @@ NOT_A_VAULT_KEY = {
     ),
     **dict.fromkeys(
         ("power_role", "power_state"),
-        "set on `Palo Alto Day 1 - Stop` and `- Start`, and checked in "
+        "set on the `Palo Alto Day 1` and `F5 Day 1` Stop and Start templates, and checked in "
         "playbooks/aws_power.yml (#1004). Which servers, on or off, not credentials.",
     ),
     "env_name": (
