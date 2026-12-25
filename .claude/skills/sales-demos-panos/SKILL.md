@@ -38,8 +38,8 @@ admin page opens to AAP's address.
 |---|---|---|
 | `firewall_admin_from` | one IPv4 address, or empty | the laptop that last ran `config.yml` |
 
-The steps run in a line, and it is quiet for about ten minutes while the
-firewall boots. The web server has no public address, so nothing can configure
+It takes about 25 minutes. The steps run in a line, and it is quiet for about ten
+of them while the firewall boots. The web server has no public address, so nothing can configure
 it until the firewall passes its SSH.
 
 **Do not run other Linux jobs during the first 15 minutes.** The new server is

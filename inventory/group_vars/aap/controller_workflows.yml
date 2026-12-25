@@ -1143,7 +1143,7 @@ controller_workflows_all:
     description: >-
       Build a web app behind a Palo Alto firewall on AWS, then open it with one
       rule. Ends by proving the app answers and a port with no rule does not.
-      Takes about 20 minutes. The firewall is billed by the hour.
+      Takes about 25 minutes. The firewall is billed by the hour.
     organization: "IT Service Automation"
     labels:
       - panos
