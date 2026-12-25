@@ -115,6 +115,7 @@ mock_modules:
   - paloaltonetworks.panos.panos_facts
   - paloaltonetworks.panos.panos_import
   - paloaltonetworks.panos.panos_interface
+  - paloaltonetworks.panos.panos_match_rule
   - paloaltonetworks.panos.panos_nat_rule2
   - paloaltonetworks.panos.panos_op
   - paloaltonetworks.panos.panos_registered_ip

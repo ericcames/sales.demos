@@ -61,7 +61,7 @@
         protocol: "6"
       register: panos_verdict
       until: >-
-        ((panos_verdict.rule | default({}, true)).rule_name | default('') == panos_blocked)
+        ((panos_verdict.rule | default({}, true)).name | default('') == panos_blocked)
         == (panos_state == 'present')
       retries: 6
       delay: 3
@@ -72,4 +72,4 @@
           - >-
             {{ attacker_ip }} is {{ 'blocked. Reason: ' ~ (attack_reason | default('No reason given', true))
                if panos_state == 'present' else 'no longer blocked.' }}
-          - "The firewall now applies: {{ (panos_verdict.rule | default({}, true)).rule_name | default('no rule, so it drops the traffic', true) }}"
+          - "The firewall now applies: {{ (panos_verdict.rule | default({}, true)).name | default('no rule, so it drops the traffic', true) }}"
