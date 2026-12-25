@@ -1,0 +1,237 @@
+---
+# ===========================================================================
+# idm_config.yml — make IdM match git (#1006, IdM plan Phase 2).
+#
+# The desired state is playbooks/group_vars/idmservers/idm_objects.yml:
+# groups, the permanent superusers, the role accounts, the web server host
+# group, HBAC and sudo rules. Run as "IdM Day 2 - Apply Identity as Code".
+#
+#   ansible-playbook playbooks/idm_config.yml -i <inventory with idmservers>
+#
+# CERTIFIED CONTENT ONLY: redhat.rhel_idm modules, run on the IdM server
+# with the admin password. Idempotent: a second run reports no change.
+#
+# WHAT IT NEVER DOES. It removes no user, group or member it was not told to
+# (`state: absent` on an entry), so people added by "IdM - Manage User"
+# survive it. HBAC and sudo rules are the exception: their members are owned
+# here, so a rule always says exactly what this file says.
+#
+# PASSWORDS. Each user gets idm_user_password once, at creation
+# (update_password: on_create). An administrator-set password is born
+# expired in IdM; the expiry is then pushed to idm_user_password_expiration
+# so the user can sign in, and AAP's LDAP bind (Phase 4) does not fail on a
+# forced change. Rotating the vault value does not change existing users.
+# ===========================================================================
+
+- name: Apply IdM identity as code
+  hosts: "{{ idm_group | default('idmservers') }}"
+  become: true
+  gather_facts: false
+
+  vars:
+    # Every user this file manages: the superusers, expanded with their
+    # groups, then the role accounts. A superuser's first name is their
+    # username: the repo knows nothing else about them, and IdM wants both.
+    idm_managed_users: >-
+      {% set out = [] %}{% for u in idm_superusers %}{% set _ = out.append({'name': u, 'first': u,
+      'last': 'Sales Demos', 'groups': idm_superuser_groups}) %}{% endfor %}{{ out + idm_role_users }}
+    # Not rejectattr('state', 'eq', 'absent'): a missing attribute is an
+    # error in Ansible, and most entries have no state.
+    idm_present_users: >-
+      {{ (idm_managed_users | selectattr('state', 'undefined') | list)
+         + (idm_managed_users | selectattr('state', 'defined') | rejectattr('state', 'eq', 'absent') | list) }}
+
+  tasks:
+    - name: Assert the inputs are present
+      ansible.builtin.assert:
+        that:
+          - idm_admin_password | length >= 8
+          - idm_admin_password != 'not-configured'
+          - idm_user_password | length >= 8
+          - idm_user_password != 'not-configured'
+          - idm_superusers | length > 0
+          - idm_user_ssh_keys is mapping
+          - idm_managed_users | map(attribute='name') | unique | list | length == idm_managed_users | length
+        fail_msg: >-
+          Needs idm_admin_password and idm_user_password of at least 8
+          characters, and unique user names in idm_objects.yml. On a laptop the
+          passwords come from env_secrets.<env> in
+          playbooks/group_vars/all/secrets.yml; in AAP from the "Sales Demos -
+          IdM" and "Sales Demos - IdM Users" credentials, which config.yml
+          fills from the vault and sets to not-configured when a key is
+          missing. Add env_secrets.<env>.idm_user_password and re-run
+          config.yml.
+        quiet: true
+
+    - name: Ensure the groups exist
+      redhat.rhel_idm.ipagroup:
+        ipaadmin_password: "{{ idm_admin_password }}"
+        name: "{{ item.name }}"
+        description: "{{ item.description | default(omit) }}"
+        state: "{{ item.state | default('present') }}"
+      loop: "{{ idm_groups }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Give the managed accounts their own password policy
+      redhat.rhel_idm.ipapwpolicy:
+        ipaadmin_password: "{{ idm_admin_password }}"
+        name: "{{ idm_accounts_group }}"
+        maxlife: "{{ idm_accounts_password_policy.maxlife }}"
+        priority: "{{ idm_accounts_password_policy.priority }}"
+
+    - name: Ensure the users exist
+      redhat.rhel_idm.ipauser:
+        ipaadmin_password: "{{ idm_admin_password }}"
+        name: "{{ item.name }}"
+        first: "{{ item.first }}"
+        last: "{{ item.last }}"
+        shell: /bin/bash
+        password: "{{ idm_user_password }}"
+        update_password: on_create
+        sshpubkey: "{{ (idm_user_ssh_keys[item.name] | default([]) | map('trim') | list) or omit }}"
+        state: "{{ item.state | default('present') }}"
+      loop: "{{ idm_managed_users }}"
+      loop_control:
+        label: "{{ item.name }}"
+      # The password is a module argument; the label keeps the name visible.
+      no_log: true
+
+    - name: Work out each group's members from git
+      ansible.builtin.set_fact:
+        idm_group_members: >-
+          {{ idm_group_members | default({}) | combine({item.1:
+             (idm_group_members | default({}))[item.1] | default([]) + [item.0.name]}) }}
+      loop: "{{ idm_present_users | subelements('groups') }}"
+      loop_control:
+        label: "{{ item.1 }} <- {{ item.0.name }}"
+
+    - name: Put every managed user in the accounts group too
+      ansible.builtin.set_fact:
+        idm_group_members: >-
+          {{ idm_group_members | combine({idm_accounts_group: idm_present_users | map(attribute='name') | list}) }}
+
+    # Additive (action: member): it adds, and never removes someone the
+    # self-service job put there.
+    - name: Put each user in their groups
+      redhat.rhel_idm.ipagroup:
+        ipaadmin_password: "{{ idm_admin_password }}"
+        name: "{{ item.key }}"
+        user: "{{ item.value }}"
+        action: member
+      loop: "{{ idm_group_members | dict2items }}"
+      loop_control:
+        label: "{{ item.key }}"
+
+    # After the memberships: IdM checks the expiry against the policy of the
+    # accounts group, so the user has to be in it first.
+    - name: Push each password's expiry out, so the user can sign in
+      redhat.rhel_idm.ipauser:
+        ipaadmin_password: "{{ idm_admin_password }}"
+        name: "{{ item.name }}"
+        passwordexpiration: "{{ idm_user_password_expiration }}"
+      loop: "{{ idm_present_users }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Ensure the host groups exist
+      redhat.rhel_idm.ipahostgroup:
+        ipaadmin_password: "{{ idm_admin_password }}"
+        name: "{{ item.name }}"
+        description: "{{ item.description | default(omit) }}"
+        state: "{{ item.state | default('present') }}"
+      loop: "{{ idm_hostgroups }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Ensure the sudo commands exist
+      redhat.rhel_idm.ipasudocmd:
+        ipaadmin_password: "{{ idm_admin_password }}"
+        name: "{{ idm_sudocmds }}"
+
+    - name: Ensure the sudo rules say exactly this
+      redhat.rhel_idm.ipasudorule:
+        ipaadmin_password: "{{ idm_admin_password }}"
+        name: "{{ item.name }}"
+        description: "{{ item.description | default(omit) }}"
+        group: "{{ item.group | default(omit) }}"
+        hostgroup: "{{ item.hostgroup | default(omit) }}"
+        hostcategory: "{{ item.hostcategory | default(omit) }}"
+        cmdcategory: "{{ item.cmdcategory | default(omit) }}"
+        runasusercategory: "{{ item.runasusercategory | default(omit) }}"
+        runasgroupcategory: "{{ item.runasgroupcategory | default(omit) }}"
+        allow_sudocmd: "{{ item.allow_sudocmd | default(omit) }}"
+        state: "{{ item.state | default('present') }}"
+      loop: "{{ idm_sudorules }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Ensure the HBAC rules say exactly this
+      redhat.rhel_idm.ipahbacrule:
+        ipaadmin_password: "{{ idm_admin_password }}"
+        name: "{{ item.name }}"
+        description: "{{ item.description | default(omit) }}"
+        group: "{{ item.group | default(omit) }}"
+        hostgroup: "{{ item.hostgroup | default(omit) }}"
+        hostcategory: "{{ item.hostcategory | default(omit) }}"
+        servicecategory: "{{ item.servicecategory | default(omit) }}"
+        hbacsvc: "{{ item.hbacsvc | default(omit) }}"
+        state: "{{ item.state | default('present') }}"
+      loop: "{{ idm_hbacrules }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Enable or disable the built-in allow_all rule
+      redhat.rhel_idm.ipahbacrule:
+        ipaadmin_password: "{{ idm_admin_password }}"
+        name: allow_all
+        state: "{{ 'enabled' if idm_hbac_allow_all | bool else 'disabled' }}"
+
+    - name: Ask IdM itself what it now holds
+      # A green module is not proof. One line per fact, read back from IdM.
+      # The password goes in on stdin, never on a command line.
+      ansible.builtin.shell: |
+        set -o pipefail
+        kinit admin >/dev/null
+        for u in {{ idm_present_users | map(attribute='name') | join(' ') }}; do
+          echo "user $u locked=$(ipa user-show "$u" --raw | sed -n 's/^ *nsaccountlock: //p')"
+        done
+        for g in {{ idm_group_members.keys() | join(' ') }}; do
+          ipa group-show "$g" --raw | sed -n "s/^ *member: uid=\([^,]*\),.*/member $g \1/p"
+        done
+        echo "allow_all enabled=$(ipa hbacrule-show allow_all --raw | sed -n 's/^ *ipaenabledflag: //p')"
+        kdestroy
+      args:
+        stdin: "{{ idm_admin_password }}"
+        executable: /bin/bash
+      register: idm_state
+      changed_when: false
+      no_log: true
+
+    - name: Fail unless every user exists and is enabled
+      ansible.builtin.assert:
+        that: ("user " ~ item.name ~ " locked=FALSE") in idm_state.stdout_lines
+        fail_msg: "{{ item.name }} is missing or locked: {{ idm_state.stdout_lines | select('match', '^user ' ~ item.name ~ ' ') }}"
+        quiet: true
+      loop: "{{ idm_present_users }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Fail unless every membership in git is in IdM
+      ansible.builtin.assert:
+        that: ("member " ~ item.0.key ~ " " ~ item.1) in idm_state.stdout_lines
+        fail_msg: "{{ item.1 }} is not a member of {{ item.0.key }}"
+        quiet: true
+      loop: "{{ idm_group_members | dict2items | subelements('value') }}"
+      loop_control:
+        label: "{{ item.0.key }} <- {{ item.1 }}"
+
+    - name: Fail unless allow_all is as configured
+      ansible.builtin.assert:
+        that: ("allow_all enabled=" ~ ('TRUE' if idm_hbac_allow_all | bool else 'FALSE')) in idm_state.stdout_lines
+        fail_msg: "allow_all: {{ idm_state.stdout_lines | select('match', '^allow_all') | list }}"
+        success_msg: >-
+          IdM matches idm_objects.yml: {{ idm_present_users | length }} users,
+          {{ idm_group_members | length }} groups with members,
+          {{ idm_hbacrules | length }} HBAC and {{ idm_sudorules | length }} sudo rules,
+          allow_all {{ 'enabled' if idm_hbac_allow_all | bool else 'disabled' }}.

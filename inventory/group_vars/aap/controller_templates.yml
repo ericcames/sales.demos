@@ -3057,6 +3057,87 @@ controller_templates_all:
       openshift_api_url: "{{ openshift_api_url }}"
       identity_namespace: "{{ identity_namespace }}"
 
+  - name: "IdM Day 2 - Apply Identity as Code"
+    description: "Make IdM match git: the permanent superusers, the demo role accounts, groups, the web server host group, HBAC and sudo rules. A second run changes nothing."
+    labels:
+      - idm
+      - day-2
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Sales Demo VMs"
+    project: "Sales Demos"
+    playbook: playbooks/idm_config.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    credentials:
+      - "Sales Demos - Linux Machine"
+      - "Sales Demos - Vault"
+      - "Sales Demos - IdM"
+      - "Sales Demos - IdM Users"
+    limit: idmservers
+    # Rendered by config.yml on the SE's laptop, so these are THAT SE's public
+    # keys (#1006). Public keys only; the password is a credential.
+    extra_vars:
+      idm_user_ssh_keys: "{{ idm_user_ssh_keys }}"
+
+  - name: "IdM - Manage User"
+    description: "Self-service: add, disable or remove an IdM user and choose their groups. Cannot grant admin, and leaves the users defined in git to the Apply Identity as Code job."
+    labels:
+      - idm
+      - day-2
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Sales Demo VMs"
+    project: "Sales Demos"
+    playbook: playbooks/idm_manage_user.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    credentials:
+      - "Sales Demos - Linux Machine"
+      - "Sales Demos - Vault"
+      - "Sales Demos - IdM"
+      - "Sales Demos - IdM Users"
+    limit: idmservers
+    survey_enabled: true
+    survey_spec:
+      name: ""
+      description: "Add, disable or remove an IdM user"
+      spec:
+        - question_name: Username
+          question_description: "Lower case: letters, digits, dot, dash or underscore; starts with a letter."
+          variable: idm_username
+          type: text
+          required: true
+          min: 1
+          max: 32
+        - question_name: First name
+          variable: idm_first_name
+          type: text
+          required: false
+          default: ""
+        - question_name: Last name
+          variable: idm_last_name
+          type: text
+          required: false
+          default: ""
+        - question_name: State
+          question_description: "present creates or re-enables the user; disabled locks them out but keeps them; absent deletes them."
+          variable: idm_user_state
+          type: multiplechoice
+          required: true
+          default: present
+          choices:
+            - present
+            - disabled
+            - absent
+        - question_name: Groups
+          question_description: "Only used with present. The user ends up in exactly these self-service groups."
+          variable: idm_user_groups
+          type: multiselect
+          required: false
+          choices:
+            - web-operators
+            - aap-developers
+            - aap-auditors
+
   - name: "IdM Day 1 - Teardown"
     description: "Remove the IdM server. Enrolled guests, AAP login and the AD trust depend on it. Needs the confirm answer set to yes. Never scheduled."
     labels:

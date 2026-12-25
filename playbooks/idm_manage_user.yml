@@ -1,0 +1,161 @@
+---
+# ===========================================================================
+# idm_manage_user.yml — self-service IdM user management (#1006).
+#
+# "IdM - Manage User" asks for a username, a state and groups, and makes IdM
+# say so. The idea comes from shadowman-lab's shadowman_idm_user role, rebuilt
+# on certified redhat.rhel_idm modules.
+#
+#   ansible-playbook playbooks/idm_manage_user.yml -i <inventory with idmservers> \
+#     -e idm_username=jdoe -e idm_user_state=present \
+#     -e '{"idm_user_groups": ["web-operators"]}'
+#
+# WHAT IT REFUSES, so self-service stays self-service:
+#   - admin, and every user idm_objects.yml defines: git owns those, and the
+#     Apply Identity as Code job would only put them back.
+#   - any group outside idm_self_service_groups: it cannot make an admin.
+#
+# GROUPS ARE EXACT WITHIN THE SELF-SERVICE SET. With present, the user ends
+# up in exactly the chosen self-service groups; other groups are untouched.
+#
+# A NEW USER gets idm_user_password from the vault with its expiry pushed out,
+# the same as the git users, so they can sign in straight away.
+# ===========================================================================
+
+- name: Manage one IdM user
+  hosts: "{{ idm_group | default('idmservers') }}"
+  become: true
+  gather_facts: false
+
+  vars:
+    # The survey's answers, as extra vars, replace these. Empty fails the
+    # assert below, so nothing runs without them.
+    idm_username: ""
+    idm_user_state: ""
+    idm_git_users: "{{ idm_superusers + (idm_role_users | map(attribute='name') | list) }}"
+    # A survey multiselect arrives as a list; a laptop -e may be a string.
+    idm_user_groups_list: >-
+      {{ (idm_user_groups | default([]) | split(',') | map('trim') | select | list)
+         if (idm_user_groups | default([])) is string
+         else (idm_user_groups | default([]) | list) }}
+
+  tasks:
+    - name: Assert the inputs are valid
+      ansible.builtin.assert:
+        that:
+          - idm_username is match('^[a-z][a-z0-9._-]{0,31}$')
+          - idm_user_state in ['present', 'disabled', 'absent']
+          - idm_username not in ['admin'] + idm_git_users
+          - idm_user_groups_list | difference(idm_self_service_groups) | length == 0
+          - idm_admin_password | length >= 8
+          - idm_admin_password != 'not-configured'
+          - idm_user_state != 'present' or (idm_user_password | length >= 8 and idm_user_password != 'not-configured')
+        fail_msg: >-
+          idm_username must be lower case (letters, digits, . _ -, starting with
+          a letter) and must not be admin or a user defined in
+          playbooks/group_vars/idmservers/idm_objects.yml — change those in git
+          and run IdM Day 2 - Apply Identity as Code. idm_user_state is present,
+          disabled or absent. Groups may only be
+          {{ idm_self_service_groups | join(', ') }}. Got
+          username={{ idm_username }},
+          state={{ idm_user_state }},
+          groups={{ idm_user_groups_list }}.
+        quiet: true
+
+    - name: Create or update the user
+      when: idm_user_state == 'present'
+      block:
+        - name: Ensure the user exists
+          redhat.rhel_idm.ipauser:
+            ipaadmin_password: "{{ idm_admin_password }}"
+            name: "{{ idm_username }}"
+            first: "{{ idm_first_name | default('', true) or idm_username }}"
+            last: "{{ idm_last_name | default('', true) or 'Sales Demos' }}"
+            shell: /bin/bash
+            password: "{{ idm_user_password }}"
+            update_password: on_create
+            sshpubkey: "{{ (idm_user_ssh_keys[idm_username] | default([]) | map('trim') | list) or omit }}"
+          no_log: true
+
+        # First: IdM checks the expiry below against this group's policy.
+        - name: Put the user in the accounts group
+          redhat.rhel_idm.ipagroup:
+            ipaadmin_password: "{{ idm_admin_password }}"
+            name: "{{ idm_accounts_group }}"
+            user: ["{{ idm_username }}"]
+            action: member
+
+        - name: Push the password's expiry out, so the user can sign in
+          redhat.rhel_idm.ipauser:
+            ipaadmin_password: "{{ idm_admin_password }}"
+            name: "{{ idm_username }}"
+            passwordexpiration: "{{ idm_user_password_expiration }}"
+
+        - name: Enable the user, if it was disabled
+          redhat.rhel_idm.ipauser:
+            ipaadmin_password: "{{ idm_admin_password }}"
+            name: "{{ idm_username }}"
+            state: enabled
+
+        - name: Add the user to the chosen self-service groups
+          redhat.rhel_idm.ipagroup:
+            ipaadmin_password: "{{ idm_admin_password }}"
+            name: "{{ item }}"
+            user: ["{{ idm_username }}"]
+            action: member
+          loop: "{{ idm_user_groups_list }}"
+
+        - name: Take the user out of the self-service groups not chosen
+          redhat.rhel_idm.ipagroup:
+            ipaadmin_password: "{{ idm_admin_password }}"
+            name: "{{ item }}"
+            user: ["{{ idm_username }}"]
+            action: member
+            state: absent
+          loop: "{{ idm_self_service_groups | difference(idm_user_groups_list) }}"
+
+    - name: Disable the user
+      when: idm_user_state == 'disabled'
+      redhat.rhel_idm.ipauser:
+        ipaadmin_password: "{{ idm_admin_password }}"
+        name: "{{ idm_username }}"
+        state: disabled
+
+    - name: Delete the user
+      when: idm_user_state == 'absent'
+      redhat.rhel_idm.ipauser:
+        ipaadmin_password: "{{ idm_admin_password }}"
+        name: "{{ idm_username }}"
+        state: absent
+
+    - name: Ask IdM itself what it now holds for the user
+      ansible.builtin.shell: |
+        set -o pipefail
+        kinit admin >/dev/null
+        if ipa user-show "{{ idm_username }}" --all --raw > /tmp/.idm_user_$$ 2>/dev/null; then
+          echo "exists locked=$(sed -n 's/^ *nsaccountlock: //p' /tmp/.idm_user_$$)"
+          sed -n 's/^ *memberof: cn=\([^,]*\),cn=groups,.*/group \1/p' /tmp/.idm_user_$$
+        else
+          echo "absent"
+        fi
+        rm -f /tmp/.idm_user_$$
+        kdestroy
+      args:
+        stdin: "{{ idm_admin_password }}"
+        executable: /bin/bash
+      register: idm_user_now
+      changed_when: false
+      no_log: true
+
+    - name: Fail unless IdM holds what was asked
+      vars:
+        _lines: "{{ idm_user_now.stdout_lines }}"
+        _groups: "{{ _lines | select('match', '^group ') | map('regex_replace', '^group ', '') | list }}"
+      ansible.builtin.assert:
+        that: >-
+          (idm_user_state == 'absent' and _lines == ['absent'])
+          or (idm_user_state == 'disabled' and 'exists locked=TRUE' in _lines)
+          or (idm_user_state == 'present' and 'exists locked=FALSE' in _lines
+              and (idm_self_service_groups | intersect(_groups) | sort) == (idm_user_groups_list | sort))
+        fail_msg: "Asked for {{ idm_username }} {{ idm_user_state }} {{ idm_user_groups_list }}; IdM says {{ _lines }}"
+        success_msg: "{{ idm_username }}: {{ _lines | join(', ') }}"

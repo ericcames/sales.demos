@@ -32,3 +32,19 @@ idm_vm_size_tier: medium
 # value rather than installing IdM with it.
 idm_admin_password: "{{ env_secrets[aap_env_name].idm_admin_password | default('not-configured', true) }}"
 idm_dm_password: "{{ env_secrets[aap_env_name].idm_dm_password | default('not-configured', true) }}"
+
+# IdM AS CODE (#1006). The one password every IdM user gets at creation, for
+# config.yml to fill the "Sales Demos - IdM Users" credential; not-configured
+# when the vault has none, and idm_config.yml refuses that value.
+idm_user_password: "{{ env_secrets[aap_env_name].idm_user_password | default('not-configured', true) }}"
+
+# SSH PUBLIC KEYS FROM THE SE'S OWN ENVIRONMENT (Eric, #1006). config.yml runs
+# on the SE's laptop, so this resolves there: their ~/.ssh/*.pub, attached to
+# the IdM user named after their login. local.yml can add keys for others
+# with idm_user_ssh_keys_extra. Rendered into the IdM job templates'
+# extra_vars; public keys only. playbooks/group_vars/idmservers/main.yml
+# computes the same for a laptop run of the playbooks.
+idm_user_ssh_keys: >-
+  {{ {lookup('ansible.builtin.env', 'USER'):
+      query('ansible.builtin.file', *query('ansible.builtin.fileglob', lookup('ansible.builtin.env', 'HOME') ~ '/.ssh/*.pub'))}
+     | combine(idm_user_ssh_keys_extra | default({}), list_merge='append_rp') }}

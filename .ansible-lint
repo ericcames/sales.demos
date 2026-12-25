@@ -154,6 +154,15 @@ mock_modules:
   - ansible.windows.win_updates
   - ansible.windows.win_uri
   - ansible.windows.win_user
+  # IdM as code (#1006): playbooks/idm_config.yml and idm_manage_user.yml.
+  # Certified, so not installed in CI, the same as the ipaserver role below.
+  - redhat.rhel_idm.ipagroup
+  - redhat.rhel_idm.ipahbacrule
+  - redhat.rhel_idm.ipahostgroup
+  - redhat.rhel_idm.ipapwpolicy
+  - redhat.rhel_idm.ipasudocmd
+  - redhat.rhel_idm.ipasudorule
+  - redhat.rhel_idm.ipauser
 
 mock_roles:
   - infra.aap_configuration.dispatch

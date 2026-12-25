@@ -41,3 +41,10 @@ demo_ssh_public_key: "ssh-rsa CHANGEME"
 # the demo: the window is "weekends only" there, and a zone already past
 # Friday midnight lets `Policy as Code - Change Window` run on screen.
 # policy_change_window_timezone: "America/Phoenix"
+
+# IdM SSH keys (#1006). config.yml attaches YOUR ~/.ssh/*.pub to the IdM user
+# named after your laptop login ($USER). To add keys for other people, map
+# their IdM username to a list of public keys; they are appended.
+# idm_user_ssh_keys_extra:
+#   mlowcher:
+#     - "ssh-ed25519 AAAA... mlowcher@example"
