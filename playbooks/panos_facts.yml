@@ -1,0 +1,69 @@
+---
+# panos_facts.yml — what is this firewall, and what is it letting through?
+# Changes nothing. Ported from Mark Lowcher's get_system_info_formatted.yml:
+# https://gitlab.com/mlowcher/panos, with the zones and rules added. Issue #981.
+
+- name: Palo Alto — gather facts from the firewall
+  hosts: panos
+  gather_facts: false
+
+  tasks:
+    - name: Read the firewall
+      paloaltonetworks.panos.panos_facts:
+        provider: "{{ panos_provider }}"
+        gather_subset: [system, session]
+
+    - name: Read the zones
+      paloaltonetworks.panos.panos_zone:
+        provider: "{{ panos_provider }}"
+        state: gathered
+        gathered_filter: "*"
+      register: panos_zones
+
+    - name: Read the security rules
+      paloaltonetworks.panos.panos_security_rule:
+        provider: "{{ panos_provider }}"
+        state: gathered
+        gathered_filter: "*"
+      register: panos_rules
+
+    - name: Read how often each rule was used
+      paloaltonetworks.panos.panos_op:
+        provider: "{{ panos_provider }}"
+        cmd_is_xml: true
+        cmd: >-
+          <show><rule-hit-count><vsys><vsys-name><entry name='vsys1'><rule-base>
+          <entry name='security'><rules><all/></rules></entry>
+          </rule-base></entry></vsys-name></vsys></rule-hit-count></show>
+      register: panos_hits
+      changed_when: false
+
+    - name: Show the firewall
+      ansible.builtin.debug:
+        msg:
+          - "Name:     {{ ansible_facts.net_hostname }}"
+          - "Model:    {{ ansible_facts.net_model }}"
+          - "Version:  {{ ansible_facts.net_version }}"
+          - "Serial:   {{ ansible_facts.net_serial }}"
+          - "Uptime:   {{ ansible_facts.net_uptime }}"
+          - "Sessions: {{ ansible_facts.net_session_usage }} of {{ ansible_facts.net_session_max }}"
+
+    - name: Show the zones
+      ansible.builtin.debug:
+        msg: "{{ item.zone }}: {{ item.interface | default([], true) | join(', ') | default('no cards', true) }}"
+      loop: "{{ panos_zones.gathered }}"
+      loop_control:
+        label: "{{ item.zone }}"
+
+    # In the order the firewall tries them. Anything no rule allows is dropped.
+    - name: Show the security rules
+      vars:
+        _hits: "{{ (panos_hits.stdout_xml | regex_findall('<entry name=.' ~ item.rule_name ~ '.>.*?<hit-count>([0-9]+)', multiline=true)) }}"
+      ansible.builtin.debug:
+        msg: >-
+          {{ item.action }} {{ item.source_zone | join(', ') }} to {{ item.destination_zone | join(', ') }},
+          {{ item.service | join(', ') }}{{ ', disabled' if item.disabled | default(false, true) else '' }},
+          used {{ _hits | first | default('unknown', true) }} times
+      loop: "{{ panos_rules.gathered }}"
+      loop_control:
+        label: "{{ item.rule_name }}"
