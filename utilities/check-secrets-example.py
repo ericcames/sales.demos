@@ -94,6 +94,11 @@ NOT_A_VAULT_KEY = {
         "AAP HOST VARIABLES of the BIG-IP, written by register_hosts.yml like web_url "
         "above and read by the f5_*.yml plays (#956). Addresses and names, not credentials.",
     ),
+    **dict.fromkeys(
+        ("outside_host", "outside_private", "outside_gateway", "inside_private", "server_private"),
+        "AAP HOST VARIABLES of the Palo Alto firewall, written by register_hosts.yml "
+        "and read by the panos_*.yml plays (#980). Addresses and names, not credentials.",
+    ),
     "target_env": (
         "supplied per run, never stored: `-e target_env=<env>` on the CLI and an "
         "extra_var on every job template. playbooks/tasks/assert_target_environment.yml "

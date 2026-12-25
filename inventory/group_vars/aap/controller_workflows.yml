@@ -1134,3 +1134,106 @@ controller_workflows_all:
             type: job_template
             organization:
               name: "IT Service Automation"
+
+  # -------------------------------------------------------------------
+  # PALO ALTO DAY 1 (#980). One line, unlike F5: the web server has no public
+  # address, so AAP cannot reach it until the firewall passes its SSH.
+  # -------------------------------------------------------------------
+  - name: "Palo Alto Day 1 - 0 Workflow"
+    description: >-
+      Build a web app behind a Palo Alto firewall on AWS, then open it with one
+      rule. Ends by proving the app answers and a port with no rule does not.
+      Takes about 25 minutes. The firewall is billed by the hour.
+    organization: "IT Service Automation"
+    labels:
+      - panos
+      - day-1
+      - aws
+    destroy_current_nodes: true
+    inventory: "Sales Demo VMs"
+    survey_enabled: true
+    survey_spec:
+      name: ""
+      description: "Say who may open the firewall admin page"
+      spec:
+        - question_name: Who may open the firewall admin page
+          question_description: >-
+            One IPv4 address, besides AAP. Filled in with the address of the
+            laptop that last ran config.yml. If you are somewhere else, look
+            yours up at https://checkip.amazonaws.com. Leave it empty to let
+            only AAP in.
+          variable: firewall_admin_from
+          type: text
+          required: false
+          default: "{{ my_address | default('') }}"
+          min: 0
+          max: 15
+
+    related:
+      workflow_nodes:
+        - identifier: provision
+          unified_job_template:
+            name: "Palo Alto Day 1 - 1 Provision"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: password
+
+        - identifier: password
+          unified_job_template:
+            name: "Palo Alto Day 1 - 2 Set Admin Password"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: network
+
+        - identifier: network
+          unified_job_template:
+            name: "Palo Alto Day 1 - 3 Connect Networks"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: register
+
+        - identifier: register
+          unified_job_template:
+            name: "Linux Day 1 - 2 Register"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: configure
+
+        - identifier: configure
+          unified_job_template:
+            name: "Linux Day 1 - 3 Configure"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: app_rule
+
+        - identifier: app_rule
+          unified_job_template:
+            name: "Palo Alto Day 1 - 4 App Rule"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: check
+
+        - identifier: check
+          unified_job_template:
+            name: "Palo Alto Day 1 - 5 Check"
+            type: job_template
+            organization:
+              name: "IT Service Automation"

@@ -1,0 +1,25 @@
+---
+# ============================================================================
+# group_vars/panos — how the playbooks reach the Palo Alto firewall, and what
+# they call things on it (#980). The panos group holds the firewall that
+# provision_vm.yml registers.
+#
+# Its modules talk to the firewall's API from the job itself, so the connection
+# is local. outside_*, inside_private and server_private are host variables from
+# Terraform.
+# ============================================================================
+ansible_connection: local
+ansible_python_interpreter: "{{ ansible_playbook_python }}"
+
+panos_provider:
+  ip_address: "{{ ansible_host }}"
+  username: admin
+  password: "{{ panos_admin_password }}"
+
+panos_outside_zone: outside
+panos_inside_zone: inside
+panos_router: default
+
+# Every port here is forwarded to the web server, but only a security rule lets
+# traffic through. So opening a port is one rule, and nothing else.
+panos_forwarded_ports: [22, 80, 443, 8080]

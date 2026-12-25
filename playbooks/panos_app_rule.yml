@@ -1,0 +1,49 @@
+---
+# panos_app_rule.yml — open or close the web app on the firewall. Issue #980.
+# One security rule, because panos_network.yml already forwards the port.
+#
+#   state     present (default) opens it, absent closes it
+#   app_port  80 (default), 443 or 8080
+
+- name: Palo Alto — open or close the web app
+  hosts: panos
+  gather_facts: false
+
+  vars:
+    panos_app_port: "{{ app_port | default(80, true) | int }}"
+    panos_state: "{{ state | default('present', true) }}"
+
+  tasks:
+    - name: Check the inputs
+      ansible.builtin.assert:
+        that:
+          - panos_state in ['present', 'absent']
+          - panos_app_port | int in panos_forwarded_ports
+          - panos_app_port | int != 22
+        fail_msg: "state is present or absent, and app_port is 80, 443 or 8080."
+        quiet: true
+
+    - name: Open or close the app with one rule
+      paloaltonetworks.panos.panos_security_rule:
+        provider: "{{ panos_provider }}"
+        rule_name: "web-app-{{ panos_app_port }}"
+        description: "The demo web app, published by Ansible Automation Platform"
+        source_zone: ["{{ panos_outside_zone }}"]
+        destination_zone: ["{{ panos_inside_zone }}"]
+        destination_ip: ["{{ outside_private }}"]
+        application: ["any"]
+        service: ["tcp-{{ panos_app_port }}"]
+        action: allow
+        log_end: true
+        state: "{{ panos_state }}"
+
+    - name: Commit
+      ansible.builtin.include_tasks: tasks/panos_commit.yml
+      vars:
+        panos_commit_why: "web app on port {{ panos_app_port }} {{ panos_state }}"
+
+    - name: Say what changed
+      ansible.builtin.debug:
+        msg: >-
+          Port {{ panos_app_port }} is {{ 'open' if panos_state == 'present' else 'blocked' }}:
+          http://{{ outside_host }}{{ '' if panos_app_port | int == 80 else ':' ~ panos_app_port }}

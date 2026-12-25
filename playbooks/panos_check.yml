@@ -1,0 +1,35 @@
+---
+# panos_check.yml — prove from outside that the app answers through the firewall
+# and that a port without a rule does not. Issue #980.
+
+- name: Palo Alto — check what the firewall lets through
+  hosts: panos
+  gather_facts: false
+
+  tasks:
+    - name: Open the app the way a visitor does
+      ansible.builtin.uri:
+        url: "http://{{ outside_host }}/"
+        return_content: true
+        timeout: 10
+      register: panos_app
+      until: panos_app is succeeded
+      retries: 12
+      delay: 5
+
+    # AWS lets this port in and the firewall forwards it, so only the missing
+    # security rule stops it.
+    - name: Try a port that has no rule
+      ansible.builtin.wait_for:
+        host: "{{ outside_host }}"
+        port: 8080
+        timeout: 8
+      register: panos_blocked
+      failed_when: panos_blocked is not failed
+
+    - name: Say what was proven
+      ansible.builtin.debug:
+        msg:
+          - "Open:    http://{{ outside_host }} answered {{ panos_app.status }} through the firewall."
+          - "Blocked: port 8080 on the same address does not answer."
+          - "Admin:   {{ admin_url }}"
