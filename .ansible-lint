@@ -110,12 +110,15 @@ mock_modules:
   - f5networks.f5_modules.bigip_virtual_server
   - f5networks.f5_modules.bigip_wait
   # The Palo Alto demo (#980, playbooks/panos_*.yml).
+  - paloaltonetworks.panos.panos_address_group
   - paloaltonetworks.panos.panos_commit_firewall
   - paloaltonetworks.panos.panos_facts
   - paloaltonetworks.panos.panos_import
   - paloaltonetworks.panos.panos_interface
+  - paloaltonetworks.panos.panos_match_rule
   - paloaltonetworks.panos.panos_nat_rule2
   - paloaltonetworks.panos.panos_op
+  - paloaltonetworks.panos.panos_registered_ip
   - paloaltonetworks.panos.panos_security_rule
   - paloaltonetworks.panos.panos_service_object
   - paloaltonetworks.panos.panos_static_route

@@ -222,16 +222,19 @@
             state: disabled
           failed_when: false
 
-        - name: Disable the event stream activation (if any)
+        - name: Disable the event stream activations (if any)
           ansible.eda.rulebook_activation:
             controller_host: "{{ _eda_host }}"
             controller_username: "{{ aap_username }}"
             controller_password: "{{ aap_password }}"
             validate_certs: false
-            name: "{{ eda_external_activation_name }}"
+            name: "{{ item.name }}"
             organization: "IT Service Automation"
             state: disabled
           failed_when: false
+          loop: "{{ eda_event_stream_activations }}"
+          loop_control:
+            label: "{{ item.name }}"
 
         - name: Create or update the EDA project
           ansible.eda.project:
@@ -370,16 +373,16 @@
                 forward_events: true
                 state: present
 
-            - name: Create the event stream activation
+            - name: Create the event stream activations
               ansible.eda.rulebook_activation:
                 controller_host: "{{ _eda_host }}"
                 controller_username: "{{ aap_username }}"
                 controller_password: "{{ aap_password }}"
                 validate_certs: false
-                name: "{{ eda_external_activation_name }}"
+                name: "{{ item.name }}"
                 project: "{{ eda_project_name }}"
                 organization: "IT Service Automation"
-                rulebook: drift_remediation.yml
+                rulebook: "{{ item.rulebook }}"
                 decision_environment: "{{ eda_decision_environment }}"
                 eda_credentials:
                   - "{{ eda_controller_credential_name }}"
@@ -387,16 +390,22 @@
                   - event_stream: "{{ eda_event_stream_name }}"
                     source_index: 0
                 state: present
+              loop: "{{ eda_event_stream_activations }}"
+              loop_control:
+                label: "{{ item.name }}"
 
-            - name: Enable the event stream activation
+            - name: Enable the event stream activations
               ansible.eda.rulebook_activation:
                 controller_host: "{{ _eda_host }}"
                 controller_username: "{{ aap_username }}"
                 controller_password: "{{ aap_password }}"
                 validate_certs: false
-                name: "{{ eda_external_activation_name }}"
+                name: "{{ item.name }}"
                 organization: "IT Service Automation"
                 state: enabled
+              loop: "{{ eda_event_stream_activations }}"
+              loop_control:
+                label: "{{ item.name }}"
 
         # Checked last, so a failed sync still leaves the activation running on
         # the rulebook it had instead of switched off.

@@ -1,0 +1,29 @@
+---
+# ===========================================================================
+# block_attacker.yml — block an address on the Palo Alto firewall when an alert
+# names it (#983).
+#
+# Shares the drift demo's event stream; config.yml swaps it in for the source
+# below. Each rulebook ignores the other's events: this one needs
+# alert == "attack". The playbook, not this rule, decides whether an address may
+# be blocked, so a launch by hand gets the same checks.
+# ===========================================================================
+
+- name: Listen for attack alerts
+  hosts: all
+  sources:
+    - ansible.eda.webhook:
+        host: 0.0.0.0
+        port: 5000
+
+  rules:
+    - name: Block the address the alert names
+      condition: event.payload.alert == "attack"
+      action:
+        run_job_template:
+          name: "Palo Alto Day 2 - Block an Attacker"
+          organization: "IT Service Automation"
+          job_args:
+            extra_vars:
+              attacker_ip: "{{ event.payload.source_ip | default('') }}"
+              attack_reason: "{{ event.payload.reason | default('No reason given') }}"

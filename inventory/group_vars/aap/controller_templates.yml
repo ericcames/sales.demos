@@ -2888,6 +2888,90 @@ controller_templates_all:
       - "Sales Demos - Network Backups"
     limit: panos
 
+  - name: "Palo Alto Day 2 - Raise an Attack Alert"
+    description: "Send the alert a security tool would send. Event-Driven Ansible catches it and blocks the address."
+    labels:
+      - panos
+      - day-2
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Sales Demo VMs"
+    project: "Sales Demos"
+    playbook: playbooks/panos_raise_alert.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    credentials:
+      - "Sales Demos - Controller"
+      - "Sales Demos - EDA Event Stream"
+    limit: panos
+    survey_enabled: true
+    survey_spec:
+      name: ""
+      description: "Who is attacking?"
+      spec:
+        - question_name: Address
+          question_description: "One public IPv4 address. The default belongs to nobody."
+          variable: attacker_ip
+          type: text
+          required: true
+          default: 203.0.113.66
+          min: 7
+          max: 15
+        - question_name: What it did
+          question_description: "Shown in the log of the job that blocks it."
+          variable: attack_reason
+          type: text
+          required: true
+          default: 500 failed logins in one minute
+          min: 3
+          max: 200
+
+  - name: "Palo Alto Day 2 - Block an Attacker"
+    description: "Drop all traffic from one address, in seconds. Launched by Event-Driven Ansible; refuses the addresses of AAP and the presenter."
+    labels:
+      - panos
+      - day-2
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Sales Demo VMs"
+    project: "Sales Demos"
+    playbook: playbooks/panos_block_address.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    credentials:
+      - "Sales Demos - Palo Alto"
+    limit: panos
+    # Event-Driven Ansible sends attacker_ip and attack_reason.
+    ask_variables_on_launch: true
+
+  - name: "Palo Alto Day 2 - Unblock an Address"
+    description: "Let a blocked address in again."
+    labels:
+      - panos
+      - day-2
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Sales Demo VMs"
+    project: "Sales Demos"
+    playbook: playbooks/panos_block_address.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    credentials:
+      - "Sales Demos - Palo Alto"
+    limit: panos
+    extra_vars:
+      state: absent
+    survey_enabled: true
+    survey_spec:
+      name: ""
+      description: "Which address to unblock"
+      spec:
+        - question_name: Address
+          question_description: "One public IPv4 address. The default belongs to nobody."
+          variable: attacker_ip
+          type: text
+          required: true
+          default: 203.0.113.66
+          min: 7
+          max: 15
+
   - name: "Palo Alto Day 1 - Teardown"
     description: "Destroy the firewall and its web server on AWS, and deregister them."
     labels:

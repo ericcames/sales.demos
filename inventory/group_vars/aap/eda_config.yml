@@ -32,5 +32,12 @@ eda_project_scm_branch: "{{ sales_demos_branch | default('main', true) }}"
 eda_event_stream_name: "Sales Demos - Drift Reports"
 eda_event_stream_credential_name: "Sales Demos - Drift Reports Token"
 eda_external_activation_name: "Sales Demos - Drift Remediation (event stream)"
+# Every rulebook that listens to the event stream. Each sees every event and
+# acts only on its own kind (#983).
+eda_event_stream_activations:
+  - name: "{{ eda_external_activation_name }}"
+    rulebook: drift_remediation.yml
+  - name: "Sales Demos - Block an Attacker"
+    rulebook: block_attacker.yml
 eda_event_stream_token: "{{ env_secrets[aap_env_name].eda_event_stream_token | default('', true) }}"
 eda_event_stream_enabled: "{{ eda_event_stream_token | length > 0 and 'CHANGEME' not in eda_event_stream_token }}"

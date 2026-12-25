@@ -24,6 +24,9 @@ panos_router: default
 # traffic through. So opening a port is one rule, and nothing else.
 panos_forwarded_ports: [22, 80, 443, 8080]
 
+# The tag, address group and rule that drop an attacker's traffic (#983).
+panos_blocked: blocked-by-aap
+
 # Where configurations are saved (#984). Private, because they hold password
 # hashes. A fork points this at its own repository. Without a deploy key, nothing
 # is saved and everything else still works.
