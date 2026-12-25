@@ -48,16 +48,27 @@
   delay: 5
   changed_when: false
 
+# Not panos_export: its file includes changes nobody has committed yet, so AAP's
+# own pending rule looked like a manual change (measured 2026-12-24).
 - name: Read the firewall's running configuration
-  paloaltonetworks.panos.panos_export:
+  paloaltonetworks.panos.panos_op:
     provider: "{{ panos_provider }}"
-    category: configuration
-    filename: "{{ panos_work }}/now.xml"
-  register: panos_export
-  until: panos_export is succeeded
+    cmd_is_xml: true
+    cmd: "<show><config><running/></config></show>"
+  register: panos_running
+  until: panos_running is succeeded
   retries: 3
   delay: 10
   changed_when: false
+  no_log: true
+
+- name: Write it down
+  ansible.builtin.copy:
+    dest: "{{ panos_work }}/now.xml"
+    content: "{{ panos_running.stdout_xml }}"
+    mode: "0600"
+  changed_when: false
+  no_log: true
 
 - name: Put one setting on each line
   ansible.builtin.command:

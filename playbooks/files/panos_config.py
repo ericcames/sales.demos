@@ -110,7 +110,9 @@ def diff(old, new):
 
 def main():
     if len(sys.argv) == 3 and sys.argv[1] == "tidy":
-        tree = ET.parse(sys.argv[2])
+        root = ET.parse(sys.argv[2]).getroot()
+        # An API answer wraps the configuration in <response><result>.
+        tree = ET.ElementTree(root if root.tag == "config" else root.find("./result/config"))
         ET.indent(tree)
         tree.write(sys.argv[2], encoding="unicode")
         with open(sys.argv[2], "a", encoding="utf-8") as f:

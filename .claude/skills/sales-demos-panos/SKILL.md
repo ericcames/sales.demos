@@ -76,7 +76,8 @@ Every change AAP commits is saved to the private repository
 differs from the last backup was done by hand.
 
 1. In the admin page, change something, such as a security rule's action, and
-   **commit it**. Until it is committed, it is not running and does not show.
+   **commit it**. Until it is committed it is not running and does not show, and
+   AAP's next commit would include it as if it were AAP's own.
 2. Launch `Palo Alto Day 2 - 0 Undo a Manual Change`. The first step lists what
    changed. Password hashes and keys are never shown.
 3. Approve it in AAP. The backup goes back and the last step proves they match.
