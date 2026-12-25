@@ -57,3 +57,11 @@ idm_user_ssh_keys: >-
   {{ {lookup('ansible.builtin.env', 'USER'):
       query('ansible.builtin.file', *query('ansible.builtin.fileglob', lookup('ansible.builtin.env', 'HOME') ~ '/.ssh/*.pub'))}
      | combine(idm_user_ssh_keys_extra | default({}), list_merge='append_rp') }}
+
+# AAP SIGN-IN THROUGH IdM (#1010). Read by playbooks/idm_link_aap.yml; its
+# gateway play runs on localhost and reads these through hostvars.
+idm_base_dn: "{{ idm_domain.split('.') | map('regex_replace', '^', 'dc=') | join(',') }}"
+idm_aap_bind_account: aap-gateway
+idm_aap_authenticator_name: "IdM ({{ idm_domain }})"
+idm_aap_developers_team: "Sales Demos - Developers"
+idm_aap_organization: "IT Service Automation"

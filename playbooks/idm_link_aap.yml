@@ -1,0 +1,272 @@
+---
+# ===========================================================================
+# idm_link_aap.yml — sign in to AAP with an IdM account (#1010, IdM plan
+# Phase 4). Run as "IdM Day 2 - Link AAP Login".
+#
+# IdM groups decide what an IdM user gets in AAP:
+#   aap-admins      superuser
+#   aap-auditors    Platform Auditor (read-only)
+#   aap-dev-leads   Team Admin of "Sales Demos - Developers" (#247)
+#   aap-developers  member of "Sales Demos - Developers" (#247)
+# The local authenticator and the local admin are never touched.
+#
+# PLAY 1, ON THE IdM SERVER:
+#   - The LDAP certificate gets the idm-ldap Service's cluster name as a
+#     second name, because that is the only way the gateway can reach IdM,
+#     and hostname verification stays on. Red Hat's procedure for a server
+#     reached under another name: a host and an ldap/ service principal for
+#     the alias, managed by the IdM host, then a certmonger resubmit with
+#     both names. Renewals keep both. Measured on #1010.
+#   - The system account AAP binds with, aap-gateway: read-only, not a
+#     person, not admin.
+#
+# NO STORED BIND PASSWORD. Every run mints a new one, sets it on the system
+# account, and writes it into the authenticator in the same run, so nothing
+# is in the vault and a rerun rotates it. The same shape as the AO MCP
+# token, where the credential is the deliverable (CLAUDE.md).
+#
+# PLAY 2, AGAINST THE GATEWAY (ansible.platform, delegated to the EE): the authenticator, the
+# Developers team, and the four maps.
+#
+# PREREQUISITE: the gateway must trust IdM's CA, or every IdM login fails
+# the TLS check. That is playbooks/idm_aap_trust.yml, laptop-only, because
+# it restarts AAP (#1010). This playbook does not check it, so a login test
+# is part of verifying a new environment.
+# ===========================================================================
+
+- name: Prepare IdM for AAP sign-in
+  hosts: "{{ idm_group | default('idmservers') }}"
+  become: true
+  gather_facts: false
+
+  vars:
+    idm_ldap_alias: "idm-ldap.{{ idm_identity_namespace }}.svc.cluster.local"
+
+  tasks:
+    - name: Assert the inputs are present
+      ansible.builtin.assert:
+        that:
+          - idm_admin_password | length >= 8
+          - idm_admin_password != 'not-configured'
+          - idm_identity_namespace is match('^sales-demos-identity-[a-z0-9-]+$')
+        fail_msg: >-
+          Needs idm_admin_password (the "Sales Demos - IdM" credential, or the
+          vault on a laptop) and identity_namespace
+          (sales-demos-identity-<env>), which the job template passes.
+        quiet: true
+
+    - name: Give the LDAP certificate the Service's cluster name too
+      # Idempotent: each step checks first and says CHANGED only when it
+      # did something. The password goes in on stdin.
+      ansible.builtin.shell: |
+        set -o pipefail
+        kinit admin >/dev/null
+        alias={{ idm_ldap_alias }}
+        fqdn={{ idm_server_fqdn }}
+        if ! ipa host-show "$alias" >/dev/null 2>&1; then
+          ipa host-add "$alias" --force >/dev/null && echo "CHANGED host"
+        fi
+        if ! ipa host-show "$alias" --raw | grep -q "managedby: fqdn=$fqdn,"; then
+          ipa host-add-managedby "$alias" --hosts="$fqdn" >/dev/null && echo "CHANGED managedby"
+        fi
+        if ! ipa service-show "ldap/$alias" >/dev/null 2>&1; then
+          ipa service-add "ldap/$alias" --force >/dev/null && echo "CHANGED service"
+        fi
+        if ! ipa service-show "ldap/$alias" --raw | grep -q "managedby: fqdn=$fqdn,"; then
+          ipa service-add-host "ldap/$alias" --hosts="$fqdn" >/dev/null && echo "CHANGED service-host"
+        fi
+        kdestroy
+        id=$(getcert list -d /etc/dirsrv/slapd-{{ idm_realm | replace('.', '-') }} -n Server-Cert \
+             | sed -n "s/^Request ID '\(.*\)':/\1/p")
+        if ! getcert list -i "$id" | grep -q "dns: .*$alias"; then
+          getcert resubmit -i "$id" -D "$fqdn" -D "$alias" -w >/dev/null && echo "CHANGED resubmit"
+          sleep 5
+        fi
+        getcert list -i "$id" | sed -n 's/^\t\(status\|dns\): /\1 /p'
+      args:
+        stdin: "{{ idm_admin_password }}"
+        executable: /bin/bash
+      register: idm_san
+      changed_when: "'CHANGED' in idm_san.stdout"
+      no_log: true
+
+    - name: Fail unless certmonger holds a certificate with both names
+      ansible.builtin.assert:
+        that:
+          - "'status MONITORING' in idm_san.stdout_lines"
+          - idm_san.stdout_lines | select('match', '^dns .*' ~ (idm_ldap_alias | regex_escape)) | list | length == 1
+        fail_msg: "The LDAP certificate was not re-issued with {{ idm_ldap_alias }}: {{ idm_san.stdout_lines }}"
+        success_msg: "{{ idm_san.stdout_lines | select('match', '^(status|dns) ') | list }}"
+
+    - name: Mint this run's bind password
+      ansible.builtin.set_fact:
+        idm_bind_password: >-
+          {{ lookup('ansible.builtin.password', '/dev/null', chars=['ascii_letters', 'digits'], length=32) }}
+      no_log: true
+
+    # privileged: a password set by an administrator is otherwise born
+    # expired, and AAP's bind would fail.
+    - name: Ensure the system account AAP binds with
+      redhat.rhel_idm.ipasysaccount:
+        ipaadmin_password: "{{ idm_admin_password }}"
+        name: "{{ idm_aap_bind_account }}"
+        description: "AAP platform gateway: reads users and groups for sign-in (#1010)."
+        privileged: true
+        password: "{{ idm_bind_password }}"
+        update_password: always
+      no_log: true
+
+    - name: Prove the system account can read group membership
+      ansible.builtin.shell: |
+        set -o pipefail
+        ldapsearch -LLL -H ldaps://{{ idm_server_fqdn }} \
+          -D "uid={{ idm_aap_bind_account }},cn=sysaccounts,cn=etc,{{ idm_base_dn }}" -y /dev/stdin \
+          -b "cn=groups,cn=accounts,{{ idm_base_dn }}" "(cn=aap-admins)" member | grep -c '^member:'
+      args:
+        stdin: "{{ idm_bind_password }}"
+        # -y reads the whole file, so a trailing newline would be part of
+        # the password.
+        stdin_add_newline: false
+        executable: /bin/bash
+      register: idm_bind_check
+      changed_when: false
+      no_log: true
+
+    - name: Fail unless the bind worked and saw the superusers
+      ansible.builtin.assert:
+        that: idm_bind_check.stdout | int == idm_superusers | length
+        fail_msg: "Bound as {{ idm_aap_bind_account }} but saw {{ idm_bind_check.stdout }} aap-admins members, expected {{ idm_superusers | length }}."
+        success_msg: "{{ idm_aap_bind_account }} binds and sees {{ idm_bind_check.stdout }} aap-admins members."
+
+- name: Configure the AAP gateway to sign in through IdM
+  # On the IdM host, each task delegated to the EE: a job template limited
+  # to idmservers would match no localhost play.
+  hosts: "{{ idm_group | default('idmservers') }}"
+  gather_facts: false
+  become: false
+
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    _idm: "{{ hostvars[inventory_hostname] }}"
+    _gw:
+      aap_hostname: "https://{{ aap_hostname }}"
+      aap_username: "{{ aap_username | default('admin') }}"
+      aap_password: "{{ aap_password }}"
+      aap_validate_certs: "{{ aap_validate_certs | default(false) | bool }}"
+    _base: "{{ _idm.idm_base_dn }}"
+    _group_dn: "cn=%s,cn=groups,cn=accounts,{{ _base }}"
+
+  tasks:
+    - name: Talk to the gateway from the execution environment
+      delegate_to: localhost
+      run_once: true
+      block:
+        - name: Assert the AAP connection is present
+          ansible.builtin.assert:
+            that:
+              - aap_hostname | default('') | length > 0
+              - aap_password | default('') | length > 0
+            fail_msg: >-
+              Needs aap_hostname (the job template passes it) and aap_password
+              (the Env Secrets credential, or the vault on a laptop).
+            quiet: true
+
+        - name: Ensure the IdM LDAP authenticator
+          ansible.platform.authenticator:
+            name: "{{ _idm.idm_aap_authenticator_name }}"
+            type: ansible_base.authentication.authenticator_plugins.ldap
+            enabled: true
+            create_objects: true
+            remove_users: false
+            # After the local authenticator, which keeps order 1.
+            order: 10
+            configuration:
+              SERVER_URI:
+                - "ldaps://idm-ldap.{{ _idm.idm_identity_namespace }}.svc.cluster.local:636"
+              BIND_DN: "uid={{ _idm.idm_aap_bind_account }},cn=sysaccounts,cn=etc,{{ _base }}"
+              BIND_PASSWORD: "{{ _idm.idm_bind_password }}"
+              START_TLS: false
+              USER_DN_TEMPLATE: "uid=%(user)s,cn=users,cn=accounts,{{ _base }}"
+              USER_ATTR_MAP:
+                first_name: givenName
+                last_name: sn
+                email: mail
+              GROUP_TYPE: MemberDNGroupType
+              GROUP_TYPE_PARAMS:
+                name_attr: cn
+                member_attr: member
+              GROUP_SEARCH:
+                - "cn=groups,cn=accounts,{{ _base }}"
+                - SCOPE_SUBTREE
+                - "(objectClass=groupOfNames)"
+            state: present
+            aap_hostname: "{{ _gw.aap_hostname }}"
+            aap_username: "{{ _gw.aap_username }}"
+            aap_password: "{{ _gw.aap_password }}"
+            aap_validate_certs: "{{ _gw.aap_validate_certs }}"
+          no_log: true
+
+        - name: Ensure the Developers team (#247)
+          ansible.platform.team:
+            name: "{{ _idm.idm_aap_developers_team }}"
+            description: "Developers who launch, not edit (#247). Membership comes from IdM."
+            organization: "{{ _idm.idm_aap_organization }}"
+            state: present
+            aap_hostname: "{{ _gw.aap_hostname }}"
+            aap_username: "{{ _gw.aap_username }}"
+            aap_password: "{{ _gw.aap_password }}"
+            aap_validate_certs: "{{ _gw.aap_validate_certs }}"
+
+        # revoke: true, so leaving the IdM group takes the access away at the
+        # next sign-in. That is the point of the demo.
+        - name: Map IdM groups to AAP access
+          ansible.platform.authenticator_map:
+            name: "{{ item.name }}"
+            authenticator: "{{ _idm.idm_aap_authenticator_name }}"
+            map_type: "{{ item.map_type }}"
+            role: "{{ item.role | default(omit) }}"
+            team: "{{ item.team | default(omit) }}"
+            organization: "{{ item.organization | default(omit) }}"
+            revoke: true
+            order: "{{ item.order }}"
+            triggers:
+              groups:
+                has_or:
+                  - "{{ _group_dn | format(item.group) }}"
+            state: present
+            aap_hostname: "{{ _gw.aap_hostname }}"
+            aap_username: "{{ _gw.aap_username }}"
+            aap_password: "{{ _gw.aap_password }}"
+            aap_validate_certs: "{{ _gw.aap_validate_certs }}"
+          loop:
+            - name: "IdM aap-admins - superuser"
+              group: aap-admins
+              map_type: is_superuser
+              order: 10
+            - name: "IdM aap-auditors - Platform Auditor"
+              group: aap-auditors
+              map_type: role
+              role: Platform Auditor
+              order: 20
+            - name: "IdM aap-dev-leads - Developers team admin"
+              group: aap-dev-leads
+              map_type: role
+              role: Team Admin
+              team: "{{ _idm.idm_aap_developers_team }}"
+              organization: "{{ _idm.idm_aap_organization }}"
+              order: 30
+            - name: "IdM aap-developers - Developers team member"
+              group: aap-developers
+              map_type: team
+              role: Team Member
+              team: "{{ _idm.idm_aap_developers_team }}"
+              organization: "{{ _idm.idm_aap_organization }}"
+              order: 40
+          loop_control:
+            label: "{{ item.name }}"
+
+        - name: Say what was linked
+          ansible.builtin.debug:
+            msg:
+              - "AAP sign-in through IdM: authenticator '{{ _idm.idm_aap_authenticator_name }}', bind password rotated."
+              - "IdM users now pick it on the AAP login page; the local admin login is unchanged."

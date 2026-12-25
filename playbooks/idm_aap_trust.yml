@@ -1,0 +1,216 @@
+---
+# ===========================================================================
+# idm_aap_trust.yml — make AAP trust IdM's CA (#1010, IdM plan Phase 4).
+#
+#   ./utilities/run-playbook.sh playbooks/idm_aap_trust.yml --limit sandbox \
+#     -e target_env=sandbox
+#
+# The gateway reaches IdM's LDAP over TLS with hostname verification on
+# (idm_link_aap.yml gives the certificate the Service's name). Without IdM's
+# CA in its trust, every IdM login fails "certificate verify failed".
+#
+# THE SUPPORTED WAY is spec.bundle_cacert_secret on the
+# AnsibleAutomationPlatform CR, naming a Secret with a bundle-ca.crt key.
+# The operators mount it under /etc/pki/ca-trust/source/anchors/ and run
+# update-ca-trust extract, so it ADDS to the system CAs rather than
+# replacing them; Galaxy, PAH and the internet keep working. Read from the
+# operator templates on #1010, then checked after the first run.
+#
+# IT RESTARTS AAP. The operators roll every component that mounts the
+# bundle, so AAP is unavailable for a few minutes and running jobs die.
+# That is why this is laptop-only and never a job template: it would
+# restart the controller running it. Check nobody is using AAP first.
+#
+# Idempotent: when the Secret already holds this CA and the CR already
+# names it, nothing changes and nothing restarts.
+#
+# The CA comes from the idm-ca ConfigMap that configure_idm_server.yml
+# fills from /etc/ipa/ca.crt on the server (#998), not from the network.
+#
+# AFTERWARDS it waits for the gateway, checks that every rulebook activation
+# that was running before is running again, and, if the IdM authenticator
+# exists (idm_link_aap.yml), signs in as the first superuser to prove it.
+# ===========================================================================
+
+- name: Make AAP trust IdM's CA
+  hosts: aap
+  gather_facts: false
+
+  vars:
+    _ns: "{{ aap_namespace | default('aap') }}"
+    _secret: sales-demos-bundle-ca
+    _gw: "https://{{ aap_hostname }}"
+    _k8s_env:
+      K8S_AUTH_HOST: "{{ openshift_api_url | default(lookup('ansible.builtin.env', 'K8S_AUTH_HOST'), true) }}"
+      K8S_AUTH_API_KEY: "{{ openshift_api_token | default(lookup('ansible.builtin.env', 'K8S_AUTH_API_KEY'), true) }}"
+      K8S_AUTH_VERIFY_SSL: "{{ openshift_validate_certs | default(false) | bool }}"
+    _api_auth: &api_auth
+      url_username: "{{ aap_username }}"
+      url_password: "{{ aap_password }}"
+      force_basic_auth: true
+      validate_certs: "{{ aap_validate_certs | default(false) | bool }}"
+
+  environment: "{{ _k8s_env }}"
+
+  tasks:
+    - name: Assert exactly one environment is targeted
+      ansible.builtin.include_tasks: tasks/assert_target_environment.yml
+
+    - name: Read IdM's CA from the cluster
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: ConfigMap
+        namespace: "{{ identity_namespace }}"
+        name: idm-ca
+      register: trust_ca_cm
+
+    - name: Fail unless the CA has been published
+      ansible.builtin.assert:
+        that:
+          - trust_ca_cm.resources | length == 1
+          - (trust_ca_cm.resources[0].data | default({}))['ca.crt'] | default('') is search('BEGIN CERTIFICATE')
+        fail_msg: >-
+          No IdM CA in the idm-ca ConfigMap in {{ identity_namespace }}. Build
+          and configure IdM first (IdM Day 1 - 0 Workflow); its configure step
+          publishes the CA.
+        quiet: true
+
+    - name: Read the AAP CR
+      kubernetes.core.k8s_info:
+        api_version: aap.ansible.com/v1alpha1
+        kind: AnsibleAutomationPlatform
+        namespace: "{{ _ns }}"
+        name: aap
+      register: trust_cr
+
+    # Another bundle already in place belongs to someone else; merging into it
+    # silently would be worse than stopping.
+    - name: Refuse to replace someone else's CA bundle
+      ansible.builtin.assert:
+        that: (trust_cr.resources[0].spec.bundle_cacert_secret | default('', true)) in ['', _secret]
+        fail_msg: >-
+          The AAP CR already names bundle_cacert_secret
+          {{ trust_cr.resources[0].spec.bundle_cacert_secret | default("") }}. Add IdM's CA
+          to that Secret's bundle-ca.crt by hand instead, or point it here.
+        quiet: true
+
+    - name: Note which rulebook activations are running now
+      ansible.builtin.uri:
+        url: "{{ _gw }}/api/eda/v1/activations/?page_size=200"
+        <<: *api_auth
+      register: trust_eda_before
+
+    - name: Put IdM's CA in the bundle Secret
+      kubernetes.core.k8s:
+        state: present
+        definition:
+          apiVersion: v1
+          kind: Secret
+          metadata:
+            name: "{{ _secret }}"
+            namespace: "{{ _ns }}"
+            labels:
+              app.kubernetes.io/managed-by: sales.demos
+          type: Opaque
+          stringData:
+            bundle-ca.crt: "{{ trust_ca_cm.resources[0].data['ca.crt'] }}"
+      register: trust_secret
+
+    - name: Point the AAP CR at it
+      kubernetes.core.k8s:
+        state: patched
+        api_version: aap.ansible.com/v1alpha1
+        kind: AnsibleAutomationPlatform
+        namespace: "{{ _ns }}"
+        name: aap
+        definition:
+          spec:
+            bundle_cacert_secret: "{{ _secret }}"
+      register: trust_patch
+
+    # The operators do not watch Secret content: a changed CA with an
+    # unchanged CR would otherwise sit unread until an unrelated restart.
+    - name: Restart the gateway if only the CA changed
+      when: trust_secret is changed and trust_patch is not changed
+      kubernetes.core.k8s:
+        state: patched
+        api_version: apps/v1
+        kind: Deployment
+        namespace: "{{ _ns }}"
+        name: aap-gateway
+        definition:
+          spec:
+            template:
+              metadata:
+                annotations:
+                  sales-demos/bundle-ca-sha: "{{ trust_ca_cm.resources[0].data['ca.crt'] | hash('sha256') }}"
+
+    - name: Wait for the gateway to mount the bundle and roll out
+      when: trust_secret is changed or trust_patch is changed
+      kubernetes.core.k8s_info:
+        api_version: apps/v1
+        kind: Deployment
+        namespace: "{{ _ns }}"
+        name: aap-gateway
+      register: trust_gw_deploy
+      retries: 60
+      delay: 20
+      until: >-
+        trust_gw_deploy.resources | length == 1
+        and (trust_gw_deploy.resources[0].spec.template.spec.volumes | default([])
+             | selectattr('secret', 'defined') | map(attribute='secret.secretName') | list) is contains(_secret)
+        and (trust_gw_deploy.resources[0].status.updatedReplicas | default(0))
+            == (trust_gw_deploy.resources[0].status.replicas | default(-1))
+        and (trust_gw_deploy.resources[0].status.unavailableReplicas | default(0)) == 0
+
+    - name: Wait for the gateway to answer
+      ansible.builtin.uri:
+        url: "{{ _gw }}/api/gateway/v1/ping/"
+        validate_certs: "{{ aap_validate_certs | default(false) | bool }}"
+      register: trust_ping
+      retries: 60
+      delay: 10
+      until: trust_ping.status == 200 and (trust_ping.json.status | default('')) == 'good'
+
+    - name: Wait for every activation that was running to run again
+      ansible.builtin.uri:
+        url: "{{ _gw }}/api/eda/v1/activations/?page_size=200"
+        <<: *api_auth
+      register: trust_eda_after
+      vars:
+        _was: "{{ trust_eda_before.json.results | selectattr('status', 'eq', 'running') | map(attribute='name') | list }}"
+        _now: "{{ trust_eda_after.json.results | default([]) | selectattr('status', 'eq', 'running') | map(attribute='name') | list }}"
+      retries: 60
+      delay: 20
+      until: trust_eda_after.status == 200 and (_was | difference(_now) | length == 0)
+
+    - name: Look for the IdM authenticator
+      ansible.builtin.uri:
+        url: "{{ _gw }}/api/gateway/v1/authenticators/?type__icontains=ldap"
+        <<: *api_auth
+      register: trust_authn
+
+    - name: Sign in as the first IdM superuser
+      when: trust_authn.json.count | default(0) > 0
+      ansible.builtin.uri:
+        url: "{{ _gw }}/api/gateway/v1/me/"
+        url_username: "{{ hostvars[groups['idmservers'][0]].idm_superusers[0] | default('eames') if groups['idmservers'] | default([]) | length else 'eames' }}"
+        url_password: "{{ env_secrets[aap_env_name].idm_user_password }}"
+        force_basic_auth: true
+        validate_certs: "{{ aap_validate_certs | default(false) | bool }}"
+      register: trust_login
+      retries: 6
+      delay: 10
+      until: trust_login.status == 200
+      no_log: true
+
+    - name: Say what happened
+      ansible.builtin.debug:
+        msg:
+          - "Bundle Secret {{ _ns }}/{{ _secret }} {{ 'changed' if trust_secret is changed else 'unchanged' }}; CR {{ 'patched' if trust_patch is changed else 'already pointed at it' }}."
+          - >-
+            Rulebook activations running again:
+            {{ trust_eda_after.json.results | default([]) | selectattr('status', 'eq', 'running') | map(attribute='name') | list }}
+          - >-
+            {{ ('IdM sign-in: ' ~ trust_login.json.results[0].username ~ ' superuser=' ~ trust_login.json.results[0].is_superuser)
+               if trust_login.json is defined else 'No IdM authenticator yet: run IdM Day 2 - Link AAP Login, then sign in.' }}
