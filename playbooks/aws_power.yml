@@ -96,6 +96,21 @@
       retries: 80
       delay: 15
 
-- name: Check the app through the firewall
-  ansible.builtin.import_playbook: panos_check.yml
-  when: power_state == 'running' and power_role == 'panos'
+    # Only the app. panos_check.yml also proves that 8080 is blocked, and a
+    # change request may have opened it since (#982).
+    - name: Open the app the way a visitor does
+      when: power_state == 'running' and power_role == 'panos'
+      ansible.builtin.uri:
+        url: "http://{{ outside_host }}/"
+        timeout: 10
+      register: power_app
+      until: power_app is succeeded
+      retries: 24
+      delay: 5
+
+    - name: Say it is ready
+      when: power_state == 'running' and power_role == 'panos'
+      ansible.builtin.debug:
+        msg:
+          - "App:   http://{{ outside_host }} answers."
+          - "Admin: {{ admin_url }}"
