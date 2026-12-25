@@ -50,11 +50,20 @@
     # This guest's address on the identity network; provision_vm.yml registers
     # it as a host variable, empty when the VM was built without Join IdM.
     enroll_ip: "{{ secondary_ip | default('', true) }}"
-    enroll_fqdn: "{{ vm_name | default(inventory_hostname_short) }}.{{ enroll_domain }}"
+    # VM NAMES COME FROM ansible_host, NEVER vm_name (#1016). Provision
+    # publishes vm_name as a workflow artifact, and AAP hands artifacts to every
+    # later node as EXTRA VARS, which outrank host variables. Read here, vm_name
+    # named the first new VM on EVERY host, the IdM server included, and the
+    # guest was told to join itself. ansible_host is the VM's in-cluster DNS
+    # name, <vm>.<namespace>.svc.cluster.local, so its first label is the VM
+    # name; nothing publishes it as an artifact.
+    enroll_vm_name: "{{ ansible_host | default(inventory_hostname) | regex_replace('[.].*$', '') }}"
+    enroll_idm_fqdn: "{{ (enroll_idm.ansible_host | default(enroll_idm_host)) | regex_replace('[.].*$', '') }}.{{ enroll_domain }}"
+    enroll_fqdn: "{{ enroll_vm_name }}.{{ enroll_domain }}"
     # The role is the first part of the VM name (web-lnx-1), read from the name
     # rather than vm_role: vm_role is also a survey variable, and in a workflow
     # the survey answer would override the host's own.
-    enroll_role: "{{ vm_name | default(inventory_hostname_short) | regex_replace('-.*$', '') }}"
+    enroll_role: "{{ enroll_vm_name | regex_replace('-.*$', '') }}"
     enroll_hostgroup: "{{ (idm_guest_hostgroups | default({'web': 'webservers'})).get(enroll_role, '') }}"
 
     # What the checks expect, from idm_objects.yml through the IdM host.
@@ -150,7 +159,7 @@
         ipaclient_hostname: "{{ enroll_fqdn }}"
         ipaclient_domain: "{{ enroll_domain }}"
         ipaclient_realm: "{{ enroll_idm.idm_realm }}"
-        ipaclient_servers: ["{{ enroll_idm.idm_server_fqdn }}"]
+        ipaclient_servers: ["{{ enroll_idm_fqdn }}"]
         ipaclient_configure_dns_resolver: true
         ipaclient_dns_servers: ["{{ enroll_idm.secondary_ip }}"]
         ipaclient_force_join: "{{ enroll_joined.rc != 0 }}"
