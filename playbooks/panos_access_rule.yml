@@ -1,0 +1,34 @@
+---
+# panos_access_rule.yml — add the rule a change request asked for, or remove it
+# again with state=absent. Issue #982.
+#
+#   access_from, access_port  see tasks/panos_access_match.yml
+#   access_reason             kept on the rule, for the next person who asks
+
+- name: Palo Alto — add or remove an access rule
+  hosts: panos
+  gather_facts: false
+
+  tasks:
+    - name: Check the request
+      ansible.builtin.include_tasks: tasks/panos_access_match.yml
+
+    - name: Add or remove the rule
+      paloaltonetworks.panos.panos_security_rule:
+        provider: "{{ panos_provider }}"
+        rule_name: "{{ access_rule }}"
+        description: "{{ access_reason | default('No reason given', true) }} (AAP workflow {{ awx_workflow_job_id | default('none') }})"
+        source_zone: ["{{ panos_outside_zone }}"]
+        destination_zone: ["{{ panos_inside_zone }}"]
+        source_ip: ["{{ access_from }}"]
+        destination_ip: ["{{ outside_private }}"]
+        application: ["any"]
+        service: ["tcp-{{ access_port }}"]
+        action: allow
+        log_end: true
+        state: "{{ state | default('present', true) }}"
+
+    - name: Commit
+      ansible.builtin.include_tasks: tasks/panos_commit.yml
+      vars:
+        panos_commit_why: "{{ access_rule }} {{ state | default('present', true) }}"

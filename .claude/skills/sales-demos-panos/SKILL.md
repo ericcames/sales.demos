@@ -46,16 +46,32 @@ it until the firewall passes its SSH.
 already in AAP's `linuxweb` group, so they would try it and fail until
 `3 Connect Networks` is done.
 
-`Palo Alto Day 1 - 4 App Rule` also works on its own. It adds the one rule that
+`Palo Alto Day 1 - 5 App Rule` also works on its own. It adds the one rule that
 opens the app. Launch it with `state: absent` to close the app again.
 
 To show Ansible reading the firewall before it changes anything, launch
 `Palo Alto Day 2 - Gather Facts`. It prints the version, sessions, zones, and
 every rule with how often it was used.
 
+## Handle a firewall change request
+
+Launch `Palo Alto Day 2 - 0 Firewall Change Request`, then approve it in AAP.
+
+| Variable | Values | Default |
+|---|---|---|
+| `access_from` | one IPv4 address, or `any` | `any` |
+| `access_port` | `8080`, `443`, `80` | `8080` |
+| `access_reason` | text, kept on the rule | the monitoring team's request |
+
+Before asking for approval it checks whether a rule already allows the access.
+If one does, the first step names it and the workflow stops there, in red. Port
+`80` shows this. The defaults open the server's status page on 8080.
+
+To show it again, launch `Palo Alto Day 2 - Remove Access` with the same answers.
+
 ## Verify
 
-The last step, `Palo Alto Day 1 - 5 Check`, opens the app through the firewall
+The last step, `Palo Alto Day 1 - 6 Check`, opens the app through the firewall
 and proves port 8080, which has no rule, does not answer. Check it yourself too:
 
 ```bash

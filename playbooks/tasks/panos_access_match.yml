@@ -1,0 +1,39 @@
+---
+# ============================================================================
+# tasks/panos_access_match.yml — check a request, then ask the firewall which
+# rule decides it today (#982). Sets access_allowed, access_match, access_rule,
+# access_url and access_who. No matching rule is not an error: the firewall then
+# drops the traffic.
+#
+#   access_from  one IPv4 address, or any
+#   access_port  80, 443 or 8080
+# ============================================================================
+- name: Check the request
+  ansible.builtin.assert:
+    that:
+      - access_from is match('^(any|[0-9]{1,3}([.][0-9]{1,3}){3})$')
+      - access_port | int in panos_forwarded_ports
+      - access_port | int != 22
+    fail_msg: "access_from is one IPv4 address or any, and access_port is 80, 443 or 8080."
+    quiet: true
+
+- name: Ask the firewall what it would do
+  paloaltonetworks.panos.panos_match_rule:
+    provider: "{{ panos_provider }}"
+    source_zone: "{{ panos_outside_zone }}"
+    destination_zone: "{{ panos_inside_zone }}"
+    source_ip: "{{ '0.0.0.0' if access_from == 'any' else access_from }}"
+    destination_ip: "{{ outside_private }}"
+    destination_port: "{{ access_port | int }}"
+    protocol: "6"
+  register: access_match
+  failed_when:
+    - access_match is failed
+    - "'matched' not in access_match.msg | default('') | lower"
+
+- name: Work out the answer
+  ansible.builtin.set_fact:
+    access_allowed: "{{ (access_match.rule | default({}, true)).action | default('deny') == 'allow' }}"
+    access_rule: "access-{{ access_port }}-from-{{ access_from }}"
+    access_who: "{{ 'anyone' if access_from == 'any' else access_from }}"
+    access_url: "{{ 'https' if access_port | int == 443 else 'http' }}://{{ outside_host }}:{{ access_port }}/"

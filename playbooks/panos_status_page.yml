@@ -1,0 +1,53 @@
+---
+# panos_status_page.yml — put a status page on port 8080 of the web server behind
+# the firewall. Issue #982. The firewall does not let anyone reach it yet: that
+# is the access the change request story asks for.
+
+- name: Palo Alto — add a status page behind the firewall
+  hosts: linuxweb
+  gather_facts: false
+  become: true
+
+  tasks:
+    - name: Skip servers that are not behind the firewall
+      ansible.builtin.meta: end_host
+      when: vm_role | default('') != 'panos'
+
+    - name: Create the page's folder
+      ansible.builtin.file:
+        path: /var/www/status
+        state: directory
+        mode: "0755"
+
+    - name: Write the page
+      ansible.builtin.copy:
+        dest: /var/www/status/index.html
+        mode: "0644"
+        content: |
+          <!doctype html><html lang="en"><meta charset="utf-8"><title>Server status</title>
+          <body style="font-family:sans-serif;margin:3rem"><h1>Server status: OK</h1>
+          <p>You are seeing this because a firewall rule allows port 8080.</p></body></html>
+
+    - name: Serve it on port 8080
+      ansible.builtin.copy:
+        dest: /etc/httpd/conf.d/status.conf
+        mode: "0644"
+        content: |
+          Listen 8080
+          <VirtualHost *:8080>
+            DocumentRoot /var/www/status
+          </VirtualHost>
+      notify: Restart the web server
+
+    - name: Open the port on the server's own firewall
+      ansible.posix.firewalld:
+        port: 8080/tcp
+        state: enabled
+        permanent: true
+        immediate: true
+
+  handlers:
+    - name: Restart the web server
+      ansible.builtin.service:
+        name: httpd
+        state: restarted

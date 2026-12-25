@@ -1,0 +1,31 @@
+---
+# panos_access_request.yml — is this access already allowed? Changes nothing.
+# Issue #982. The matching comes from Mark Lowcher's match_firewall_rule.yml:
+# https://gitlab.com/mlowcher/panos
+#
+# It fails when access is already allowed. That is how a workflow stops before
+# asking anyone to approve a change nobody needs.
+
+- name: Palo Alto — check a firewall change request
+  hosts: panos
+  gather_facts: false
+
+  tasks:
+    - name: Ask the firewall
+      ansible.builtin.include_tasks: tasks/panos_access_match.yml
+
+    - name: Stop if it is already allowed
+      ansible.builtin.assert:
+        that: not access_allowed
+        fail_msg: >-
+          Nothing to change. The rule "{{ access_match.rule.name | default('') }}" already allows
+          {{ access_who }} to reach port {{ access_port }}.
+        success_msg: "No rule lets {{ access_who }} reach port {{ access_port }} today, so this needs a new one."
+
+    - name: Show the approver what is being asked for
+      ansible.builtin.debug:
+        msg:
+          - "From:   {{ access_who }}"
+          - "To:     {{ outside_host }}, port {{ access_port }}"
+          - "Why:    {{ access_reason | default('not given', true) }}"
+          - "Change: one new rule, {{ access_rule }}"

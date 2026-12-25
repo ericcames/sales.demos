@@ -2673,7 +2673,22 @@ controller_templates_all:
       - "Sales Demos - Palo Alto"
     limit: panos
 
-  - name: "Palo Alto Day 1 - 4 App Rule"
+  - name: "Palo Alto Day 1 - 4 Status Page"
+    description: "Add a status page on port 8080 of the web server. The firewall keeps it closed."
+    labels:
+      - panos
+      - day-1
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Sales Demo VMs"
+    project: "Sales Demos"
+    playbook: playbooks/panos_status_page.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    credentials:
+      - "Sales Demos - Linux Machine"
+    limit: linuxweb
+
+  - name: "Palo Alto Day 1 - 5 App Rule"
     description: "Open the web app on the firewall with one security rule, or close it with state=absent."
     labels:
       - panos
@@ -2690,7 +2705,7 @@ controller_templates_all:
     # So a workflow can pass state and app_port.
     ask_variables_on_launch: true
 
-  - name: "Palo Alto Day 1 - 5 Check"
+  - name: "Palo Alto Day 1 - 6 Check"
     description: "Prove the app answers through the firewall and a port with no rule does not. Changes nothing."
     labels:
       - panos
@@ -2721,6 +2736,101 @@ controller_templates_all:
     credentials:
       - "Sales Demos - Palo Alto"
     limit: panos
+
+  - name: "Palo Alto Day 2 - 1 Check Request"
+    description: "Ask the firewall whether the access is already allowed. If it is, say which rule and stop. Changes nothing."
+    labels:
+      - panos
+      - day-2
+      - read-only
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Sales Demo VMs"
+    project: "Sales Demos"
+    playbook: playbooks/panos_access_request.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    credentials:
+      - "Sales Demos - Palo Alto"
+    limit: panos
+    # So the workflow can pass the request.
+    ask_variables_on_launch: true
+
+  - name: "Palo Alto Day 2 - 2 Add Rule"
+    description: "Add the approved rule to the firewall, with the reason on it."
+    labels:
+      - panos
+      - day-2
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Sales Demo VMs"
+    project: "Sales Demos"
+    playbook: playbooks/panos_access_rule.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    credentials:
+      - "Sales Demos - Palo Alto"
+    limit: panos
+    # So the workflow can pass the request.
+    ask_variables_on_launch: true
+
+  - name: "Palo Alto Day 2 - 3 Prove Access"
+    description: "Prove the new access works. Changes nothing."
+    labels:
+      - panos
+      - day-2
+      - read-only
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Sales Demo VMs"
+    project: "Sales Demos"
+    playbook: playbooks/panos_access_check.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    credentials:
+      - "Sales Demos - Palo Alto"
+    limit: panos
+    # So the workflow can pass the request.
+    ask_variables_on_launch: true
+
+  - name: "Palo Alto Day 2 - Remove Access"
+    description: "Remove a rule that a change request added."
+    labels:
+      - panos
+      - day-2
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Sales Demo VMs"
+    project: "Sales Demos"
+    playbook: playbooks/panos_access_rule.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    credentials:
+      - "Sales Demos - Palo Alto"
+    limit: panos
+    extra_vars:
+      state: absent
+    survey_enabled: true
+    survey_spec:
+      name: ""
+      description: "Which access to remove"
+      spec:
+        - question_name: Who needs access
+          question_description: "One IPv4 address, or any for everyone."
+          variable: access_from
+          type: text
+          required: true
+          default: any
+          min: 3
+          max: 15
+        - question_name: Port
+          question_description: >-
+            8080 is the server's status page. 80 is the web app, which is
+            usually open already.
+          variable: access_port
+          type: multiplechoice
+          required: true
+          default: "8080"
+          choices:
+            - "8080"
+            - "443"
+            - "80"
 
   - name: "Palo Alto Day 1 - Teardown"
     description: "Destroy the firewall and its web server on AWS, and deregister them."

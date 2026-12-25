@@ -99,6 +99,11 @@ NOT_A_VAULT_KEY = {
         "AAP HOST VARIABLES of the Palo Alto firewall, written by register_hosts.yml "
         "and read by the panos_*.yml plays (#980). Addresses and names, not credentials.",
     ),
+    **dict.fromkeys(
+        ("access_from", "access_port"),
+        "asked by the survey on `Palo Alto Day 2 - 0 Firewall Change Request` and "
+        "checked in tasks/panos_access_match.yml (#982). Who and which port, not credentials.",
+    ),
     "target_env": (
         "supplied per run, never stored: `-e target_env=<env>` on the CLI and an "
         "extra_var on every job template. playbooks/tasks/assert_target_environment.yml "
