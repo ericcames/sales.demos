@@ -123,6 +123,9 @@ mock_modules:
   - paloaltonetworks.panos.panos_service_object
   - paloaltonetworks.panos.panos_static_route
   - paloaltonetworks.panos.panos_zone
+  # Stopping and starting servers on AWS (#1004, playbooks/aws_power.yml).
+  - amazon.aws.ec2_instance
+  - amazon.aws.ec2_instance_info
   # Guest configuration (Phase 4, playbooks/run_demo.yml).
   - ansible.posix.firewalld
   # Agentic drift remediation (#665, playbooks/remediate_selinux.yml).

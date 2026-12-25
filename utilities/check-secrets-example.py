@@ -110,6 +110,11 @@ NOT_A_VAULT_KEY = {
         "asked by the survey on `Palo Alto Day 2 - Raise an Attack Alert`, or sent by "
         "rulebooks/block_attacker.yml (#983). An address and a sentence, not credentials.",
     ),
+    **dict.fromkeys(
+        ("power_role", "power_state"),
+        "set on `Palo Alto Day 1 - Stop` and `- Start`, and checked in "
+        "playbooks/aws_power.yml (#1004). Which servers, on or off, not credentials.",
+    ),
     "env_name": (
         "an AAP HOST VARIABLE, written by register_hosts.yml like web_url above. The "
         "panos backup tasks name the backup file after it (#984). Not a credential."

@@ -9,7 +9,8 @@ Runs `Palo Alto Day 1 - 0 Workflow`. The firewall steps build on Mark Lowcher's
 [panos](https://gitlab.com/mlowcher/panos) playbooks.
 
 **This costs money every hour**: the firewall licence, its instance, and a web
-server. Confirm with the user before launching, and tear it down afterwards.
+server. Confirm with the user before launching, and stop it or tear it down
+afterwards.
 
 ## Preflight Check
 
@@ -128,7 +129,20 @@ curl -s -m 10 http://<outside_host>:8080/ || echo blocked
 in to the admin page as `admin`. Its certificate is self-signed, so a browser
 warns first.
 
+## Stop overnight, start again
+
+`Palo Alto Day 1 - Stop` runs every evening (6 PM and 10 PM Phoenix time on
+sandbox, 6 PM on demo). Working late? Turn off the 6 PM schedule in AAP. Stopped,
+only the disks and the two fixed addresses are billed.
+
+Nothing starts it for you. Before a demo, launch `Palo Alto Day 1 - Start`. It
+finishes when the app answers, about three minutes later, and every address is the
+same as before. Rules survive a stop. Addresses blocked by the attacker story do
+not, so each demo starts with none blocked.
+
 ## Remove
 
-Launch `Palo Alto Day 1 - Teardown`. On sandbox the nightly AWS teardown (6:30 PM
-and 10:30 PM Phoenix time) removes it too, so do not start a demo just before it.
+Launch `Palo Alto Day 1 - Teardown`. The nightly teardowns never remove it.
+
+Its Terraform state is in the OpenShift cluster, so remove it before that cluster
+expires. After that, nothing here can delete it.

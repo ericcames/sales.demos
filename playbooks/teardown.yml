@@ -67,6 +67,9 @@
     # real farm could carry that name. Manual launches leave this false and
     # remove exactly the vm_role they are given, as before.
     teardown_all_roles: "{{ all_roles | default(false) | bool }}"
+    # Roles an all_roles sweep leaves alone (#1004). Set only on a schedule that
+    # has a nightly stop beside it. Naming a role with vm_role still removes it.
+    teardown_keep_roles: "{{ keep_roles | default([]) }}"
 
     provision_aap_inventory: "{{ provision_inventory | default('Sales Demo VMs') }}"
     # The same two groups provision_vm.yml registers into.
@@ -257,7 +260,13 @@
              | map(attribute='tfstateSecretSuffix', default='')
              | select('match', '^' ~ (_state_prefix | regex_escape) ~ '[a-z][a-z0-9]{0,7}$')
              | map('regex_replace', '^' ~ (_state_prefix | regex_escape), '')
+             | difference(teardown_keep_roles)
              | unique | sort | list }}
+
+    - name: Report the roles this sweep keeps
+      when: teardown_all_roles | bool and teardown_keep_roles | length > 0
+      ansible.builtin.debug:
+        msg: "Kept if they exist: {{ teardown_keep_roles | join(', ') }}."
 
     - name: Report the roles about to be torn down
       when: teardown_all_roles | bool
