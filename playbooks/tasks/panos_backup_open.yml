@@ -1,0 +1,76 @@
+---
+# ============================================================================
+# tasks/panos_backup_open.yml — fetch the backups and the firewall's running
+# configuration into a private folder (#984). Sets panos_work, panos_saved and
+# panos_env. The caller removes the folder in an `always:` block.
+#
+#   saved.git/paloalto/<env>.xml   the last backup, if there is one
+#   now.xml                        the firewall as it is
+#
+# The files hold password hashes. Never print one.
+# ============================================================================
+- name: Make a private folder
+  ansible.builtin.tempfile:
+    state: directory
+    prefix: panos-
+  register: panos_dir
+  changed_when: false
+
+- name: Name the files
+  ansible.builtin.set_fact:
+    panos_work: "{{ panos_dir.path }}"
+    panos_saved: "{{ panos_dir.path }}/saved.git/paloalto/{{ env_name }}.xml"
+    panos_git_env:
+      GIT_SSH_COMMAND: >-
+        ssh -i {{ panos_dir.path }}/key -o IdentitiesOnly=yes
+        -o UserKnownHostsFile={{ panos_dir.path }}/known_hosts
+
+- name: Write the key and GitHub's own key
+  ansible.builtin.copy:
+    dest: "{{ panos_work }}/{{ item.name }}"
+    content: "{{ item.content }}"
+    mode: "0600"
+  loop:
+    - {name: key, content: "{{ network_backups_deploy_key | trim ~ '\n' }}"}
+    - {name: known_hosts, content: "github.com {{ network_backups_github_key }}\n"}
+  loop_control:
+    label: "{{ item.name }}"
+  changed_when: false
+  no_log: true
+
+- name: Fetch the backups
+  ansible.builtin.command:
+    argv: [git, clone, --quiet, --depth, "50", "{{ network_backups_repo }}", "{{ panos_work }}/saved.git"]
+  environment: "{{ panos_git_env }}"
+  register: panos_clone
+  until: panos_clone is succeeded
+  retries: 3
+  delay: 5
+  changed_when: false
+
+# Not panos_export: its file includes changes nobody has committed yet, so AAP's
+# own pending rule looked like a manual change (measured 2026-12-24).
+- name: Read the firewall's running configuration
+  paloaltonetworks.panos.panos_op:
+    provider: "{{ panos_provider }}"
+    cmd_is_xml: true
+    cmd: "<show><config><running/></config></show>"
+  register: panos_running
+  until: panos_running is succeeded
+  retries: 3
+  delay: 10
+  changed_when: false
+  no_log: true
+
+- name: Write it down
+  ansible.builtin.copy:
+    dest: "{{ panos_work }}/now.xml"
+    content: "{{ panos_running.stdout_xml }}"
+    mode: "0600"
+  changed_when: false
+  no_log: true
+
+- name: Put one setting on each line
+  ansible.builtin.command:
+    argv: ["{{ ansible_playbook_python }}", "{{ playbook_dir }}/files/panos_config.py", tidy, "{{ panos_work }}/now.xml"]
+  changed_when: false

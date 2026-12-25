@@ -1,0 +1,51 @@
+---
+# panos_restore.yml — put the firewall back to its last backup. Issue #984.
+# This replaces the whole configuration, so it undoes every change made since.
+
+- name: Palo Alto — restore the last backup
+  hosts: panos
+  gather_facts: false
+
+  tasks:
+    - name: Find the backup, and what restoring it will undo
+      ansible.builtin.include_tasks: tasks/panos_drift.yml
+
+    - name: Stop if this firewall has no backup
+      ansible.builtin.assert:
+        that: panos_has_backup | bool
+        fail_msg: "There is no backup of this firewall yet, so there is nothing to restore."
+        quiet: true
+
+    - name: Show what this will undo
+      ansible.builtin.debug:
+        var: panos_drift
+
+    - name: Restore
+      block:
+        - name: Fetch both configurations
+          ansible.builtin.include_tasks: tasks/panos_backup_open.yml
+
+        - name: Send the backup to the firewall
+          paloaltonetworks.panos.panos_import:
+            provider: "{{ panos_provider }}"
+            category: configuration
+            filename: "{{ panos_saved }}"
+      always:
+        - name: Remove the private folder
+          ansible.builtin.file:
+            path: "{{ panos_dir.path }}"
+            state: absent
+          when: panos_dir.path is defined
+          changed_when: false
+
+    - name: Load it
+      paloaltonetworks.panos.panos_op:
+        provider: "{{ panos_provider }}"
+        cmd_is_xml: true
+        cmd: "<load><config><from>{{ panos_saved | basename }}</from></config></load>"
+      changed_when: true
+
+    - name: Commit
+      ansible.builtin.include_tasks: tasks/panos_commit.yml
+      vars:
+        panos_commit_why: "restore the last backup"

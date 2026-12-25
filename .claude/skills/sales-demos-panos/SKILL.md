@@ -69,6 +69,31 @@ If one does, the first step names it and the workflow stops there, in red. Port
 
 To show it again, launch `Palo Alto Day 2 - Remove Access` with the same answers.
 
+## Undo a manual change
+
+Every change AAP commits is saved to the private repository
+`sales.demos-network-backups`, as a commit that says why. So anything that
+differs from the last backup was done by hand.
+
+1. In the admin page, change something, such as a security rule's action, and
+   **commit it**. Until it is committed it is not running and does not show, and
+   AAP's next commit would include it as if it were AAP's own.
+2. Launch `Palo Alto Day 2 - 0 Undo a Manual Change`. The first step lists what
+   changed. Password hashes and keys are never shown.
+3. Approve it in AAP. The backup goes back and the last step proves they match.
+
+If nothing changed, the first step says so and the workflow stops, in red.
+
+To keep a manual change instead, launch `Palo Alto Day 2 - Backup`. It becomes
+the new starting point.
+
+If AAP changes the firewall while a manual change is still there, it does not
+save a new backup, and its log says why. Undo or accept the manual change, then
+carry on. Undoing it then also undoes AAP's change, and the list shows both.
+
+This needs `network_backups_deploy_key` in the vault. Without it the firewall
+jobs work and skip the backup.
+
 ## Verify
 
 The last step, `Palo Alto Day 1 - 6 Check`, opens the app through the firewall

@@ -1,0 +1,47 @@
+---
+# ============================================================================
+# tasks/panos_drift.yml — how does the firewall differ from its last backup?
+# (#984) Changes nothing. Sets:
+#
+#   panos_has_backup   true when the last backup came from this firewall. Each
+#                      build is a new firewall, so an older backup does not count
+#   panos_drift        one line per difference, empty when they match
+# ============================================================================
+- name: Compare the firewall with its last backup
+  block:
+    - name: Fetch both configurations
+      ansible.builtin.include_tasks: tasks/panos_backup_open.yml
+
+    - name: Read the last backup's message
+      ansible.builtin.command:
+        argv: [git, log, "-1", "--format=%B", "--", "paloalto/{{ env_name }}.xml"]
+        chdir: "{{ panos_work }}/saved.git"
+      register: panos_last_backup
+      changed_when: false
+
+    - name: Is it a backup of this firewall?
+      ansible.builtin.set_fact:
+        panos_has_backup: "{{ ('Firewall: ' ~ inventory_hostname) in panos_last_backup.stdout_lines }}"
+
+    - name: Find the differences
+      when: panos_has_backup | bool
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - "{{ playbook_dir }}/files/panos_config.py"
+          - diff
+          - "{{ panos_saved }}"
+          - "{{ panos_work }}/now.xml"
+      register: panos_differences
+      changed_when: false
+
+    - name: Keep the list
+      ansible.builtin.set_fact:
+        panos_drift: "{{ panos_differences.stdout_lines | default([]) }}"
+  always:
+    - name: Remove the private folder
+      ansible.builtin.file:
+        path: "{{ panos_dir.path }}"
+        state: absent
+      when: panos_dir.path is defined
+      changed_when: false

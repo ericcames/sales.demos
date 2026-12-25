@@ -1337,3 +1337,61 @@ controller_workflows_all:
             type: job_template
             organization:
               name: "IT Service Automation"
+
+  # -------------------------------------------------------------------
+  # PALO ALTO DAY 2 (#984) — somebody changed the firewall by hand.
+  # The first compare fails when nothing changed, so nobody is asked to approve
+  # nothing. The last one fails if the restore left anything different.
+  # -------------------------------------------------------------------
+  - name: "Palo Alto Day 2 - 0 Undo a Manual Change"
+    description: >-
+      Show what changed on the firewall since its last backup, wait for an
+      approval, put the backup back, and prove they match again.
+    organization: "IT Service Automation"
+    labels:
+      - panos
+      - day-2
+    destroy_current_nodes: true
+    inventory: "Sales Demo VMs"
+    related:
+      workflow_nodes:
+        - identifier: compare
+          unified_job_template:
+            name: "Palo Alto Day 2 - Compare with Backup"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: approve
+
+        - identifier: approve
+          unified_job_template:
+            name: "Firewall Restore Approval"
+            type: workflow_approval
+            timeout: 3600
+            description: >-
+              The firewall no longer matches its backup. The compare job's log
+              lists every difference. Approve to undo all of them.
+          related:
+            success_nodes:
+              - identifier: restore
+
+        - identifier: restore
+          unified_job_template:
+            name: "Palo Alto Day 2 - Restore Backup"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: prove
+
+        - identifier: prove
+          extra_data:
+            expect: none
+          unified_job_template:
+            name: "Palo Alto Day 2 - Compare with Backup"
+            type: job_template
+            organization:
+              name: "IT Service Automation"

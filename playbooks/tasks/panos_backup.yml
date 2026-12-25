@@ -1,0 +1,56 @@
+---
+# ============================================================================
+# tasks/panos_backup.yml — save the running configuration as a commit (#984).
+# Input: panos_backup_why, the commit message. An unchanged firewall adds no
+# commit.
+# ============================================================================
+- name: Back up the firewall
+  block:
+    - name: Fetch both configurations
+      ansible.builtin.include_tasks: tasks/panos_backup_open.yml
+
+    - name: Create the folder, the first time
+      ansible.builtin.file:
+        path: "{{ panos_saved | dirname }}"
+        state: directory
+        mode: "0700"
+      changed_when: false
+
+    - name: Put the new one in place
+      ansible.builtin.copy:
+        src: "{{ panos_work }}/now.xml"
+        dest: "{{ panos_saved }}"
+        mode: "0600"
+      diff: false
+      changed_when: false
+
+    # Git decides whether anything changed: the copy above also reports a change
+    # when only the file's permissions differ, as they do inside AAP.
+    #
+    # The firewall's name is in the message, so a later comparison can tell that
+    # the backup came from this firewall and not one torn down since.
+    - name: Commit and push it
+      ansible.builtin.shell:
+        cmd: |
+          set -e
+          git add paloalto
+          if git diff --cached --quiet; then echo unchanged; exit 0; fi
+          git -c user.name="Ansible Automation Platform" -c user.email="aap@sales-demos.invalid" \
+            commit --quiet -F - <<'MESSAGE'
+          {{ panos_backup_why }}
+
+          Firewall: {{ inventory_hostname }}
+          AAP job: {{ awx_job_id | default('none, run from a laptop') }}
+          MESSAGE
+          git push --quiet
+        chdir: "{{ panos_work }}/saved.git"
+      environment: "{{ panos_git_env }}"
+      register: panos_saved_now
+      changed_when: panos_saved_now.stdout != 'unchanged'
+  always:
+    - name: Remove the private folder
+      ansible.builtin.file:
+        path: "{{ panos_dir.path }}"
+        state: absent
+      when: panos_dir.path is defined
+      changed_when: false

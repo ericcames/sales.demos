@@ -2656,6 +2656,7 @@ controller_templates_all:
       # admin logs in with our SSH key until the password is set.
       - "Sales Demos - Linux Machine"
       - "Sales Demos - Palo Alto"
+      - "Sales Demos - Network Backups"
     limit: panos
 
   - name: "Palo Alto Day 1 - 3 Connect Networks"
@@ -2671,6 +2672,7 @@ controller_templates_all:
     execution_environment: "Sales Demos - OCP Virt EE"
     credentials:
       - "Sales Demos - Palo Alto"
+      - "Sales Demos - Network Backups"
     limit: panos
 
   - name: "Palo Alto Day 1 - 4 Status Page"
@@ -2701,6 +2703,7 @@ controller_templates_all:
     execution_environment: "Sales Demos - OCP Virt EE"
     credentials:
       - "Sales Demos - Palo Alto"
+      - "Sales Demos - Network Backups"
     limit: panos
     # So a workflow can pass state and app_port.
     ask_variables_on_launch: true
@@ -2768,6 +2771,7 @@ controller_templates_all:
     execution_environment: "Sales Demos - OCP Virt EE"
     credentials:
       - "Sales Demos - Palo Alto"
+      - "Sales Demos - Network Backups"
     limit: panos
     # So the workflow can pass the request.
     ask_variables_on_launch: true
@@ -2803,6 +2807,7 @@ controller_templates_all:
     execution_environment: "Sales Demos - OCP Virt EE"
     credentials:
       - "Sales Demos - Palo Alto"
+      - "Sales Demos - Network Backups"
     limit: panos
     extra_vars:
       state: absent
@@ -2831,6 +2836,57 @@ controller_templates_all:
             - "8080"
             - "443"
             - "80"
+
+  - name: "Palo Alto Day 2 - Backup"
+    description: "Save the firewall's configuration to the private backup repository. AAP's own changes are saved without this."
+    labels:
+      - panos
+      - day-2
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Sales Demo VMs"
+    project: "Sales Demos"
+    playbook: playbooks/panos_backup.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    credentials:
+      - "Sales Demos - Palo Alto"
+      - "Sales Demos - Network Backups"
+    limit: panos
+
+  - name: "Palo Alto Day 2 - Compare with Backup"
+    description: "Show what has changed on the firewall since its last backup. Changes nothing."
+    labels:
+      - panos
+      - day-2
+      - read-only
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Sales Demo VMs"
+    project: "Sales Demos"
+    playbook: playbooks/panos_compare.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    credentials:
+      - "Sales Demos - Palo Alto"
+      - "Sales Demos - Network Backups"
+    limit: panos
+    # So the workflow can say what to expect.
+    ask_variables_on_launch: true
+
+  - name: "Palo Alto Day 2 - Restore Backup"
+    description: "Put the firewall back to its last backup. Undoes every change made since."
+    labels:
+      - panos
+      - day-2
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Sales Demo VMs"
+    project: "Sales Demos"
+    playbook: playbooks/panos_restore.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    credentials:
+      - "Sales Demos - Palo Alto"
+      - "Sales Demos - Network Backups"
+    limit: panos
 
   - name: "Palo Alto Day 1 - Teardown"
     description: "Destroy the firewall and its web server on AWS, and deregister them."
