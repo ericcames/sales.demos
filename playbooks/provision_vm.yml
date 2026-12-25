@@ -45,6 +45,17 @@
     provision_vm_role: "{{ vm_role | default('web') }}"
     provision_vm_count: "{{ vm_count | default(1) | int }}"
 
+    # --- Secondary network (#990) --------------------------------------------
+    # A second NIC on a layer-2 network with a static IP, for IdM and the guests
+    # that join it. OCP Virt only. secondary_ips takes a list, or a
+    # comma-separated string so an AAP survey text field can carry it. Both
+    # empty (the default) builds exactly the VM it always did.
+    provision_secondary_network: "{{ secondary_network | default('', true) | trim }}"
+    provision_secondary_ips: >-
+      {{ (secondary_ips | default([], true)
+          if secondary_ips | default([], true) is not string
+          else secondary_ips.split(',')) | map('trim') | select | list }}
+
     # THE NAME FORMULA, SECOND COPY. terraform/ocpvirt/locals.tf owns it; this
     # predicts the same names because the budget check below has to run BEFORE
     # terraform does, and Terraform's outputs do not exist yet.
@@ -67,7 +78,13 @@
     # --- AAP inventory the new hosts land in --------------------------------
     provision_aap_inventory: "{{ provision_inventory | default('Sales Demo VMs') }}"
     provision_windows_group: windemo
-    provision_linux_group: linuxweb
+    # IdM SERVERS GET THEIR OWN GROUP (#990). linuxweb is the WEB group in
+    # practice: linux_compliance_scan.yml and remediate_selinux.yml run against
+    # all of it, configure_linux_vm.yml defaults to it, and group_vars/f5 makes
+    # every member an F5 pool member. An IdM server in there would get the demo
+    # httpd config on top of its own web UI and join a load-balancer pool.
+    # Templated on the role, so teardown deregisters from the same group.
+    provision_linux_group: "{{ 'idmservers' if provision_vm_role == 'idm' else 'linuxweb' }}"
 
     # --- AAP, from connection.yml or an AAP Controller credential -----------
     provision_aap_host: >-
@@ -158,6 +175,26 @@
           vm_count={{ provision_vm_count }}. name_suffix must be lowercase
           alphanumeric; vm_role must be 1-8 lowercase alphanumeric characters
           starting with a letter; vm_count must be 1 or 2.
+        quiet: true
+
+    - name: Assert the secondary network inputs agree
+      # Mirrors terraform/ocpvirt's secondary_network guard, so a mismatch fails
+      # here in seconds instead of inside terraform (#990).
+      when: provision_secondary_network | length > 0 or provision_secondary_ips | length > 0
+      ansible.builtin.assert:
+        that:
+          - provision_hypervisor == 'ocpvirt'
+          - provision_secondary_network is match('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$')
+          - provision_secondary_ips | length == provision_vm_count | int
+          - provision_secondary_ips | select('match', '^[0-9]{1,3}([.][0-9]{1,3}){3}/[0-9]{1,2}$') | list | length == provision_secondary_ips | length
+          - provision_secondary_ips | unique | length == provision_secondary_ips | length
+        fail_msg: >-
+          secondary_network and secondary_ips go together, OCP Virt only, with
+          one IPv4 address in CIDR form per VM, none repeated.
+          Got hypervisor={{ provision_hypervisor }},
+          secondary_network='{{ provision_secondary_network }}',
+          secondary_ips={{ provision_secondary_ips }},
+          vm_count={{ provision_vm_count }}.
         quiet: true
 
     # -------------------------------------------------------------------

@@ -146,6 +146,9 @@ mock_roles:
   # Registers the guest to the Red Hat CDN. The CNV rhel9 image has no
   # repositories, so nothing installs until this runs.
   - redhat.rhel_system_roles.rhc
+  # Installs Red Hat IdM (#990, playbooks/configure_idm_server.yml). Certified,
+  # so it is not installed in CI either.
+  - redhat.rhel_idm.ipaserver
 
 exclude_paths:
   - collections/ansible_collections/

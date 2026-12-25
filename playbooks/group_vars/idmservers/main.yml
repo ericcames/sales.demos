@@ -1,0 +1,31 @@
+---
+# ============================================================================
+# group_vars/idmservers — the Red Hat IdM server (#985, #990).
+#
+# provision_vm.yml registers vm_role=idm into this group rather than linuxweb,
+# which is the web group in practice: compliance scans, SELinux remediation and
+# the F5 pool all run against every member of linuxweb.
+#
+# NOT inventory/group_vars/aap/. Those reach the laptop-side `aap` hosts; the
+# IdM server is a guest in the AAP inventory, so its settings sit beside the
+# playbooks like group_vars/f5 and group_vars/panos.
+# ============================================================================
+
+# The lab domain, realm and directory names are not credentials. idm.lab is a
+# private name that never resolves outside the secondary network; IdM's own DNS
+# is authoritative for it there.
+idm_domain: idm.lab
+idm_realm: IDM.LAB
+
+# The server's FQDN is its VM name in the IdM domain, e.g. idm-lnx-1.idm.lab.
+# IdM's certificates are issued to this name, so it is set before the install
+# and never changed afterwards.
+idm_server_fqdn: "{{ vm_name | default(inventory_hostname_short) }}.{{ idm_domain }}"
+
+# PASSWORDS. From a job template these arrive as extra vars, which outrank
+# group_vars, so the env_secrets lookup below is never evaluated there; that
+# is the same shape connection.yml uses for aap_password. On a laptop they
+# resolve from the vaulted playbooks/group_vars/all/secrets.yml, keyed by the
+# env_name host variable provision_vm.yml registers on every guest.
+idm_admin_password: "{{ env_secrets[env_name | default(aap_env_name)].idm_admin_password }}"
+idm_dm_password: "{{ env_secrets[env_name | default(aap_env_name)].idm_dm_password }}"

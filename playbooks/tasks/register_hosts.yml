@@ -157,6 +157,8 @@
           vm_size_tier: "{{ item.vm_size_tier }}"
           vm_size_chosen: "{{ item.vm_size_chosen }}"
           web_url: "{{ item.web_url | default('', true) }}"
+          # Second-NIC address (#990); empty when the VM has none.
+          secondary_ip: "{{ item.secondary_ip | default('', true) }}"
           # An AWS guest says "" itself: it is not built from our image.
           golden_image_source: "{{ item.golden_image_source | default(quay_windows_image | default('')) }}"
           golden_image_cis_level: "{{ item.golden_image_cis_level | default('L1') }}"
@@ -206,6 +208,8 @@
           # The BIG-IP pool member address. Empty on OpenShift.
           private_ip: "{{ item.private_ip | default('') }}"
           web_url: "{{ item.web_url | default('', true) }}"
+          # Second-NIC address (#990); empty when the VM has none.
+          secondary_ip: "{{ item.secondary_ip | default('', true) }}"
           cockpit_url: "{{ item.cockpit_url | default('', true) }}"
           ssh_command: "{{ item.ssh_command | default('', true) }}"
           # A provider that does not boot our golden image says so in its own

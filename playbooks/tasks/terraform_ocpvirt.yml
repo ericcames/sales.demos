@@ -297,6 +297,10 @@
           # Passed explicitly so the Terraform guard and the cluster-wide check
           # in provision_vm.yml measure against the SAME number (#301).
           - "-var=available_memory_gb={{ available_memory_gb }}"
+          # Second NIC (#990). Both empty unless asked for, and then the VM
+          # renders exactly as it did before the feature existed.
+          - "-var=secondary_network={{ provision_secondary_network | default('') }}"
+          - "-var=secondary_ips={{ provision_secondary_ips | default([]) | to_json }}"
         chdir: "{{ ocpvirt_terraform_dir }}"
       environment:
         TF_VAR_openshift_api_url: "{{ ocpvirt_api_url }}"

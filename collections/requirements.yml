@@ -112,3 +112,18 @@ collections:
   # build installs its Python libraries from its own requirements.txt.
   - name: paloaltonetworks.panos
     version: "3.4.2"
+
+  # Red Hat Identity Management (#985, #990): the ipaserver, ipaclient and
+  # ipatrust roles and the ipauser, ipagroup, ipahbacrule, ipasudorule and
+  # ipadnsforwardzone modules. Certified content, so it comes from Automation
+  # Hub, never community.general's ipa_* modules or raw ipa-server-install.
+  # The roles run on the guest and need nothing extra from the EE's Python.
+  - name: redhat.rhel_idm
+    version: "1.18.0"
+
+  # Active Directory (#985): the domain controller for the IdM AD trust
+  # (Phase 6). microsoft.ad.domain creates the forest, and microsoft.ad.user
+  # and microsoft.ad.group seed it. Pinned now so the EE is rebuilt once for
+  # both IdM collections rather than twice.
+  - name: microsoft.ad
+    version: "1.12.1"

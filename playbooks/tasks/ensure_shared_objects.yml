@@ -148,6 +148,40 @@
          } }}
   environment: *ocpvirt_k8s_auth
 
+- name: Ensure the secondary network exists
+  # #990. The layer-2 network IdM, its AD domain controller and enrolled guests
+  # share, so each keeps a fixed address across restarts; the #986 spike proved
+  # it. Terraform attaches VMs to it, but does not own it, for the reason this
+  # whole file exists: it is shared by every role and must outlive any of them.
+  #
+  # Secondary, so the pod network stays every VM's primary and nothing that
+  # uses it changes. IPAM Disabled, which the API requires when no subnets are
+  # given, and which is the point: no OVN address allocation and no IP port
+  # security, so each guest uses the static address it is given.
+  #
+  # ONLY ON RUNS THAT ASK FOR IT. Unlike the objects above, a build that does
+  # not use it has no reason to create it, so an ordinary provision makes the
+  # same calls it always did. Teardown leaves it in place like the rest.
+  when: provision_secondary_network | default('') | length > 0
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: k8s.ovn.org/v1
+      kind: UserDefinedNetwork
+      metadata:
+        name: "{{ provision_secondary_network }}"
+        namespace: "{{ ocpvirt_namespace_resolved }}"
+        labels:
+          app.kubernetes.io/managed-by: sales.demos
+          app.kubernetes.io/part-of: sales-demos
+      spec:
+        topology: Layer2
+        layer2:
+          role: Secondary
+          ipam:
+            mode: Disabled
+  environment: *ocpvirt_k8s_auth
+
 - name: Report the shared scaffolding
   ansible.builtin.debug:
     msg: >-
