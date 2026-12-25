@@ -49,6 +49,10 @@ already in AAP's `linuxweb` group, so they would try it and fail until
 `Palo Alto Day 1 - 4 App Rule` also works on its own. It adds the one rule that
 opens the app. Launch it with `state: absent` to close the app again.
 
+To show Ansible reading the firewall before it changes anything, launch
+`Palo Alto Day 2 - Gather Facts`. It prints the version, sessions, zones, and
+every rule with how often it was used.
+
 ## Verify
 
 The last step, `Palo Alto Day 1 - 5 Check`, opens the app through the firewall
