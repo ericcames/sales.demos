@@ -5,7 +5,7 @@
 
 - name: Palo Alto — add a status page behind the firewall
   hosts: linuxweb
-  gather_facts: false
+  gather_facts: true
   become: true
 
   tasks:
@@ -20,13 +20,10 @@
         mode: "0755"
 
     - name: Write the page
-      ansible.builtin.copy:
+      ansible.builtin.template:
+        src: templates/panos_status.html.j2
         dest: /var/www/status/index.html
         mode: "0644"
-        content: |
-          <!doctype html><html lang="en"><meta charset="utf-8"><title>Server status</title>
-          <body style="font-family:sans-serif;margin:3rem"><h1>Server status: OK</h1>
-          <p>You are seeing this because a firewall rule allows port 8080.</p></body></html>
 
     - name: Serve it on port 8080
       ansible.builtin.copy:
@@ -36,6 +33,7 @@
           Listen 8080
           <VirtualHost *:8080>
             DocumentRoot /var/www/status
+            Alias /logos /var/www/html/logos
           </VirtualHost>
       notify: Restart the web server
 
