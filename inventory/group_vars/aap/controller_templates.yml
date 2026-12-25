@@ -3012,6 +3012,8 @@ controller_templates_all:
     execution_environment: "Sales Demos - OCP Virt EE"
     credentials:
       - "Sales Demos - AWS"
+      # Disables the web server's host while it is stopped (#1014).
+      - "Sales Demos - Controller"
     limit: "{{ aap_env_name }}"
     extra_vars:
       target_env: "{{ aap_env_name }}"
@@ -3033,6 +3035,8 @@ controller_templates_all:
     credentials:
       - "Sales Demos - AWS"
       - "Sales Demos - Palo Alto"
+      # Enables the web server's host again (#1014).
+      - "Sales Demos - Controller"
     limit: "{{ aap_env_name }}:panos"
     extra_vars:
       target_env: "{{ aap_env_name }}"
