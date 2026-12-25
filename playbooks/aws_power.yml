@@ -10,12 +10,25 @@
 # THE FIREWALL FORGETS BLOCKED ADDRESSES when it stops: they are tags, not
 # configuration (#983). Measured 2026-12-25. Its rules survive.
 #
+# WHILE STOPPED, THE WEB SERVER'S AAP HOST IS DISABLED (#1014), so jobs
+# limited to linuxweb skip it instead of failing on it.
+#
 #   power_role    the vm_role the servers were built with, e.g. panos
 #   power_state   stopped or running
 
 - name: Stop or start the servers of one AWS role
   hosts: aap
   gather_facts: false
+
+  vars:
+    # AAP, to disable the stopped servers' hosts (#1014). From a job template,
+    # the "Sales Demos - Controller" credential's environment; on a laptop,
+    # connection.yml and the vault. `or`, not default(): it stops at the first
+    # value, so the vault is never read where it is not loaded.
+    power_aap_host: "{{ lookup('ansible.builtin.env', 'CONTROLLER_HOST') or aap_hostname }}"
+    power_aap_url: "{{ power_aap_host if power_aap_host is match('^https?://') else 'https://' ~ power_aap_host }}"
+    power_aap_user: "{{ lookup('ansible.builtin.env', 'CONTROLLER_USERNAME') or aap_username }}"
+    power_aap_pass: "{{ lookup('ansible.builtin.env', 'CONTROLLER_PASSWORD') or aap_password }}"
 
   tasks:
     - name: Assert exactly one environment is targeted
@@ -75,6 +88,40 @@
         state: "{{ power_state }}"
         wait: true
         wait_timeout: 900
+
+    # A STOPPED SERVER IS SKIPPED IN AAP, NOT LEFT IN THE WAY (#1014). The web
+    # server stays in linuxweb while it is stopped, and every template limited
+    # to linuxweb -- the Linux Day 1 workflow above all -- would wait minutes
+    # for SSH to it and then fail. AAP leaves disabled hosts out of every job,
+    # so the host is disabled while its server is stopped and enabled again
+    # when it starts. Only linuxweb members: the firewall's own host stays
+    # enabled, so the Start play below still has it to wait for.
+    - name: Find this role's Linux hosts in AAP
+      when: power_found.instances | length > 0
+      ansible.builtin.set_fact:
+        power_aap_hosts: >-
+          {{ query('ansible.controller.controller_api', 'hosts',
+                   query_params={'inventory__name': power_aap_inventory, 'groups__name': 'linuxweb', 'page_size': 200},
+                   host=power_aap_url, username=power_aap_user, password=power_aap_pass, verify_ssl=false)
+             | selectattr('variables', 'search', '"vm_role": "' ~ power_role ~ '"')
+             | selectattr('variables', 'search', '"vm_provider": "aws"')
+             | map(attribute='name') | list }}
+      vars:
+        power_aap_inventory: "{{ provision_inventory | default('Sales Demo VMs') }}"
+
+    - name: "Mark those hosts in AAP {{ 'disabled' if power_state == 'stopped' else 'enabled' }}"
+      when: power_found.instances | length > 0
+      ansible.controller.host:
+        controller_host: "{{ power_aap_url }}"
+        controller_username: "{{ power_aap_user }}"
+        controller_password: "{{ power_aap_pass }}"
+        validate_certs: false
+        # An AAP credential injects an EMPTY timeout variable; see provision_vm.yml.
+        request_timeout: 30
+        name: "{{ item }}"
+        inventory: "{{ provision_inventory | default('Sales Demo VMs') }}"
+        enabled: "{{ power_state == 'running' }}"
+      loop: "{{ power_aap_hosts }}"
 
     - name: Say what is stopped
       when: power_found.instances | length > 0 and power_state == 'stopped'
