@@ -23,6 +23,18 @@ identity_network: idm-net
 # in the plan reserved, so the addresses read the same on either platform.
 idm_server_cidr: 10.98.1.10/24
 
+# GUESTS THAT JOIN IdM (#1012). Each one gets a fixed address on identity_network,
+# and the address also fixes the VM's MACs (#990), so it must be unique and
+# must not move. VM names are deterministic -- web-lnx-1, db-lnx-2 -- so a
+# table is enough and nothing has to allocate: <role>-lnx-N gets
+# <network>.(base + N), on idm_server_cidr's /24. A role missing here cannot
+# join; provision_vm.yml says so. .1-.99 stay for infrastructure (IdM .10,
+# the AD DC .20).
+idm_guest_address_base:
+  web: 100
+  db: 110
+  app: 120
+
 # medium (8 GiB): IdM with CA and DNS measured about 2.1 GiB in the #986 spike.
 idm_vm_size_tier: medium
 

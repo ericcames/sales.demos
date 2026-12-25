@@ -279,6 +279,28 @@
       failed_when: false
       ignore_unreachable: true
 
+    # Leave IdM, when the guest joined it (#1012). The certified client
+    # uninstall disables the host's keytab in IdM and puts the guest's own
+    # resolver and SSSD back. The host entry stays, because deleting it needs
+    # the IdM admin password and teardown carries none; VM names are fixed, so
+    # a rebuild joins over the same entry. Same rules as the two above: best
+    # effort, and never in the way of the destroy. Not counted in the report
+    # below, which is about Red Hat entitlements.
+    - name: Leave IdM if the guest joined it
+      ansible.builtin.shell: |
+        if [ -f /etc/ipa/default.conf ]; then
+          ipa-client-install --uninstall -U && echo LEFT-IDM
+        else
+          echo not-enrolled
+        fi
+      delegate_to: "{{ item }}"
+      become: true
+      loop: "{{ groups['teardown_guests_' ~ provision_vm_role] | default([]) }}"
+      register: teardown_idm_leave
+      changed_when: "'LEFT-IDM' in teardown_idm_leave.stdout | default('')"
+      failed_when: false
+      ignore_unreachable: true
+
     # Both commands exit non-zero on a guest that was never registered and say
     # "not registered". Nothing lingers there, so it is not reported.
     - name: Work out which guests may still be registered

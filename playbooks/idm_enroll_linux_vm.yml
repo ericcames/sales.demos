@@ -1,0 +1,218 @@
+---
+# ===========================================================================
+# idm_enroll_linux_vm.yml — join Linux demo VMs to IdM (#1012, IdM plan
+# Phase 3). Run as "Linux Day 1 - 6 Join IdM", the last node of the Linux
+# Day 1 workflow.
+#
+#   ansible-playbook playbooks/idm_enroll_linux_vm.yml -i <inventory with
+#     linuxweb and idmservers> -e idm_enroll=true
+#
+# THE VM MUST HAVE BEEN BUILT FOR IT. Joining needs the second NIC on the
+# identity network, and that is decided at build time: the workflow's "Join
+# IdM" question makes provision_vm.yml give each VM a fixed address from
+# idm_guest_address_base. A VM built without it has no secondary_ip and is
+# refused here with that explanation, rather than enrolled over a network that
+# cannot carry Kerberos to it.
+#
+# WHEN THE ANSWER IS "no" THIS ENDS AT ONCE. The node is always in the
+# workflow, because AAP workflows cannot skip a node on a survey answer; a
+# build that does not join IdM pays one short job for it.
+#
+# CERTIFIED CONTENT ONLY: redhat.rhel_idm.ipahost and ipahostgroup on the IdM
+# server, the redhat.rhel_idm.ipaclient role on the guest.
+#
+# WHAT THE GUEST ENDS UP WITH, the way a company host on that network would:
+#   - IdM as its DNS server. IdM was installed with auto_forwarders, so it
+#     answers idm.lab itself and forwards everything else to cluster DNS.
+#   - A host entry with forward and reverse DNS at its fixed address.
+#   - Web guests in the webservers host group, so the web-operators HBAC and
+#     sudo rules from idm_objects.yml apply to them.
+#   - SSSD: IdM users sign in with their password or the SSH key IdM holds
+#     for them, and get a home directory on first login.
+#
+# VERIFIED ON THE GUEST, NOT FROM THE RECAP. `sssctl user-checks` runs PAM's
+# account phase for sshd on the guest itself, which is exactly the HBAC
+# decision a real login gets.
+# ===========================================================================
+
+- name: Join the Linux demo VMs to IdM
+  hosts: "{{ demo_group | default('linuxweb') }}"
+  become: true
+  gather_facts: false
+
+  vars:
+    # On by default, so a by-hand launch of the job template enrolls. The
+    # workflow's survey always sends an answer, and that overrides this.
+    enroll_requested: "{{ idm_enroll | default(true) | bool }}"
+    enroll_idm_host: "{{ groups[idm_group | default('idmservers')] | default([]) | first | default('') }}"
+    enroll_idm: "{{ hostvars[enroll_idm_host] | default({}) }}"
+    enroll_domain: "{{ enroll_idm.idm_domain | default('') }}"
+    # This guest's address on the identity network; provision_vm.yml registers
+    # it as a host variable, empty when the VM was built without Join IdM.
+    enroll_ip: "{{ secondary_ip | default('', true) }}"
+    enroll_fqdn: "{{ vm_name | default(inventory_hostname_short) }}.{{ enroll_domain }}"
+    # The role is the first part of the VM name (web-lnx-1), read from the name
+    # rather than vm_role: vm_role is also a survey variable, and in a workflow
+    # the survey answer would override the host's own.
+    enroll_role: "{{ vm_name | default(inventory_hostname_short) | regex_replace('-.*$', '') }}"
+    enroll_hostgroup: "{{ (idm_guest_hostgroups | default({'web': 'webservers'})).get(enroll_role, '') }}"
+
+    # What the checks expect, from idm_objects.yml through the IdM host.
+    # webops is a web operator, allowed onto web servers only; jr-dev is in no
+    # HBAC rule at all; the first superuser is allowed everywhere.
+    enroll_check_allowed: "{{ (['webops'] if enroll_hostgroup == 'webservers' else []) + [enroll_idm.idm_superusers | default(['admin']) | first] }}"
+    enroll_check_denied: [jr-dev]
+
+  tasks:
+    - name: Skip, because this build did not ask to join IdM
+      ansible.builtin.debug:
+        msg: >-
+          idm_enroll is false: this build did not ask to join IdM, so there is
+          nothing to do. Rebuild with "Join IdM" set to yes to join it.
+      when: not enroll_requested | bool
+
+    - name: End here when joining was not asked for
+      ansible.builtin.meta: end_play
+      when: not enroll_requested | bool
+
+    - name: Assert there is an IdM server and this VM can reach it
+      ansible.builtin.assert:
+        that:
+          - enroll_idm_host | length > 0
+          - enroll_domain | length > 0
+          - enroll_idm.secondary_ip | default('') is match('^[0-9]{1,3}([.][0-9]{1,3}){3}$')
+          - enroll_ip is match('^[0-9]{1,3}([.][0-9]{1,3}){3}$')
+          - (enroll_ip.split('.')[:3]) == (enroll_idm.secondary_ip | default('...')).split('.')[:3]
+          - idm_admin_password | default(enroll_idm.idm_admin_password | default('')) | length >= 8
+          - idm_admin_password | default(enroll_idm.idm_admin_password | default('')) != 'not-configured'
+        fail_msg: >-
+          {{ inventory_hostname }} cannot join IdM.
+          {% if not enroll_idm_host %}There is no host in the
+          {{ idm_group | default('idmservers') }} group: build IdM first with
+          "IdM Day 1 - 0 Workflow".
+          {% elif not enroll_ip %}It has no address on the
+          identity network, so it was built without "Join IdM". Tear it down
+          and rebuild it with Join IdM set to yes; the second NIC is decided
+          when the VM is built.
+          {% else %}Its address {{ enroll_ip }} is not on the
+          IdM server's network ({{ enroll_idm.secondary_ip | default('none') }}),
+          or the IdM admin password is not configured: from AAP it comes from
+          the "Sales Demos - IdM" credential.{% endif %}
+        quiet: true
+
+    # --- IdM side ------------------------------------------------------
+    # Before the client joins, so the entry carries the fixed address and IdM
+    # writes its forward and reverse records. A host entry with no keytab is
+    # what ipa-client-install expects to find for an admin-authorised join.
+    - name: Create or refresh the host entry in IdM at its fixed address
+      redhat.rhel_idm.ipahost:
+        ipaadmin_password: "{{ idm_admin_password | default(enroll_idm.idm_admin_password) }}"
+        name: "{{ enroll_fqdn }}"
+        description: "Sales Demos {{ enroll_role }} guest, built by the Linux Day 1 workflow"
+        ip_address: "{{ enroll_ip }}"
+        state: present
+      delegate_to: "{{ enroll_idm_host }}"
+      no_log: "{{ aap_configuration_secure_logging | default(true) }}"
+
+    - name: Put the guest in its IdM host group
+      redhat.rhel_idm.ipahostgroup:
+        ipaadmin_password: "{{ idm_admin_password | default(enroll_idm.idm_admin_password) }}"
+        name: "{{ enroll_hostgroup }}"
+        host: ["{{ enroll_fqdn }}"]
+        action: member
+      delegate_to: "{{ enroll_idm_host }}"
+      no_log: "{{ aap_configuration_secure_logging | default(true) }}"
+      when: enroll_hostgroup | length > 0
+
+    # --- Guest side ----------------------------------------------------
+    # Already joined under its own name? Then the role is left to find that
+    # and change nothing. force_join is for the other case, a rebuilt VM whose
+    # old entry is still in IdM; set on every run, it re-joins every time.
+    - name: Check whether the guest already holds its IdM host key
+      ansible.builtin.shell: |
+        test -f /etc/ipa/default.conf && klist -k /etc/krb5.keytab 2>/dev/null | grep -q " host/{{ enroll_fqdn }}@"
+      register: enroll_joined
+      changed_when: false
+      failed_when: false
+
+    # force_join, when not already joined: a VM rebuilt under the same name
+    # finds its old entry, keytab and all, and joins over it rather than
+    # failing. Teardown only disables
+    # an entry (it holds no admin password), so this is the normal path for a
+    # rebuild. no_ntp: IdM does not serve time, and the guest's chrony already
+    # works.
+    - name: Join the guest to IdM
+      ansible.builtin.include_role:
+        name: redhat.rhel_idm.ipaclient
+      vars:
+        ipaadmin_principal: admin
+        ipaadmin_password: "{{ idm_admin_password | default(enroll_idm.idm_admin_password) }}"
+        ipaclient_hostname: "{{ enroll_fqdn }}"
+        ipaclient_domain: "{{ enroll_domain }}"
+        ipaclient_realm: "{{ enroll_idm.idm_realm }}"
+        ipaclient_servers: ["{{ enroll_idm.idm_server_fqdn }}"]
+        ipaclient_configure_dns_resolver: true
+        ipaclient_dns_servers: ["{{ enroll_idm.secondary_ip }}"]
+        ipaclient_force_join: "{{ enroll_joined.rc != 0 }}"
+        ipaclient_mkhomedir: true
+        ipaclient_no_ntp: true
+
+    # --- Ask the guest -------------------------------------------------
+    - name: Install sssctl for the checks
+      ansible.builtin.dnf:
+        name: sssd-tools
+        state: present
+
+    - name: Resolve the IdM server and an IdM user on the guest
+      ansible.builtin.command:
+        argv: [getent, passwd, "{{ enroll_check_allowed | last }}"]
+      register: enroll_getent
+      changed_when: false
+      failed_when: enroll_getent.rc != 0
+
+    - name: Ask PAM whether each user may sign in over SSH
+      ansible.builtin.command:
+        argv: [sssctl, user-checks, -a, acct, -s, sshd, "{{ item }}"]
+      loop: "{{ enroll_check_allowed + enroll_check_denied }}"
+      register: enroll_hbac
+      changed_when: false
+      failed_when: false
+
+    - name: Assert HBAC lets in exactly who it should
+      vars:
+        # sssctl prints its verdict on stderr, so both streams are read.
+        _verdict: >-
+          {%- set out = {} -%}
+          {%- for r in enroll_hbac.results -%}
+          {%- set _ = out.update({r.item: ((r.stdout | default('')) ~ '\n' ~ (r.stderr | default('')))
+                                  | regex_search('pam_acct_mgmt: .*') | default('no answer', true)}) -%}
+          {%- endfor -%}
+          {{ out }}
+      ansible.builtin.assert:
+        that:
+          - enroll_check_allowed | map('extract', _verdict) | select('search', 'Success') | list | length == enroll_check_allowed | length
+          - enroll_check_denied | map('extract', _verdict) | select('search', 'Success') | list | length == 0
+        fail_msg: "HBAC on {{ enroll_fqdn }} did not match idm_objects.yml: {{ _verdict }}"
+        success_msg: >-
+          {{ enroll_fqdn }} joined IdM. SSH allowed for
+          {{ enroll_check_allowed | join(', ') }}; denied for
+          {{ enroll_check_denied | join(', ') }}.
+
+    # web-operators may run only the httpd commands on web servers
+    # (idm_objects.yml, web-operators-httpd). `sudo -l -U` asks SSSD on the
+    # guest, the same lookup a real `sudo` would make.
+    - name: List what webops may run with sudo
+      ansible.builtin.command:
+        argv: [sudo, -l, -U, webops]
+      register: enroll_sudo
+      changed_when: false
+      when: enroll_hostgroup == 'webservers'
+
+    - name: Assert webops gets the httpd commands and nothing more
+      ansible.builtin.assert:
+        that:
+          - enroll_sudo.stdout is search('systemctl (restart|reload|status) httpd')
+          - enroll_sudo.stdout is not search('[(]ALL[^)]*[)] ALL')
+        fail_msg: "sudo for webops on {{ enroll_fqdn }} did not match idm_objects.yml: {{ enroll_sudo.stdout }}"
+        success_msg: "webops may run only: {{ enroll_sudo.stdout_lines | select('search', 'httpd') | map('trim') | join('; ') }}"
+      when: enroll_hostgroup == 'webservers'

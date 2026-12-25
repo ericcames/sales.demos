@@ -416,6 +416,32 @@ controller_templates_all:
             - "false"
             - "true"
 
+  # Node 6 of the Linux Day 1 workflow (#1012, IdM plan Phase 3). Joins the
+  # guests to IdM when the workflow's "Join IdM" answer is yes, and ends at once
+  # when it is no. idm_enroll defaults to true here so a by-hand launch
+  # enrolls; the workflow's survey answer overrides it. The IdM server is
+  # reached by delegation, so the limit stays linuxweb.
+  - name: "Linux Day 1 - 6 Join IdM"
+    description: "Join the Linux demo VMs to Red Hat IdM, then ask each guest whether HBAC and sudo match git. Needs a VM built with Join IdM."
+    labels:
+      - linux
+      - day-1
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Sales Demo VMs"
+    project: "Sales Demos"
+    playbook: playbooks/idm_enroll_linux_vm.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    credentials:
+      - "Sales Demos - Linux Machine"
+      - "Sales Demos - Vault"
+      - "Sales Demos - Env Secrets"
+      - "Sales Demos - IdM"
+    limit: linuxweb
+    ask_limit_on_launch: true
+    extra_vars:
+      idm_enroll: true
+
   # ---------------------------------------------------------------------
   # CIS compliance scan (#202). Runs OpenSCAP with the CIS Level 1 Server
   # profile against the demo VMs and publishes an HTML report at

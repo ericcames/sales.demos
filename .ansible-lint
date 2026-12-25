@@ -165,6 +165,7 @@ mock_modules:
   # Certified, so not installed in CI, the same as the ipaserver role below.
   - redhat.rhel_idm.ipagroup
   - redhat.rhel_idm.ipahbacrule
+  - redhat.rhel_idm.ipahost
   - redhat.rhel_idm.ipahostgroup
   - redhat.rhel_idm.ipapwpolicy
   - redhat.rhel_idm.ipasudocmd
@@ -180,6 +181,8 @@ mock_roles:
   # Installs Red Hat IdM (#990, playbooks/configure_idm_server.yml). Certified,
   # so it is not installed in CI either.
   - redhat.rhel_idm.ipaserver
+  # Joins a guest to IdM (#1012, playbooks/idm_enroll_linux_vm.yml).
+  - redhat.rhel_idm.ipaclient
 
 exclude_paths:
   - collections/ansible_collections/
