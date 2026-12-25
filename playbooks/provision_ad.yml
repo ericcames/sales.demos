@@ -1,0 +1,163 @@
+---
+# ===========================================================================
+# provision_ad.yml — build the Active Directory domain controller's VM and
+# register it (#1022, IdM plan Phase 6).
+# ===========================================================================
+# Then configure_ad_dc.yml makes it a domain controller, and idm_ad_trust.yml
+# makes IdM trust it.
+#
+# INFRASTRUCTURE, LIKE IdM (#996), and built the same way: provision_idm.yml's
+# header explains the separate Terraform root, state key, namespace and
+# removal. What differs here:
+#
+#   - state `<env>-identity-ad`, VM ad-win-1, the Windows golden image
+#   - AAP group adservers, never windemo, whose members the Windows demo
+#     templates patch, scan, break and repair
+#   - AAP host name ad-win-1.ad.lab
+#
+#   ./utilities/run-playbook.sh playbooks/provision_ad.yml \
+#     --limit sandbox -e target_env=sandbox
+#
+# Idempotent: a re-run converges the same VM and changes nothing.
+# ===========================================================================
+
+- name: Build the AD domain controller VM and register it in AAP
+  hosts: aap
+  gather_facts: false
+
+  vars:
+    # --- Fixed: this playbook builds one Windows server --------------------
+    provision_hypervisor: ocpvirt
+    provision_os_type: windows
+    provision_vm_role: ad
+    provision_vm_count: 1
+    provision_name_suffix: ""
+    provision_size_tier: "{{ ad_vm_size_tier | default('medium', true) }}"
+    provision_secondary_network: "{{ identity_network | default('idm-net', true) }}"
+    provision_secondary_ips: ["{{ ad_server_cidr | default('10.98.1.20/24', true) }}"]
+    # The name terraform/ocpvirt's formula gives role ad, os windows, index 1.
+    ad_vm_name: ad-win-1
+
+    # --- The three overrides that make it separate -------------------------
+    ocpvirt_terraform_dir: "{{ playbook_dir }}/../terraform/identity"
+    ocpvirt_tiers_file: "{{ playbook_dir }}/../terraform/ocpvirt/tiers.yaml"
+    ocpvirt_state_key: "{{ aap_env_name }}-identity-ad"
+    ocpvirt_namespace_resolved: "{{ identity_namespace | default('sales-demos-identity-' ~ aap_env_name, true) }}"
+
+    # --- The same connection and registration settings as provision_vm.yml -
+    ocpvirt_api_url: >-
+      {{ openshift_api_url | default(lookup('ansible.builtin.env', 'K8S_AUTH_HOST'), true) }}
+    ocpvirt_api_token: >-
+      {{ openshift_api_token | default(lookup('ansible.builtin.env', 'K8S_AUTH_API_KEY'), true) }}
+    ocpvirt_state_namespace: "{{ tf_state_namespace | default('sales-demos-tfstate', true) }}"
+    ocpvirt_windows_datasource: "win2k22"
+    ocpvirt_datasource_namespace: "openshift-virtualization-os-images"
+    provision_aap_inventory: "{{ provision_inventory | default('Sales Demo VMs') }}"
+    provision_windows_group: adservers
+    provision_linux_group: idmservers
+    provision_aap_host: >-
+      {{ aap_hostname | default(lookup('ansible.builtin.env', 'CONTROLLER_HOST'), true) }}
+    provision_aap_user: >-
+      {{ aap_username | default(lookup('ansible.builtin.env', 'CONTROLLER_USERNAME'), true) }}
+    provision_aap_pass: >-
+      {{ aap_password | default(lookup('ansible.builtin.env', 'CONTROLLER_PASSWORD'), true) }}
+    provision_aap_url: >-
+      {{ provision_aap_host if provision_aap_host is match('^https?://') else 'https://' ~ provision_aap_host }}
+    provision_request_timeout: "{{ aap_request_timeout | default(30) }}"
+
+  tasks:
+    - name: Assert exactly one environment is targeted
+      ansible.builtin.include_tasks: tasks/assert_target_environment.yml
+
+    - name: Assert the AD inputs are valid
+      ansible.builtin.assert:
+        that:
+          - ocpvirt_namespace_resolved is match('^sales-demos-identity-[a-z0-9-]+$')
+          - provision_secondary_network is match('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$')
+          - provision_secondary_ips[0] is match('^[0-9]{1,3}([.][0-9]{1,3}){3}/[0-9]{1,2}$')
+          - provision_size_tier in ['small', 'medium', 'large']
+          - windows_admin_password | default('') | length >= 14
+        fail_msg: >-
+          The AD server needs identity_namespace (sales-demos-identity-<env>), identity_network (a DNS
+          label), ad_server_cidr (one IPv4 address in CIDR form) and
+          ad_vm_size_tier (small|medium|large). These default from
+          inventory/group_vars/aap/identity.yml, and
+          windows_admin_password (14 characters or more, a CIS rule) from the
+          vault or the Env Secrets credential. Got
+          identity_namespace={{ ocpvirt_namespace_resolved }},
+          identity_network={{ provision_secondary_network }},
+          ad_server_cidr={{ provision_secondary_ips[0] }},
+          ad_vm_size_tier={{ provision_size_tier }}.
+        quiet: true
+
+    - name: Assert the AAP connection is resolved
+      ansible.builtin.assert:
+        that:
+          - provision_aap_host | length > 0
+          - provision_aap_user | length > 0
+          - provision_aap_pass | length > 0
+        fail_msg: >-
+          No AAP connection for host registration. Locally this comes from
+          group_vars/<env>/connection.yml plus the vault; from AAP, attach a Red
+          Hat Ansible Automation Platform credential (it injects CONTROLLER_*).
+        quiet: true
+
+    # THE SAME BUDGET AS provision_vm.yml, over the same two namespaces, so a
+    # demo build and an identity build measure the node the same way.
+    - name: Ask the cluster what the existing VMs already request
+      ansible.builtin.include_tasks: tasks/sum_demo_vm_memory.yml
+      vars:
+        demo_vm_namespaces:
+          - "{{ ocpvirt_namespace | default('sales-demos-' ~ aap_env_name, true) }}"
+          - "{{ ocpvirt_namespace_resolved }}"
+        demo_vm_exclude: ["{{ ad_vm_name }}"]
+
+    - name: Assert the cluster has room for the AD server
+      vars:
+        _tier_gb: "{{ {'small': 4, 'medium': 8, 'large': 16}[provision_size_tier] }}"
+      ansible.builtin.assert:
+        that:
+          - (demo_vm_total_gb | float) + (_tier_gb | float) <= (available_memory_gb | float)
+        fail_msg: >-
+          Not enough room on {{ aap_env_name }}. VMs already request
+          {{ demo_vm_total_gb }} GiB ({{ demo_vm_counted | join(', ') }}) and the
+          AD server at tier {{ provision_size_tier }} wants {{ _tier_gb }} GiB
+          more, against available_memory_gb={{ available_memory_gb }}. Tear down
+          a demo VM first, or re-run /sales-demos-probe-env if this cluster
+          genuinely has more headroom.
+        success_msg: >-
+          Memory budget OK: {{ demo_vm_total_gb }} GiB held by other VMs +
+          {{ _tier_gb }} GiB for AD, against {{ available_memory_gb }}.
+
+    - name: Build the VM
+      ansible.builtin.include_tasks: tasks/terraform_ocpvirt.yml
+
+    - name: Assert Terraform built the AD server it was meant to
+      ansible.builtin.assert:
+        that:
+          - vm_inventory | length == 1
+          - vm_inventory[0].vm_name == ad_vm_name
+          - vm_inventory[0].secondary_ip == (provision_secondary_ips[0] | regex_replace('/.*$', ''))
+        fail_msg: >-
+          Expected one VM named {{ ad_vm_name }} at
+          {{ provision_secondary_ips[0] }}; Terraform reported
+          {{ vm_inventory | map(attribute='vm_name') | join(', ') }}.
+          The name feeds the AD FQDN, so a drifted formula in terraform/ocpvirt
+          must be fixed rather than accepted.
+        quiet: true
+
+    - name: Register the AD server in AAP
+      ansible.builtin.include_tasks: tasks/register_hosts.yml
+
+    - name: Say what was built
+      ansible.builtin.debug:
+        msg:
+          - >-
+            Domain controller VM {{ ad_vm_name }} is up in {{ ocpvirt_namespace_resolved }}
+            on {{ aap_env_name }}, at {{ vm_inventory[0].secondary_ip }} on
+            {{ provision_secondary_network }}. AAP host
+            {{ vm_inventory[0].aap_host_name }} is in group {{ provision_windows_group }}.
+            Windows finishes its own setup over the next few minutes.
+          - >-
+            Next: configure_ad_dc.yml creates the forest on it. No schedule
+            removes it; teardown_ad.yml -e ad_teardown_confirm=true is the only way.

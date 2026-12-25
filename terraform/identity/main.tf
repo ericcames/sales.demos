@@ -1,11 +1,11 @@
 # ===========================================================================
 # terraform/identity — the identity servers, as infrastructure (#996).
 # ===========================================================================
-# Today that is the Red Hat IdM server. The Active Directory domain controller
-# (IdM plan Phase 6) joins this root, under its own state key
-# `<env>-identity-ad`, so it gets the same protection: neither key matches the
-# nightly sweep's `<env>-<os>-<role>` pattern, and both live in the identity
-# namespace, which teardown.yml refuses to touch.
+# Two roles, one per state: the Red Hat IdM server (vm_role=idm, RHEL, state
+# `<env>-identity-idm`) and the Active Directory domain controller (vm_role=ad,
+# Windows, state `<env>-identity-ad`, #1022). Neither key matches the nightly
+# sweep's `<env>-<os>-<role>` pattern, and both live in the identity namespace,
+# which teardown.yml refuses to touch.
 #
 # IdM is not a demo VM. Enrolled guests, AAP's LDAP login and the AD trust all
 # depend on it, so it lives as long as the environment, in its own namespace,
@@ -24,7 +24,7 @@
 # tasks/teardown_ocpvirt.yml drive this root unchanged — the same -var list,
 # the same outputs — so subscription release, destroy, AAP deregistration and
 # state cleanup have one implementation. The inputs that would make this
-# anything other than one Linux IdM server are pinned by validation in
+# anything other than one IdM server or one AD server are pinned by validation in
 # variables.tf rather than silently ignored.
 #
 # THE CHILD MODULE CONFIGURES ITS OWN kubernetes PROVIDER, which makes it a
@@ -41,8 +41,8 @@ module "vm" {
   kubeconfig_path     = var.kubeconfig_path
 
   namespace    = var.namespace
-  os_type      = "linux"
-  vm_role      = "idm"
+  os_type      = var.os_type
+  vm_role      = var.vm_role
   vm_count     = 1
   vm_size_tier = var.vm_size_tier
   name_suffix  = ""
@@ -52,6 +52,10 @@ module "vm" {
   linux_admin_username = var.linux_admin_username
   linux_admin_password = var.linux_admin_password
   demo_ssh_public_key  = var.demo_ssh_public_key
+
+  # Used only by the Windows guest, role ad.
+  windows_admin_username = var.windows_admin_username
+  windows_admin_password = var.windows_admin_password
 
   # EMPTY ON PURPOSE. In ../ocpvirt a non-empty apps domain creates the demo
   # `-web` and `-cockpit` Routes and writes a cockpit.conf. IdM serves its own

@@ -67,17 +67,17 @@ variable "secondary_network" {
 
   validation {
     condition     = length(var.secondary_network) > 0
-    error_message = "IdM needs the secondary network: its DNS and Kerberos are served on a fixed address there."
+    error_message = "Identity servers need the secondary network: DNS and Kerberos are served on a fixed address there."
   }
 }
 
 variable "secondary_ips" {
-  description = "Exactly one address in CIDR form, the IdM server's fixed address on the secondary network."
+  description = "Exactly one address in CIDR form, the server's fixed address on the secondary network."
   type        = list(string)
 
   validation {
     condition     = length(var.secondary_ips) == 1
-    error_message = "One IdM server, one address."
+    error_message = "One server, one address."
   }
 }
 
@@ -88,8 +88,8 @@ variable "os_type" {
   default = "linux"
 
   validation {
-    condition     = var.os_type == "linux"
-    error_message = "The IdM server is RHEL. os_type must be linux."
+    condition     = var.os_type == (var.vm_role == "ad" ? "windows" : "linux")
+    error_message = "The IdM server (vm_role=idm) is RHEL and the AD domain controller (vm_role=ad) is Windows."
   }
 }
 
@@ -98,8 +98,8 @@ variable "vm_role" {
   default = "idm"
 
   validation {
-    condition     = var.vm_role == "idm"
-    error_message = "This root builds the IdM server only, for now; the AD domain controller (role ad) is added with IdM plan Phase 6. vm_role must be idm."
+    condition     = contains(["idm", "ad"], var.vm_role)
+    error_message = "This root builds the identity servers only: vm_role must be idm or ad."
   }
 }
 
@@ -109,7 +109,7 @@ variable "vm_count" {
 
   validation {
     condition     = var.vm_count == 1
-    error_message = "One IdM server per environment. vm_count must be 1."
+    error_message = "One IdM server and one AD domain controller per environment. vm_count must be 1."
   }
 }
 
@@ -119,7 +119,7 @@ variable "name_suffix" {
 
   validation {
     condition     = var.name_suffix == ""
-    error_message = "The IdM server has a fixed name; name_suffix must be empty."
+    error_message = "Identity servers have fixed names; name_suffix must be empty."
   }
 }
 
@@ -130,7 +130,7 @@ variable "openshift_apps_domain" {
   default = ""
 }
 
-# Accepted and unused: there is no Windows guest in this root.
+# For the AD domain controller (vm_role=ad); IdM ignores both.
 variable "windows_admin_username" {
   type    = string
   default = "demoadmin"
@@ -157,6 +157,12 @@ variable "idm_domain" {
   description = "IdM DNS domain; the AAP host name is <vm>.<idm_domain>. Matches idm_domain in playbooks/group_vars/idmservers."
   type        = string
   default     = "idm.lab"
+}
+
+variable "ad_domain" {
+  description = "AD forest DNS name; the AAP host name is <vm>.<ad_domain>. Matches ad_domain in playbooks/group_vars/adservers."
+  type        = string
+  default     = "ad.lab"
 }
 
 variable "idm_ui_proxy_image" {

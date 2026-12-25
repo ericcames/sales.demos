@@ -7,7 +7,8 @@
 # ---------------------------------------------------------------------------
 
 terraform {
-  required_version = ">= 1.6"
+  # 1.9 for a validation that reads another variable (variables.tf, os_type).
+  required_version = ">= 1.9"
 
   required_providers {
     kubernetes = {

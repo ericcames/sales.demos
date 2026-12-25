@@ -60,3 +60,10 @@ idm_user_ssh_keys: >-
   {{ {lookup('ansible.builtin.env', 'USER'):
       query('ansible.builtin.file', *query('ansible.builtin.fileglob', lookup('ansible.builtin.env', 'HOME') ~ '/.ssh/*.pub'))}
      | combine(idm_user_ssh_keys_extra | default({}), list_merge='append_rp') }}
+
+# THE ACTIVE DIRECTORY DOMAIN CONTROLLER (#1022, IdM plan Phase 6). Read by
+# provision_ad.yml and teardown_ad.yml. The same network as IdM, and the same
+# rule: its DNS and Kerberos are served on this address, so it must not change.
+# The forest's own settings are in playbooks/group_vars/adservers/main.yml.
+ad_server_cidr: 10.98.1.20/24
+ad_vm_size_tier: medium

@@ -461,12 +461,14 @@ Automation Orchestrator, and to AAP Lightspeed.
   scans and SELinux remediation run against all of it, and `group_vars/f5`
   makes every member a pool member.
 - **Identity servers are infrastructure, never torn down on a schedule**
-  (#996). The IdM server, and the AD domain controller after it, are built by
-  `provision_idm.yml` from `terraform/identity`, in their own namespace
+  (#996). The IdM server (`provision_idm.yml`) and the AD domain controller it
+  trusts (`provision_ad.yml`, #1022) are built from `terraform/identity`, in
+  their own namespace
   `sales-demos-identity-<env>`, under state keys `<env>-identity-<role>`. The
   nightly `all_roles` sweep matches only `<env>-<os>-<role>`, so it cannot
   reach them, and `teardown.yml` refuses the identity namespace outright. The
-  one removal path is `teardown_idm.yml -e idm_teardown_confirm=true`. **Never
+  only removal paths are `teardown_idm.yml -e idm_teardown_confirm=true` and
+  `teardown_ad.yml -e ad_teardown_confirm=true`. **Never
   put an identity teardown on a schedule, and never widen the sweep's pattern
   to match these keys.** `terraform/identity` reuses `terraform/ocpvirt` as a
   module and takes its inputs, so the shared provision and teardown tasks drive

@@ -1,0 +1,388 @@
+---
+# ===========================================================================
+# idm_ad_trust.yml — make IdM trust the Active Directory forest (#1022, IdM
+# plan Phase 6). Run as "AD Day 1 - 3 Trust".
+#
+# Afterwards an AD user signs in to the Linux servers that joined IdM with
+# their AD password. Nobody is copied: AD keeps the people, and IdM keeps the
+# HBAC and sudo rules, which reach AD users through ad_idm_group_map in
+# playbooks/group_vars/adservers/main.yml.
+#
+# ONE-WAY: IdM trusts AD, so AD users can use IdM's servers. Nothing in AD
+# opens to IdM users, which is the least this demo needs.
+#
+# THREE PARTS, IN ORDER.
+#   1. AD: forward idm.lab to IdM, and report the forest's SID.
+#   2. IdM: the trust component, forward ad.lab to AD, the trust, the groups.
+#   3. Each enrolled Linux server: ask it who may sign in and what sudo allows.
+#      None enrolled is fine; the job says so.
+#
+# A REBUILT FOREST HAS A NEW SID, and a trust with the old one fails in ways
+# that name neither. So the SIDs are compared, and a stale trust, its ID range
+# and its external groups are removed and made again.
+#
+# CERTIFIED CONTENT: redhat.rhel_idm modules. ipa-adtrust-install is run
+# directly, because the collection's ipaserver role only runs it while
+# installing a server, never on one that exists.
+#
+# IDEMPOTENT. A second run changes nothing.
+# ===========================================================================
+
+- name: Prepare the Active Directory side
+  hosts: "{{ ad_group | default('adservers') }}"
+  gather_facts: false
+
+  vars:
+    trust_idm_host: "{{ groups[idm_group | default('idmservers')] | default([]) | first | default('') }}"
+
+  tasks:
+    - name: Assert there is an IdM server to trust it
+      ansible.builtin.assert:
+        that:
+          - trust_idm_host | length > 0
+          - hostvars[trust_idm_host].secondary_ip | default('') | length > 0
+        fail_msg: >-
+          There is no IdM server in the {{ idm_group | default('idmservers') }}
+          group. Build it first with "IdM Day 1 - 0 Workflow".
+        quiet: true
+
+    - name: Forward IdM's domain to IdM
+      ansible.windows.win_powershell:
+        parameters:
+          Zone: "{{ hostvars[trust_idm_host].idm_domain }}"
+          Master: "{{ hostvars[trust_idm_host].secondary_ip }}"
+        script: |
+          param([string]$Zone, [string]$Master)
+          $ErrorActionPreference = 'Stop'
+          $Ansible.Changed = $false
+          $z = Get-DnsServerZone -Name $Zone -ErrorAction SilentlyContinue
+          if (-not $z) {
+            # Kept on this server, not in AD: there is one controller, and a new
+            # forest creates its DNS partition some time after it answers.
+            Add-DnsServerConditionalForwarderZone -Name $Zone -MasterServers $Master
+            $Ansible.Changed = $true
+          } elseif ((@($z.MasterServers).ForEach({ "$_" }) -join ',') -ne $Master) {
+            Set-DnsServerConditionalForwarderZone -Name $Zone -MasterServers $Master
+            $Ansible.Changed = $true
+          }
+
+    - name: Read the forest's SID and clock, and find IdM through DNS
+      ansible.windows.win_powershell:
+        parameters:
+          Domain: "{{ hostvars[trust_idm_host].idm_domain }}"
+        script: |
+          param([string]$Domain)
+          $ErrorActionPreference = 'Stop'
+          $Ansible.Changed = $false
+          $Ansible.Result = @{
+            sid   = (Get-ADDomain).DomainSID.Value
+            epoch = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+            idm   = @(Resolve-DnsName "_kerberos._udp.$Domain" -Type SRV -DnsOnly).Where({ $_.Type -eq 'SRV' }).NameTarget
+          }
+      register: trust_ad
+      until: trust_ad is succeeded
+      retries: 6
+      delay: 10
+
+
+- name: Make IdM trust the forest
+  hosts: "{{ idm_group | default('idmservers') }}"
+  become: true
+  gather_facts: false
+
+  vars:
+    trust_ad_host: "{{ groups[ad_group | default('adservers')] | default([]) | first | default('') }}"
+    trust_ad_vars: "{{ hostvars[trust_ad_host] | default({}) }}"
+    trust_domain: "{{ trust_ad_vars.ad_domain | default('') }}"
+    trust_idm_ip: "{{ secondary_ip | default('', true) }}"
+    trust_map: "{{ trust_ad_vars.ad_idm_group_map | default([]) }}"
+
+  tasks:
+    - name: Assert the inputs are present
+      ansible.builtin.assert:
+        that:
+          - trust_ad_host | length > 0
+          - trust_domain | length > 0
+          - trust_idm_ip | length > 0
+          - (trust_ad_vars.trust_ad | default({})).result is defined
+          - idm_admin_password | length >= 8
+          - idm_admin_password != 'not-configured'
+          - trust_ad_vars.windows_admin_password | default('') | length > 0
+        fail_msg: >-
+          There is no domain controller in the {{ ad_group | default('adservers') }}
+          group, or the play above did not reach it, or the IdM admin password
+          is not configured ("Sales Demos - IdM" credential). Build it first with
+          "AD Day 1 - 0 Workflow".
+        quiet: true
+
+    - name: Read IdM's clock
+      ansible.builtin.command: date +%s
+      register: trust_clock
+      changed_when: false
+
+    # Kerberos refuses a difference over five minutes, with an error about
+    # credentials rather than clocks.
+    - name: Assert the two clocks agree
+      ansible.builtin.assert:
+        that:
+          - ((trust_clock.stdout | int) - (trust_ad_vars.trust_ad.result.epoch | int)) | abs < 240
+        fail_msg: >-
+          IdM and AD disagree on the time by
+          {{ (trust_clock.stdout | int) - (trust_ad_vars.trust_ad.result.epoch | int) }}
+          seconds, and Kerberos allows 300.
+        quiet: true
+
+    - name: Install the trust component
+      ansible.builtin.dnf:
+        name: ipa-server-trust-ad
+        state: present
+
+    # The password goes in on stdin, never on a command line, and the installer
+    # uses the ticket it gives.
+    - name: Turn on the trust component
+      ansible.builtin.shell: |
+        set -o pipefail
+        kinit admin >/dev/null
+        if ipa server-role-find --server "{{ idm_server_fqdn }}" --role 'AD trust controller' \
+             --status enabled >/dev/null 2>&1; then
+          echo already-enabled
+        else
+          ipa-adtrust-install --unattended --add-sids </dev/null && echo TRUST-ENABLED
+        fi
+        rc=$?
+        kdestroy
+        exit $rc
+      args:
+        stdin: "{{ idm_admin_password }}"
+        executable: /bin/bash
+      register: trust_component
+      changed_when: "'TRUST-ENABLED' in trust_component.stdout"
+
+    - name: Open the firewall for the trust
+      ansible.posix.firewalld:
+        service: freeipa-trust
+        permanent: true
+        immediate: true
+        state: enabled
+
+    - name: Forward AD's domain to AD
+      redhat.rhel_idm.ipadnsforwardzone:
+        ipaadmin_password: "{{ idm_admin_password }}"
+        name: "{{ trust_domain }}"
+        forwarders:
+          - ip_address: "{{ trust_ad_vars.secondary_ip }}"
+        forwardpolicy: only
+        skip_overlap_check: true
+        state: present
+
+    - name: Ask IdM's DNS where AD is
+      ansible.builtin.command:
+        argv: [dig, +short, "@{{ trust_idm_ip }}", "{{ trust_domain }}", A]
+      register: trust_dns
+      changed_when: false
+      until: trust_dns.stdout_lines == [trust_ad_vars.secondary_ip]
+      retries: 12
+      delay: 5
+
+    - name: Read the trust IdM holds now
+      ansible.builtin.shell: |
+        set -o pipefail
+        kinit admin >/dev/null
+        ipa trust-show "{{ trust_domain }}" --raw 2>/dev/null | sed -n 's/^ *ipanttrusteddomainsid: //p' || true
+        kdestroy
+      args:
+        stdin: "{{ idm_admin_password }}"
+        executable: /bin/bash
+      register: trust_now
+      changed_when: false
+
+    - name: Remove a trust with a forest that no longer exists
+      when:
+        - trust_now.stdout | trim | length > 0
+        - trust_now.stdout | trim != trust_ad_vars.trust_ad.result.sid
+      block:
+        - name: Remove the stale external groups
+          redhat.rhel_idm.ipagroup:
+            ipaadmin_password: "{{ idm_admin_password }}"
+            name: "{{ trust_map | map(attribute='external_group') | list }}"
+            state: absent
+
+        - name: Remove the stale trust
+          redhat.rhel_idm.ipatrust:
+            ipaadmin_password: "{{ idm_admin_password }}"
+            realm: "{{ trust_domain }}"
+            state: absent
+
+        - name: Remove its ID range
+          redhat.rhel_idm.ipaidrange:
+            ipaadmin_password: "{{ idm_admin_password }}"
+            name: "{{ trust_domain | upper }}_id_range"
+            state: absent
+
+    - name: Trust the forest
+      redhat.rhel_idm.ipatrust:
+        ipaadmin_password: "{{ idm_admin_password }}"
+        realm: "{{ trust_domain }}"
+        trust_type: ad
+        admin: "{{ trust_ad_vars.ad_admin_user }}"
+        password: "{{ trust_ad_vars.windows_admin_password }}"
+        two_way: false
+        state: present
+      register: trust_made
+
+    # SSSD learns about new domains on a timer.
+    - name: Have SSSD read the new trust now
+      ansible.builtin.systemd_service:
+        name: sssd
+        state: restarted
+      when: trust_component is changed or trust_made is changed
+
+    - name: Wait until IdM can look an AD user up
+      ansible.builtin.command:
+        argv: [getent, passwd, "{{ trust_ad_vars.ad_check_allowed | first }}@{{ trust_domain }}"]
+      register: trust_lookup
+      changed_when: false
+      until: trust_lookup.rc == 0
+      retries: 20
+      delay: 10
+
+    - name: Create an external group for each AD group
+      redhat.rhel_idm.ipagroup:
+        ipaadmin_password: "{{ idm_admin_password }}"
+        name: "{{ item.external_group }}"
+        description: "{{ item.ad_group }} of {{ trust_domain }}"
+        external: true
+        externalmember: ["{{ trust_ad_vars.ad_netbios_name }}\\{{ item.ad_group }}"]
+      loop: "{{ trust_map }}"
+      loop_control:
+        label: "{{ item.ad_group }} -> {{ item.external_group }}"
+
+    # Additive, like idm_config.yml: it never removes another member.
+    - name: Put it in the IdM group the rules name
+      redhat.rhel_idm.ipagroup:
+        ipaadmin_password: "{{ idm_admin_password }}"
+        name: "{{ item.idm_group }}"
+        group: ["{{ item.external_group }}"]
+        action: member
+      loop: "{{ trust_map }}"
+      loop_control:
+        label: "{{ item.external_group }} -> {{ item.idm_group }}"
+
+    - name: Ask IdM about the trust
+      ansible.builtin.shell: |
+        set -o pipefail
+        kinit admin >/dev/null
+        ipa trust-show "{{ trust_domain }}" | sed 's/^ *//'
+        kdestroy
+      args:
+        stdin: "{{ idm_admin_password }}"
+        executable: /bin/bash
+      register: trust_check
+      changed_when: false
+
+    - name: Fail unless it is this forest
+      ansible.builtin.assert:
+        that: trust_ad_vars.trust_ad.result.sid in trust_check.stdout
+        fail_msg: "IdM's trust is not with this forest: {{ trust_check.stdout_lines }}"
+        success_msg: "{{ trust_check.stdout_lines }}"
+
+
+- name: Check the enrolled Linux servers
+  hosts: "{{ demo_group | default('linuxweb') }}"
+  become: true
+  gather_facts: false
+  # A stopped or half-built web server is not the trust's problem.
+  ignore_unreachable: true
+
+  vars:
+    trust_ad_host: "{{ groups[ad_group | default('adservers')] | default([]) | first | default('') }}"
+    trust_ad_vars: "{{ hostvars[trust_ad_host] | default({}) }}"
+    trust_domain: "{{ trust_ad_vars.ad_domain | default('') }}"
+    trust_users: "{{ trust_ad_vars.ad_check_allowed + trust_ad_vars.ad_check_denied }}"
+
+  tasks:
+    # By address first: a server built without Join IdM is never contacted.
+    - name: Leave out servers that were not built to join IdM
+      ansible.builtin.meta: end_host
+      when: secondary_ip | default('', true) | length == 0
+
+    - name: See whether this server joined IdM
+      ansible.builtin.stat:
+        path: /etc/ipa/default.conf
+      register: trust_joined
+
+    - name: Leave out servers that did not join, or do not answer
+      ansible.builtin.meta: end_host
+      when: not (trust_joined.stat | default({})).exists | default(false)
+
+    - name: Look an AD user up on this server
+      ansible.builtin.command:
+        argv: [getent, passwd, "{{ trust_users | first }}@{{ trust_domain }}"]
+      register: trust_first_look
+      changed_when: false
+      failed_when: false
+
+    # Its SSSD reads the list of trusted domains on a timer of hours.
+    - name: Have SSSD read the new trust now
+      ansible.builtin.systemd_service:
+        name: sssd
+        state: restarted
+      when: trust_first_look.rc != 0
+
+    - name: Resolve every AD user the checks use
+      ansible.builtin.command:
+        argv: [getent, passwd, "{{ item }}@{{ trust_domain }}"]
+      loop: "{{ trust_users }}"
+      register: trust_resolve
+      changed_when: false
+      until: trust_resolve.rc == 0
+      retries: 18
+      delay: 10
+
+    # From the server itself to the domain controller, with the real password.
+    - name: Sign in to AD with a password, from this server
+      ansible.builtin.command:
+        argv: [kinit, -c, "MEMORY:", "{{ trust_users | first }}@{{ trust_domain | upper }}"]
+        stdin: "{{ trust_ad_vars.idm_user_password }}"
+      changed_when: false
+
+    - name: Ask PAM whether each AD user may sign in over SSH
+      ansible.builtin.command:
+        argv: [sssctl, user-checks, -a, acct, -s, sshd, "{{ item }}@{{ trust_domain }}"]
+      loop: "{{ trust_users }}"
+      register: trust_hbac
+      changed_when: false
+      failed_when: false
+
+    # sssctl prints its verdict on stderr, so both streams are read.
+    - name: Assert HBAC lets in exactly who it should
+      vars:
+        _verdict: >-
+          {%- set out = {} -%}
+          {%- for r in trust_hbac.results -%}
+          {%- set _ = out.update({r.item: ((r.stdout | default('')) ~ '\n' ~ (r.stderr | default('')))
+                                  | regex_search('pam_acct_mgmt: .*') | default('no answer', true)}) -%}
+          {%- endfor -%}
+          {{ out }}
+      ansible.builtin.assert:
+        that:
+          - trust_ad_vars.ad_check_allowed | map('extract', _verdict) | reject('search', 'Success') | list | length == 0
+          - trust_ad_vars.ad_check_denied | map('extract', _verdict) | reject('search', 'denied') | list | length == 0
+        fail_msg: "HBAC on {{ inventory_hostname }} did not match ad_idm_group_map: {{ _verdict }}"
+        success_msg: "SSH on {{ inventory_hostname }}: {{ _verdict }}"
+
+    - name: List what the AD web operator may run with sudo
+      ansible.builtin.command:
+        argv: [sudo, -l, -U, "{{ trust_ad_vars.ad_check_httpd_only }}@{{ trust_domain }}"]
+      register: trust_sudo
+      changed_when: false
+
+    - name: Assert it is the httpd commands and nothing more
+      ansible.builtin.assert:
+        that:
+          - trust_sudo.stdout is search('systemctl (restart|reload|status) httpd')
+          - trust_sudo.stdout is not search('[(]ALL[^)]*[)] ALL')
+        fail_msg: "sudo did not match idm_objects.yml: {{ trust_sudo.stdout }}"
+        success_msg: >-
+          {{ trust_ad_vars.ad_check_httpd_only }}@{{ trust_domain }} may run only:
+          {{ trust_sudo.stdout_lines | select('search', 'httpd') | map('trim') | join('; ') }}
