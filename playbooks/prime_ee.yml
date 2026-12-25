@@ -11,7 +11,7 @@
 # only creates when it first runs a job on that EE. setup.yml reaches the keeper
 # at stage 6, before config.yml has mirrored the EE or created a template, so it
 # is correctly skipped there (#821). Nothing later in setup ran a job through
-# AAP, so stage 15 asserted on a keeper nothing had created and every fresh
+# AAP, so stage 16 asserted on a keeper nothing had created and every fresh
 # bootstrap failed at the last step (2026-09-28, 2026-10-02).
 #
 # So run one job through AAP, then make the keeper. Cluster Day 0 - Probe

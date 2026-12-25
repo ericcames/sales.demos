@@ -1,6 +1,6 @@
 ---
 name: sales-demos-setup
-description: "Phase 0 of the sales.demos platform — take a bare RHDP environment to demo-ready in one command. Fifteen stages: tune the node's image GC thresholds and container log caps, persist the cluster monitoring storage, install OpenShift Virtualization, link the RHEL 9 CIS image, link the Windows CIS image, create shared cluster objects, apply the AAP configuration, deploy the MCP server, install and configure Automation Orchestrator, publish the LiteMaaS model endpoint and turn on AAP Lightspeed, deploy the self-service portal, generate the environment URL reference, probe the cluster for how many VMs fit, then prove it by building and timing a real VM. Checks prerequisites, confirms the cluster is reachable, then runs playbooks/setup.yml. TRIGGER when: the user has a new or rebuilt RHDP environment, asks to set one up or prepare it for the ocpvirt demo, says OpenShift Virtualization or KubeVirt is missing, hits a missing kubevirt.io API, or asks to install CNV. SKIP: if the environment is already set up and the user wants to create demo VMs — that is sales-demos-provision — or only wants to re-check readiness, which is sales-demos-verify-env."
+description: "Phase 0 of the sales.demos platform — take a bare RHDP environment to demo-ready in one command. Sixteen stages: tune the node's image GC thresholds and container log caps, persist the cluster monitoring storage, install OpenShift Virtualization, link the RHEL 9 CIS image, link the Windows CIS image, create shared cluster objects, apply the AAP configuration, deploy the MCP server, install and configure Automation Orchestrator, publish the LiteMaaS model endpoint and turn on AAP Lightspeed, deploy the self-service portal, build the IdM and Active Directory servers and link AAP sign-in to IdM, generate the environment URL reference, probe the cluster for how many VMs fit, then prove it by building and timing a real VM. Checks prerequisites, confirms the cluster is reachable, then runs playbooks/setup.yml. TRIGGER when: the user has a new or rebuilt RHDP environment, asks to set one up or prepare it for the ocpvirt demo, says OpenShift Virtualization or KubeVirt is missing, hits a missing kubevirt.io API, or asks to install CNV. SKIP: if the environment is already set up and the user wants to create demo VMs — that is sales-demos-provision — or only wants to re-check readiness, which is sales-demos-verify-env."
 ---
 
 # sales-demos-setup
@@ -22,7 +22,7 @@ Phase 0. Takes a bare RHDP "Ansible Product Demo" environment to demo-ready in
 **one command**.
 
 This skill contains **no logic**. All the work is in
-[`playbooks/setup.yml`](../../../playbooks/setup.yml), which imports fifteen
+[`playbooks/setup.yml`](../../../playbooks/setup.yml), which imports the
 playbooks in order. The same playbooks run from AAP job templates with survey
 answers mapped to the same variable names. See `CLAUDE.md` →
 *Skills and playbooks*.
@@ -143,18 +143,27 @@ Helm chart, gateway OAuth app, org sync. Default on, skipped with
 `-e install_portal=false`. Needs AAP configured first (stage 7), does not depend
 on AO.
 
-**13. Generate the environment URL reference** (`generate_env_urls.yml`)
+**13. Build the identity servers** (`install_idm.yml`, `install_ad.yml`, `link_idm_login.yml`)
+
+The Red Hat IdM server, an Active Directory domain controller it trusts, and AAP
+sign-in through IdM (#1035). All built by AAP jobs. **The last part restarts AAP
+for a few minutes**, the first time only. The two servers stay up for the life of
+the environment and hold about 17 GiB. `-e install_idm=false` skips all three;
+`-e install_ad=false` and `-e link_idm_login=false` skip one each. AD needs the
+Windows golden image (stage 5).
+
+**14. Generate the environment URL reference** (`generate_env_urls.yml`)
 
 Regenerates the env-urls file with credentials included (setup.yml is always a
 laptop command with the vault available).
 
-**14. Probe the environment** (`probe_env.yml`)
+**15. Probe the environment** (`probe_env.yml`)
 
 Measures CPU, memory, and storage now that everything is installed (AO, portal,
 MCP server all running), and shows how many more VMs fit.
 Strictly read-only (#100).
 
-**15. Prove it** (`prepare_env.yml`)
+**16. Prove it** (`prepare_env.yml`)
 
 Checks the boot source is genuinely backed by a ready snapshot, that storage
 clones with `csi-clone` rather than copying, and that ingress admits Routes —
@@ -162,9 +171,10 @@ then builds one real VM, times it, and destroys it.
 
 ## How long
 
-**About 70 minutes** on a fresh environment: 70 min 26 s for all 15 stages in
-one pass, measured 2026-12-24. The longest are LiteMaaS and Lightspeed (about
-16) and the node tuning reboot (about 15). A re-run is much shorter. The
+**About two hours** on a fresh environment. The stages without identity took
+70 min 26 s in one pass, measured 2026-12-24; stage 13 adds roughly 45 minutes,
+which has not been timed inside a bootstrap yet. The longest of the others are
+LiteMaaS and Lightspeed (about 16) and the node tuning reboot (about 15). A re-run is much shorter. The
 stage-by-stage figures are in the
 [docs](https://ericcames.github.io/sales.demos-docs/reference/new-environment/#how-long-it-takes).
 RHDP's own provisioning time comes on top of that.
@@ -187,6 +197,7 @@ times and a total.
 - `configure_ao.yml` — only AO needs reconfiguring
 - `ao_mcp_integration.yml` — only AO's connection to the AAP MCP server
 - `portal.yml` — only the portal needs redeploying
+- `install_idm.yml`, `install_ad.yml`, `link_idm_login.yml` — only that identity piece
 - `generate_env_urls.yml` — only the URL reference needs refreshing
 - `probe_env.yml` — see how many VMs fit after workload changes
 - `prepare_env.yml` — re-check an environment that has been sitting idle
@@ -292,7 +303,9 @@ PY
 | `link_windows_image` | `true` | Set to `false` to skip the Windows golden image import (stage 5) |
 | `configure_monitoring` | `true` | Set to `false` to leave the cluster Prometheus on its stock node-local emptyDir (stage 2) |
 | `configure_node` | `true` | Set to `false` to skip the kubelet disk tuning (stage 1) — **and its node reboot** |
-| `install_idm` | `false` | Set to `true` to also build the Red Hat IdM server through AAP after stage 15, about 20 minutes. It stays up: no schedule removes it (#993, #996) |
+| `install_idm` | `true` | Set to `false` to skip stage 13: IdM, AD and the AAP login |
+| `install_ad` | same as `install_idm` | Set to `false` to skip only the AD domain controller |
+| `link_idm_login` | same as `install_idm` | Set to `false` to skip only AAP sign-in through IdM, and its restart |
 
 Credentials are included in env-urls by default (#565). setup.yml is always a
 laptop command with the vault available, so no extra-var is needed.

@@ -2,7 +2,7 @@
 name: sales-demos-bootstrap
 description: >-
   Full environment bootstrap from a single AAP URL — repoint local.yml,
-  verify vault, run setup.yml (all 15 stages with timing, including probe and
+  verify vault, run setup.yml (all 16 stages with timing, including IdM and AD, probe and
   LiteMaaS + Lightspeed),
   set up MCP servers, and verify everything.
   TRIGGER when: user provides a new RHDP environment URL and wants it fully
@@ -92,7 +92,7 @@ The vault must already contain `aap_password` and `kubeadmin_password` for this
 environment. `openshift_api_token` is **derived automatically** from
 `kubeadmin_password` — it is never pasted manually (#559).
 
-First, verify the two manual credentials are present:
+First, verify the credentials are present:
 
 ```bash
 VAULT_ID="sales.demos@$HOME/secrets/.vault_pass_sales_demos"
@@ -104,15 +104,18 @@ import sys, yaml, os
 env = os.environ["ENV"]
 data = yaml.safe_load(sys.stdin)
 secrets = data.get("env_secrets", {}).get(env, {})
-for key in ["aap_password", "kubeadmin_password"]:
-    status = "present" if secrets.get(key) else "MISSING"
+for key in ["aap_password", "kubeadmin_password", "idm_admin_password", "idm_dm_password", "idm_user_password", "windows_admin_password"]:
+    status = "present" if secrets.get(key) and "CHANGEME" not in str(secrets[key]) else "MISSING"
     print(f"  {key}: {status}")
 key = str(data.get("litemaas_api_key") or "")
 print("  litemaas_api_key (all environments): " + ("present" if key and "CHANGEME" not in key else "MISSING"))
 '
 ```
 
-If either is missing, **stop** and tell the user to run this in a terminal
+The `idm_*` and `windows_admin_password` values are yours to choose, not RHDP's,
+and survive a repoint. `setup.yml` stops at the start without them.
+
+If either RHDP password is missing, **stop** and tell the user to run this in a terminal
 in the repo (the prompts hide input, so they need a real terminal):
 
 ```bash
@@ -187,8 +190,8 @@ fresh token, or check `kubeadmin_password` in the vault.
 
 ## Step 7 — Run setup.yml
 
-This is the main event. All 15 stages, about 70 minutes on a fresh
-environment (stage 1 reboots the node). Stage-by-stage figures are in the
+This is the main event. All 16 stages, about two hours on a fresh
+environment (stage 1 reboots the node; stage 13 builds IdM and AD and restarts AAP). Stage-by-stage figures are in the
 [docs](https://ericcames.github.io/sales.demos-docs/reference/new-environment/#how-long-it-takes).
 
 ```bash
@@ -201,7 +204,7 @@ export ANSIBLE_LOG_PATH=~/ansible-logs/sales-demos-bootstrap-${ENV}-$(date +%F-%
   --vault-id sales.demos@~/secrets/.vault_pass_sales_demos
 ```
 
-Tell the user **before starting** that this takes about 70 minutes, and that
+Tell the user **before starting** that this takes about two hours, and that
 **stage 1 reboots the node: the AAP UI and every cluster route will be down for
 up to about 15 minutes early in the run.** That is expected, not a failure. On the
 2026-09-28 bootstrap it read as "the app is not working" because the warning
@@ -224,14 +227,14 @@ the new cluster.
 
 ## Step 9 — Note how many VMs fit
 
-`setup.yml` stage 14 printed a `ROOM FOR VMs` block: how many small, medium and
+`setup.yml` stage 15 printed a `ROOM FOR VMs` block: how many small, medium and
 large VMs fit now. Keep it for the summary. There is nothing to copy anywhere:
 every OpenShift build measures for itself (#1033). Delete an `available_memory_gb`
 line left in an old `local.yml`; nothing reads it.
 
 ## Step 10 — Verify env-urls
 
-`setup.yml` stage 13 already generated the env-urls file. Verify it exists and
+`setup.yml` stage 14 already generated the env-urls file. Verify it exists and
 references the new cluster:
 
 ```bash

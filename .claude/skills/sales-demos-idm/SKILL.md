@@ -48,7 +48,8 @@ built without it has to be rebuilt.
 If a server joins after the trust was made, run `AD Day 1 - 3 Trust` again to
 check AD users on it. They work without that.
 
-Step 1 can be part of setup: `setup.yml -e install_idm=true`.
+`setup.yml` does steps 1, 3, 4 and 5 on every new environment (#1035), so use these
+to repair one, or for an environment set up before that.
 
 ## Who is who
 
