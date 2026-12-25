@@ -168,6 +168,7 @@ mock_modules:
   - redhat.rhel_idm.ipahost
   - redhat.rhel_idm.ipahostgroup
   - redhat.rhel_idm.ipapwpolicy
+  - redhat.rhel_idm.ipaservice
   - redhat.rhel_idm.ipasudocmd
   - redhat.rhel_idm.ipasudorule
   - redhat.rhel_idm.ipasysaccount
@@ -183,6 +184,8 @@ mock_roles:
   - redhat.rhel_idm.ipaserver
   # Joins a guest to IdM (#1012, playbooks/idm_enroll_linux_vm.yml).
   - redhat.rhel_idm.ipaclient
+  # Asks IdM for httpd's certificate through certmonger (#1018).
+  - redhat.rhel_system_roles.certificate
 
 exclude_paths:
   - collections/ansible_collections/

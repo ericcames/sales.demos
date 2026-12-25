@@ -83,6 +83,8 @@ output "linux_inventory" {
       ssh_command    = local.ssh_commands[i]
       # Second-NIC address, without the prefix (#990). null when unused.
       secondary_ip = try(local.secondary_addrs[i], null)
+      # The reencrypt Route to httpd's IdM certificate (#1018). null when unused.
+      web_tls_url = local.create_linux_web_tls_route ? local.web_tls_urls[i] : null
     }
   ]
 }

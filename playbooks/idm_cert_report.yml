@@ -1,0 +1,128 @@
+---
+# ===========================================================================
+# idm_cert_report.yml — every certificate IdM has issued, and when each one
+# expires (#1018, IdM plan Phase 5). Run as "IdM Day 2 - Certificate Report",
+# and at the end of "Linux Day 1 - 6 Join IdM" so a fresh build has the page.
+#
+#   ansible-playbook playbooks/idm_cert_report.yml -i <inventory with
+#     linuxweb and idmservers>
+#
+# ASKS IdM, NOT THE HOSTS. `ipa cert-find` lists what the CA itself issued
+# and still considers valid: the web servers' httpd certificates from Join
+# IdM, and IdM's own system certificates (its CA, LDAP, web UI, OCSP...). A
+# host that forgot to renew shows here; a scan of the hosts would miss a
+# certificate whose host is gone.
+#
+# Printed in the job, and published as certificates.html on each web server
+# that has joined IdM, next to facts.html. Certificates expiring within
+# idm_cert_warn_days (default 30) are flagged in both.
+#
+# The play runs on the web servers and reaches IdM by delegation, so it works
+# under the same `linuxweb` limit as the rest of the Linux templates.
+# ===========================================================================
+
+- name: Report the certificates IdM has issued
+  hosts: "{{ demo_group | default('linuxweb') }}"
+  become: true
+  gather_facts: false
+
+  vars:
+    # The same switch as Join IdM, so that node can end with this report and
+    # still do nothing at all when the build did not join IdM.
+    report_requested: "{{ idm_enroll | default(true) | bool }}"
+    report_idm_host: "{{ groups[idm_group | default('idmservers')] | default([]) | first | default('') }}"
+    report_warn_days: "{{ idm_cert_warn_days | default(30) | int }}"
+    report_admin_password: "{{ idm_admin_password | default(hostvars[report_idm_host].idm_admin_password | default('')) }}"
+
+  tasks:
+    - name: End here when this build did not join IdM
+      ansible.builtin.meta: end_play
+      when: not report_requested | bool
+
+    - name: Assert there is an IdM server to ask
+      ansible.builtin.assert:
+        that:
+          - report_idm_host | length > 0
+          - report_admin_password | length >= 8
+          - report_admin_password != 'not-configured'
+        fail_msg: >-
+          No IdM server in the {{ idm_group | default('idmservers') }} group, or
+          no IdM admin password (the "Sales Demos - IdM" credential in AAP, the
+          vault on a laptop).
+        quiet: true
+      run_once: true
+
+    # Only the fields the report needs, and the blank lines that separate one
+    # certificate from the next. --raw prints the expiry as epoch
+    # milliseconds, which needs no date parsing.
+    - name: Ask IdM for every valid certificate it has issued
+      ansible.builtin.shell: |
+        set -o pipefail
+        kinit admin >/dev/null
+        ipa cert-find --sizelimit=0 --status=VALID --raw \
+          | grep -E '^  (subject|issuer|valid_not_after|serial_number):|^$'
+        kdestroy
+      args:
+        stdin: "{{ report_admin_password }}"
+        executable: /bin/bash
+      delegate_to: "{{ report_idm_host }}"
+      run_once: true
+      register: report_raw
+      changed_when: false
+      no_log: true
+
+    - name: Work out what expires when
+      ansible.builtin.set_fact:
+        report_certs: >-
+          {%- set ns = namespace(rows=[], cur={}) -%}
+          {%- for line in report_raw.stdout_lines + [''] -%}
+          {%- if line | trim == '' -%}
+          {%- if ns.cur.valid_not_after is defined -%}
+          {%- set secs = (ns.cur.valid_not_after | int) // 1000 -%}
+          {%- set days = ((secs - now(utc=true).timestamp()) / 86400) | int -%}
+          {%- set ns.rows = ns.rows + [{
+                'subject': ns.cur.subject | default(''),
+                'issuer': ns.cur.issuer | default(''),
+                'serial': ns.cur.serial_number | default(''),
+                'expires': '%Y-%m-%d' | strftime(secs, utc=true),
+                'days': days,
+                'warn': days < (report_warn_days | int)}] -%}
+          {%- endif -%}
+          {%- set ns.cur = {} -%}
+          {%- else -%}
+          {%- set kv = line | trim | regex_search('^([a-z_]+): (.*)$', '\\1', '\\2') -%}
+          {%- set ns.cur = ns.cur | combine({kv[0]: kv[1]}) -%}
+          {%- endif -%}
+          {%- endfor -%}
+          {{ ns.rows | sort(attribute='days') }}
+        report_generated: "{{ '%Y-%m-%d %H:%M UTC' | strftime(utc=true) }}"
+      run_once: true
+
+    - name: Show the certificates, soonest expiry first
+      ansible.builtin.debug:
+        msg: >-
+          {%- set lines = [(report_certs | length) ~ ' valid certificates issued by IdM; '
+               ~ (report_certs | selectattr('warn') | list | length) ~ ' expire within '
+               ~ report_warn_days ~ ' days.'] -%}
+          {%- for c in report_certs -%}
+          {%- set _ = lines.append(c.expires ~ '  ' ~ ('%5d' | format(c.days)) ~ ' days  '
+               ~ ('EXPIRING  ' if c.warn else '') ~ c.subject) -%}
+          {%- endfor -%}
+          {{ lines }}
+      run_once: true
+
+    # Published only where the guest really is joined: a web server built
+    # without Join IdM has no reason to describe IdM's certificates.
+    - name: Check this web server has joined IdM
+      ansible.builtin.stat:
+        path: /etc/ipa/default.conf
+      register: report_joined
+
+    - name: Publish certificates.html beside facts.html
+      ansible.builtin.template:
+        src: templates/certificates.html.j2
+        dest: /var/www/html/certificates.html
+        owner: root
+        group: root
+        mode: "0644"
+      when: report_joined.stat.exists

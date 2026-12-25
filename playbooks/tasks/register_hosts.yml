@@ -210,6 +210,9 @@
           web_url: "{{ item.web_url | default('', true) }}"
           # Second-NIC address (#990); empty when the VM has none.
           secondary_ip: "{{ item.secondary_ip | default('', true) }}"
+          # The reencrypt Route to httpd's IdM certificate (#1018); empty unless
+          # the VM joined IdM.
+          web_tls_url: "{{ item.web_tls_url | default('', true) }}"
           cockpit_url: "{{ item.cockpit_url | default('', true) }}"
           ssh_command: "{{ item.ssh_command | default('', true) }}"
           # A provider that does not boot our golden image says so in its own

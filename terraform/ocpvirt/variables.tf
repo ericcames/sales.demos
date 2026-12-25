@@ -377,3 +377,14 @@ variable "secondary_ips" {
     error_message = "Each secondary_ips entry must be an IPv4 address in CIDR form, e.g. 10.98.1.10/24."
   }
 }
+
+variable "web_tls_ca" {
+  description = "PEM CA certificate that signs the Linux web servers' own HTTPS certificates (the IdM CA, #1018). When set, each Linux VM's web Service also exposes 443 and a second, reencrypt Route <vm>-web-tls verifies httpd against this CA. Empty (the default) builds exactly what it always did."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.web_tls_ca == "" || can(regex("-----BEGIN CERTIFICATE-----", var.web_tls_ca))
+    error_message = "web_tls_ca must be empty or a PEM certificate."
+  }
+}
