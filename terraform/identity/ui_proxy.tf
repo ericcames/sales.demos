@@ -24,7 +24,8 @@
 # ===========================================================================
 
 locals {
-  ui_proxy = var.openshift_apps_domain != ""
+  # IdM's UI only: the AD server's state (vm_role=ad) must not create it.
+  ui_proxy = var.openshift_apps_domain != "" && var.vm_role == "idm"
   idm_fqdn = "${local.idm_vm_name}.${var.idm_domain}"
   # The one name this root can produce: os linux, role idm, count 1 and no
   # suffix are pinned in variables.tf, and provision_idm.yml asserts it.

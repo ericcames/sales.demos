@@ -1,0 +1,67 @@
+---
+# ============================================================================
+# group_vars/adservers — the Active Directory domain controller (#985, #1022).
+#
+# provision_ad.yml registers it here and NEVER in windemo: the Windows demo
+# templates patch, scan, break and repair every member of windemo.
+#
+# Beside the playbooks for the reason given in group_vars/idmservers/main.yml:
+# the domain controller is a guest in the AAP inventory.
+# ============================================================================
+
+# A private name, like idm.lab. The controller's own DNS is authoritative for
+# it on the identity network, and IdM forwards ad.lab there.
+ad_domain: ad.lab
+ad_netbios_name: AD
+
+# THE CONNECTION PASSWORD IS A VARIABLE, NOT A MACHINE CREDENTIAL.
+# idm_ad_trust.yml reaches this host over WinRM and the Linux servers over SSH
+# in one job, and a job template takes one Machine credential. The user comes
+# from the ansible_user host variable. In AAP the password is an extra var from
+# "Sales Demos - Env Secrets", which outranks this lookup; on a laptop it
+# resolves from the vault. sysprep gives the built-in Administrator the same
+# password, and promotion makes that account the domain Administrator.
+windows_admin_password: "{{ env_secrets[env_name | default(aap_env_name)].windows_admin_password }}"
+ansible_password: "{{ windows_admin_password }}"
+ad_admin_user: Administrator
+
+# What every seeded AD user gets at creation: the same password as the IdM
+# demo users (idm_objects.yml), from the "Sales Demos - IdM Users" credential.
+idm_user_password: "{{ env_secrets[env_name | default(aap_env_name)].idm_user_password }}"
+
+# --- The people in AD, as code ---------------------------------------------
+ad_groups:
+  - name: Web Operators
+    description: "Mapped to IdM's web-operators: SSH to the web servers, and httpd only."
+
+# One user per answer the demo needs: everything, httpd only, and denied.
+ad_users:
+  - name: ad-admin
+    first: AD
+    last: Admin
+    groups: [Domain Admins]
+  - name: ad-webops
+    first: AD
+    last: Operator
+    groups: [Web Operators]
+  - name: ad-user
+    first: AD
+    last: User
+    groups: []
+
+# --- Who they are in IdM ----------------------------------------------------
+# IdM's rules (idm_objects.yml) name IdM groups only. An AD group enters one
+# through an external group, which holds the AD group and is itself a member.
+# So AD keeps deciding who is an admin, and IdM what an admin may do.
+ad_idm_group_map:
+  - ad_group: Domain Admins
+    external_group: ad-domain-admins
+    idm_group: linux-admins
+  - ad_group: Web Operators
+    external_group: ad-web-operators
+    idm_group: web-operators
+
+# What the checks on an enrolled web server expect of the map above.
+ad_check_allowed: [ad-admin, ad-webops]
+ad_check_denied: [ad-user]
+ad_check_httpd_only: ad-webops

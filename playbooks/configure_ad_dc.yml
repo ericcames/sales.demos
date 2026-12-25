@@ -1,0 +1,260 @@
+---
+# ===========================================================================
+# configure_ad_dc.yml — make the ad VM an Active Directory domain controller
+# (#1022, IdM plan Phase 6). Run as "AD Day 1 - 2 Configure".
+#
+# Creates the forest ad.lab, fixes what the controller publishes in DNS, and
+# creates the groups and users in playbooks/group_vars/adservers/main.yml. It
+# needs no IdM: idm_ad_trust.yml does both sides of the trust afterwards.
+#
+# WHY THE DNS STEP EXISTS. Every VM here has the same pod address, 10.0.2.2,
+# because each sits behind its own masquerade. A domain controller publishes
+# all of its addresses, so IdM would be told that AD is at 10.0.2.2, which on
+# the IdM server is the IdM server itself. The controller must publish its
+# identity network address and nothing else.
+#
+# CERTIFIED CONTENT: microsoft.ad and ansible.windows. DNS server settings have
+# no certified module, so those are PowerShell that changes only what differs.
+#
+# IDEMPOTENT. A second run changes nothing.
+# ===========================================================================
+
+- name: Configure the Active Directory domain controller
+  hosts: "{{ ad_group | default('adservers') }}"
+  gather_facts: false
+
+  vars:
+    # Registered by provision_ad.yml as a host variable.
+    ad_ip: "{{ secondary_ip | default('', true) }}"
+
+  tasks:
+    - name: Assert the inputs are present
+      ansible.builtin.assert:
+        that:
+          - ad_ip is match('^[0-9]{1,3}([.][0-9]{1,3}){3}$')
+          - windows_admin_password | default('') | length >= 14
+          - idm_user_password | default('') | length >= 8
+          - idm_user_password != 'not-configured'
+        fail_msg: >-
+          {{ inventory_hostname }} needs the secondary_ip host variable
+          (provision_ad.yml registers it), windows_admin_password of 14
+          characters or more, and idm_user_password of 8 or more. In AAP the
+          passwords come from the "Sales Demos - Env Secrets" and "Sales Demos -
+          IdM Users" credentials, on a laptop from env_secrets.<env>.
+        quiet: true
+
+    # Windows finishes sysprep after Terraform returns; see patch_windows_vm.yml.
+    - name: Wait for the guest to accept WinRM
+      ansible.builtin.wait_for_connection:
+        timeout: "{{ ad_winrm_timeout | default(1200) }}"
+        delay: 5
+        sleep: 15
+
+    # The identity address is set by the same end-of-setup hook as WinRM, a
+    # moment later, and the forest must not be created without it.
+    - name: Wait for the identity network address
+      ansible.windows.win_powershell:
+        script: |
+          $Ansible.Changed = $false
+          @(Get-NetIPAddress -AddressFamily IPv4).Where({ $_.IPAddress -eq '{{ ad_ip }}' }).Count
+      register: ad_address
+      until: ad_address.output | default([0]) | first | int == 1
+      retries: 20
+      delay: 15
+
+    - name: Install the AD and DNS roles
+      ansible.windows.win_feature:
+        name: [AD-Domain-Services, DNS]
+        include_management_tools: true
+        state: present
+
+    # The recovery-mode password is the Administrator's own: one secret, and
+    # nobody restores this forest from backup.
+    - name: Create the forest, and reboot into it
+      microsoft.ad.domain:
+        dns_domain_name: "{{ ad_domain }}"
+        domain_netbios_name: "{{ ad_netbios_name }}"
+        safe_mode_password: "{{ windows_admin_password }}"
+        create_dns_delegation: false
+        install_dns: true
+        reboot: true
+        reboot_timeout: 1800
+
+    # The reboot returns when WinRM answers, minutes before the directory does.
+    - name: Wait for the directory to answer
+      ansible.windows.win_powershell:
+        script: |
+          $Ansible.Changed = $false
+          (Get-ADDomain).DNSRoot
+          (Get-SmbShare -Name SYSVOL).Name
+      register: ad_ready
+      until: ad_ready is succeeded and ad_ready.output | default([]) | length == 2
+      retries: 40
+      delay: 15
+
+    - name: Publish only the identity network address, and answer DNS there
+      ansible.windows.win_powershell:
+        parameters:
+          Ip: "{{ ad_ip }}"
+          Domain: "{{ ad_domain }}"
+        script: |
+          param([string]$Ip, [string]$Domain)
+          $ErrorActionPreference = 'Stop'
+          $Ansible.Changed = $false
+          $did = [System.Collections.Generic.List[string]]::new()
+
+          $all = @(Get-NetIPAddress -AddressFamily IPv4).Where({ $_.IPAddress -ne '127.0.0.1' })
+          $sec = $all.Where({ $_.IPAddress -eq $Ip })[0]
+          $others = $all.Where({ $_.InterfaceIndex -ne $sec.InterfaceIndex })
+          $upstream = @()
+
+          foreach ($o in $others) {
+            # What DHCP offered, still in the registry after we override it below.
+            $guid = (Get-NetAdapter -InterfaceIndex $o.InterfaceIndex).InterfaceGuid
+            $dhcp = (Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\$guid").DhcpNameServer
+            if ($dhcp) { $upstream += $dhcp -split '[ ,]+' }
+            if ((Get-DnsClient -InterfaceIndex $o.InterfaceIndex).RegisterThisConnectionsAddress) {
+              Set-DnsClient -InterfaceIndex $o.InterfaceIndex -RegisterThisConnectionsAddress $false
+              $did.Add('stopped registering the pod address')
+            }
+          }
+
+          # The controller asks itself on every interface, and forwards the rest
+          # to the cluster's DNS.
+          foreach ($i in @($sec) + $others) {
+            $now = (Get-DnsClientServerAddress -InterfaceIndex $i.InterfaceIndex -AddressFamily IPv4).ServerAddresses
+            if (($now -join ',') -ne $Ip) {
+              Set-DnsClientServerAddress -InterfaceIndex $i.InterfaceIndex -ServerAddresses $Ip
+              $did.Add("DNS client on interface $($i.InterfaceIndex)")
+            }
+          }
+          $fwd = @((Get-DnsServerForwarder).IPAddress).ForEach({ "$_" })
+          if ($upstream -and ($fwd -join ',') -ne ($upstream -join ',')) {
+            Set-DnsServerForwarder -IPAddress $upstream
+            $did.Add("forwarders $($upstream -join ',')")
+          }
+
+          $restart = $false
+          $s = Get-DnsServerSetting -All -WarningAction SilentlyContinue
+          if ((@($s.ListeningIPAddress) -join ',') -ne $Ip) {
+            $s.ListeningIPAddress = @($Ip)
+            Set-DnsServerSetting -InputObject $s -WarningAction SilentlyContinue
+            $did.Add('DNS listens on the identity address'); $restart = $true
+          }
+          $dnsKey = 'HKLM:\SYSTEM\CurrentControlSet\Services\DNS\Parameters'
+          if ((Get-ItemProperty $dnsKey).PublishAddresses -ne $Ip) {
+            Set-ItemProperty $dnsKey -Name PublishAddresses -Value $Ip -Type String
+            $did.Add('DNS publishes the identity address'); $restart = $true
+          }
+          # Netlogon publishes the domain's own A records from EVERY interface,
+          # whatever the DNS client was told. Stop it, and keep them here.
+          $nlKey = 'HKLM:\SYSTEM\CurrentControlSet\Services\Netlogon\Parameters'
+          $avoid = @('LdapIpAddress', 'GcIpAddress', 'NdncIpAddress')
+          if ((@((Get-ItemProperty $nlKey).DnsAvoidRegisterRecords) -join ',') -ne ($avoid -join ',')) {
+            Set-ItemProperty $nlKey -Name DnsAvoidRegisterRecords -Value $avoid -Type MultiString
+            $did.Add('Netlogon leaves the A records alone'); $restart = $true
+          }
+          if ($restart) {
+            Restart-Service DNS
+            Restart-Service Netlogon
+            Start-Sleep -Seconds 10
+          }
+
+          # Remove what was published before, then make sure ours are there.
+          $bad = @($others.IPAddress)
+          foreach ($zone in $Domain, "_msdcs.$Domain") {
+            foreach ($r in @(Get-DnsServerResourceRecord -ZoneName $zone -RRType A)) {
+              if ("$($r.RecordData.IPv4Address)" -in $bad) {
+                Remove-DnsServerResourceRecord -ZoneName $zone -InputObject $r -Force
+                $did.Add("removed $($r.HostName) $($r.RecordData.IPv4Address)")
+              }
+            }
+          }
+          $want = @(
+            @{ Zone = $Domain; Name = '@' }
+            @{ Zone = $Domain; Name = $env:COMPUTERNAME.ToLower() }
+            @{ Zone = "_msdcs.$Domain"; Name = 'gc' }
+          )
+          foreach ($w in $want) {
+            $have = @(Get-DnsServerResourceRecord -ZoneName $w.Zone -Name $w.Name -RRType A -ErrorAction SilentlyContinue)
+            if (-not $have.Where({ "$($_.RecordData.IPv4Address)" -eq $Ip })) {
+              Add-DnsServerResourceRecordA -ZoneName $w.Zone -Name $w.Name -IPv4Address $Ip
+              $did.Add("added $($w.Name) in $($w.Zone)")
+            }
+          }
+          if ($did.Count) { $Ansible.Changed = $true }
+          $did
+      register: ad_dns
+
+    - name: Say what changed in DNS
+      ansible.builtin.debug:
+        msg: "{{ ad_dns.output | default([], true) or 'DNS already publishes only the identity address.' }}"
+
+    - name: Create the groups
+      microsoft.ad.group:
+        name: "{{ item.name }}"
+        description: "{{ item.description | default(omit) }}"
+        scope: global
+        state: present
+      loop: "{{ ad_groups }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Create the users
+      microsoft.ad.user:
+        name: "{{ item.name }}"
+        sam_account_name: "{{ item.name }}"
+        upn: "{{ item.name }}@{{ ad_domain }}"
+        firstname: "{{ item.first }}"
+        surname: "{{ item.last }}"
+        password: "{{ idm_user_password }}"
+        update_password: on_create
+        password_never_expires: true
+        enabled: true
+        groups:
+          add: "{{ item.groups }}"
+        state: present
+      loop: "{{ ad_users }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    # The directory and its DNS, asked directly rather than read off the recap.
+    - name: Ask the domain controller what it holds
+      ansible.windows.win_powershell:
+        parameters:
+          Domain: "{{ ad_domain }}"
+          Ip: "{{ ad_ip }}"
+          Users: "{{ ad_users | map(attribute='name') | list }}"
+        script: |
+          param([string]$Domain, [string]$Ip, [string[]]$Users)
+          $ErrorActionPreference = 'Stop'
+          $Ansible.Changed = $false
+          $srv = @(Resolve-DnsName "_ldap._tcp.dc._msdcs.$Domain" -Type SRV -Server $Ip -DnsOnly).Where({ $_.Type -eq 'SRV' })
+          $a = foreach ($n in $Domain, $srv[0].NameTarget) {
+            @(Resolve-DnsName $n -Type A -Server $Ip -DnsOnly).Where({ $_.Type -eq 'A' }).IPAddress
+          }
+          $Ansible.Result = @{
+            forest    = (Get-ADForest).Name
+            sid       = (Get-ADDomain).DomainSID.Value
+            srv       = @($srv.NameTarget)
+            addresses = @($a | Sort-Object -Unique)
+            enabled   = @($Users.Where({ (Get-ADUser $_).Enabled }))
+          }
+      register: ad_state
+      until: ad_state is succeeded
+      retries: 10
+      delay: 15
+
+    - name: Fail unless it is a working domain controller
+      ansible.builtin.assert:
+        that:
+          - ad_state.result.forest == ad_domain
+          - ad_state.result.addresses == [ad_ip]
+          - ad_state.result.enabled | length == ad_users | length
+        fail_msg: >-
+          The domain controller did not answer as expected. It must publish
+          {{ ad_ip }} only, or IdM cannot find it: {{ ad_state.result }}
+        success_msg: >-
+          {{ ad_domain }} is up on {{ inventory_hostname }}, published at
+          {{ ad_state.result.addresses | join(', ') }} only, with users
+          {{ ad_state.result.enabled | join(', ') }}. Next: idm_ad_trust.yml.

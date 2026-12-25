@@ -3,7 +3,7 @@
 # unchanged (#996).
 
 output "os_type" {
-  value = "linux"
+  value = var.os_type
 }
 
 output "namespace" {
@@ -26,7 +26,13 @@ output "linux_inventory" {
 }
 
 output "windows_inventory" {
-  value = []
+  description = "The AD domain controller, for AAP host registration (#1022). Its AAP name is its AD FQDN, for the reason given above."
+  value = [
+    for h in module.vm.windows_inventory : merge(h, {
+      aap_host_name = "${h.vm_name}.${var.ad_domain}"
+      web_url       = null
+    })
+  ]
 }
 
 output "web_urls" {

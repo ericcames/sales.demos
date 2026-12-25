@@ -1,0 +1,84 @@
+---
+# ===========================================================================
+# teardown_ad.yml — remove the Active Directory domain controller (#1022).
+# ===========================================================================
+# As deliberate as teardown_idm.yml, and for the same reasons (#996): it
+# refuses without -e ad_teardown_confirm=true and an explicit target_env, and
+# IT MUST NEVER BE ON A SCHEDULE.
+#
+# IdM KEEPS ITS SIDE OF THE TRUST. AD users stop resolving at once. A rebuilt
+# forest has a new SID; idm_ad_trust.yml notices, and replaces the old trust.
+#
+#   ./utilities/run-playbook.sh playbooks/teardown_ad.yml \
+#     --limit sandbox -e target_env=sandbox -e ad_teardown_confirm=true
+# ===========================================================================
+
+- name: Remove the AD domain controller and deregister it from AAP
+  hosts: aap
+  gather_facts: false
+
+  vars:
+    provision_hypervisor: ocpvirt
+    provision_os_type: windows
+    provision_vm_role: ad
+    provision_vm_count: 1
+    provision_name_suffix: ""
+    provision_size_tier: "{{ ad_vm_size_tier | default('medium', true) }}"
+
+    ocpvirt_terraform_dir: "{{ playbook_dir }}/../terraform/identity"
+    ocpvirt_state_key: "{{ aap_env_name }}-identity-ad"
+    ocpvirt_namespace_resolved: "{{ identity_namespace | default('sales-demos-identity-' ~ aap_env_name, true) }}"
+
+    ocpvirt_api_url: >-
+      {{ openshift_api_url | default(lookup('ansible.builtin.env', 'K8S_AUTH_HOST'), true) }}
+    ocpvirt_api_token: >-
+      {{ openshift_api_token | default(lookup('ansible.builtin.env', 'K8S_AUTH_API_KEY'), true) }}
+    ocpvirt_state_namespace: "{{ tf_state_namespace | default('sales-demos-tfstate', true) }}"
+    provision_aap_inventory: "{{ provision_inventory | default('Sales Demo VMs') }}"
+    provision_windows_group: adservers
+    provision_linux_group: idmservers
+    teardown_lock_wait_minutes: 30
+    provision_aap_host: >-
+      {{ aap_hostname | default(lookup('ansible.builtin.env', 'CONTROLLER_HOST'), true) }}
+    provision_aap_user: >-
+      {{ aap_username | default(lookup('ansible.builtin.env', 'CONTROLLER_USERNAME'), true) }}
+    provision_aap_pass: >-
+      {{ aap_password | default(lookup('ansible.builtin.env', 'CONTROLLER_PASSWORD'), true) }}
+    provision_aap_url: >-
+      {{ provision_aap_host if provision_aap_host is match('^https?://') else 'https://' ~ provision_aap_host }}
+    provision_request_timeout: "{{ aap_request_timeout | default(30) }}"
+
+  tasks:
+    - name: Refuse without the confirm flag
+      ansible.builtin.assert:
+        that:
+          - ad_teardown_confirm | default(false) | bool
+        fail_msg: >-
+          This removes the AD forest and every user in it; IdM's trust in it
+          stops working. It needs -e ad_teardown_confirm=true, stated on
+          purpose. Nothing has been destroyed.
+        quiet: true
+
+    - name: Assert exactly one environment is targeted
+      ansible.builtin.include_tasks: tasks/assert_target_environment.yml
+
+    - name: Require target_env to be stated explicitly
+      ansible.builtin.assert:
+        that:
+          - target_env is defined
+          - target_env | length > 0
+        fail_msg: >-
+          teardown_ad.yml requires -e target_env=<sandbox|demo|edge>, stated
+          explicitly and matching --limit. Nothing has been destroyed.
+        quiet: true
+
+    - name: Destroy the AD domain controller
+      ansible.builtin.include_tasks: tasks/teardown_ocpvirt.yml
+
+    - name: Fail if AAP still has the host whose VM is gone
+      when: teardown_left_behind | default([]) | length > 0
+      ansible.builtin.fail:
+        msg: >-
+          The VM was destroyed, but AAP still lists
+          {{ teardown_left_behind | join(' | ') }}. Wait for its running jobs to
+          finish, then run this again. That is safe: nothing is left to destroy.

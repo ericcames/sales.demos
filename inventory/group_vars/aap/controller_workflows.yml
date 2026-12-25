@@ -1471,3 +1471,50 @@ controller_workflows_all:
             type: job_template
             organization:
               name: "IT Service Automation"
+
+  # -------------------------------------------------------------------
+  # AD DAY 1 (#1022). A domain controller beside IdM, then the trust. Needs
+  # "IdM Day 1 - 0 Workflow" first. Every step converges, and like IdM there
+  # is deliberately no teardown node and no schedule (#996).
+  # -------------------------------------------------------------------
+  - name: "AD Day 1 - 0 Workflow"
+    description: >-
+      Build an Active Directory domain controller, create the ad.lab forest,
+      and make Red Hat IdM trust it, so AD users sign in to the joined Linux
+      servers. Needs the IdM server. Infrastructure: no schedule removes it.
+    organization: "IT Service Automation"
+    labels:
+      - idm
+      - windows
+      - day-1
+      - ocpvirt
+    destroy_current_nodes: true
+    inventory: "Sales Demo VMs"
+    related:
+      workflow_nodes:
+        - identifier: provision
+          unified_job_template:
+            name: "AD Day 1 - 1 Provision"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: configure
+
+        - identifier: configure
+          unified_job_template:
+            name: "AD Day 1 - 2 Configure"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: trust
+
+        - identifier: trust
+          unified_job_template:
+            name: "AD Day 1 - 3 Trust"
+            type: job_template
+            organization:
+              name: "IT Service Automation"

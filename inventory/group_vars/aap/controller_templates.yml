@@ -3317,3 +3317,113 @@ controller_templates_all:
           choices:
             - "no"
             - "yes"
+
+  # =====================================================================
+  # ACTIVE DIRECTORY (#1022, IdM plan Phase 6). Identity infrastructure like
+  # IdM: no sweep reaches it, and NO SCHEDULE MAY EVER LAUNCH "AD Day 1 -
+  # Teardown". Group adservers, never windemo.
+  #
+  # NO WINDOWS MACHINE CREDENTIAL. The trust job talks to Windows and Linux at
+  # once and a template takes one Machine credential, so the WinRM password is
+  # a group variable (playbooks/group_vars/adservers) filled by Env Secrets.
+  # =====================================================================
+  - name: "AD Day 1 - 1 Provision"
+    description: "Build the Active Directory domain controller VM beside the IdM server, with a fixed address on the identity network, and register it in AAP."
+    labels:
+      - idm
+      - windows
+      - day-1
+      - ocpvirt
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Sales Demo VMs"
+    project: "Sales Demos"
+    playbook: playbooks/provision_ad.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    credentials:
+      - "Sales Demos - Vault"
+      - "Sales Demos - Env Secrets"
+    limit: "{{ aap_env_name }}"
+    extra_vars:
+      target_env: "{{ aap_env_name }}"
+      provision_inventory: "Sales Demo VMs"
+
+  - name: "AD Day 1 - 2 Configure"
+    description: "Create the ad.lab forest on the domain controller, with its DNS, groups and users. A second run changes nothing."
+    labels:
+      - idm
+      - windows
+      - day-1
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Sales Demo VMs"
+    project: "Sales Demos"
+    playbook: playbooks/configure_ad_dc.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    credentials:
+      - "Sales Demos - Vault"
+      - "Sales Demos - Env Secrets"
+      - "Sales Demos - IdM Users"
+    limit: adservers
+
+  - name: "AD Day 1 - 3 Trust"
+    description: "Make IdM trust ad.lab and map AD groups to IdM groups, then ask each joined Linux server which AD users it lets in. Safe to run again."
+    labels:
+      - idm
+      - windows
+      - linux
+      - day-1
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Sales Demo VMs"
+    project: "Sales Demos"
+    playbook: playbooks/idm_ad_trust.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    credentials:
+      - "Sales Demos - Linux Machine"
+      - "Sales Demos - Vault"
+      - "Sales Demos - Env Secrets"
+      - "Sales Demos - IdM"
+      - "Sales Demos - IdM Users"
+    limit: "adservers:idmservers:linuxweb"
+
+  - name: "AD Day 1 - Teardown"
+    description: "Remove the Active Directory domain controller and every AD user. Needs the confirm answer set to yes. Never scheduled."
+    labels:
+      - idm
+      - windows
+      - day-1
+      - ocpvirt
+    job_type: run
+    organization: "IT Service Automation"
+    # The Control inventory, for the reason given on "Linux Day 1 - Teardown".
+    inventory: "Sales Demo VMs - Control"
+    project: "Sales Demos"
+    playbook: playbooks/teardown_ad.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    credentials:
+      - "Sales Demos - Vault"
+      - "Sales Demos - Env Secrets"
+    limit: "{{ aap_env_name }}"
+    extra_vars:
+      target_env: "{{ aap_env_name }}"
+      provision_inventory: "Sales Demo VMs"
+      aap_hostname: "{{ aap_hostname }}"
+      openshift_api_url: "{{ openshift_api_url }}"
+      identity_namespace: "{{ identity_namespace }}"
+    survey_enabled: true
+    survey_spec:
+      name: ""
+      description: "Confirm removing the AD domain controller"
+      spec:
+        - question_name: Remove the AD domain controller?
+          question_description: >-
+            AD users can no longer sign in anywhere. Rebuilding takes about 25
+            minutes, and the trust is made again.
+          variable: ad_teardown_confirm
+          type: multiplechoice
+          required: true
+          default: "no"
+          choices:
+            - "no"
+            - "yes"
