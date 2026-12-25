@@ -108,7 +108,15 @@
     # nothing to reference and printed the pre-#301 `<env>` state instead.
     - name: Key the Terraform state by environment, OS and role
       ansible.builtin.set_fact:
-        ocpvirt_state_suffix: "{{ aap_env_name }}-{{ provision_os_type }}-{{ provision_vm_role }}"
+        # ocpvirt_state_key OVERRIDES THE WHOLE KEY, and only the identity
+        # playbooks set it (#996): provision_idm.yml and teardown_idm.yml today,
+        # the AD domain controller's later. Their `<env>-identity-<role>` is
+        # deliberately outside the `<env>-<os>-<role>` pattern the nightly
+        # all_roles sweep matches, which keeps identity servers off every
+        # schedule.
+        # Unset, the key is exactly what it always was.
+        ocpvirt_state_suffix: >-
+          {{ ocpvirt_state_key | default(aap_env_name ~ '-' ~ provision_os_type ~ '-' ~ provision_vm_role, true) }}
 
     - name: Initialize Terraform against the kubernetes backend
       ansible.builtin.command:

@@ -1,0 +1,123 @@
+---
+# ===========================================================================
+# teardown_idm.yml — remove the Red Hat IdM server. Deliberately hard (#996).
+# ===========================================================================
+# The IdM server is identity infrastructure: enrolled guests, AAP's LDAP login
+# and the AD trust depend on it. It lives as long as the environment, and in
+# practice RHDP expiring the environment is what ends it. This playbook is the
+# ONLY way to remove it on purpose, and it:
+#
+#   - refuses to run without -e idm_teardown_confirm=true, checked before
+#     anything else, so a mistyped launch changes nothing
+#   - refuses without an explicit -e target_env matching --limit
+#   - is on no schedule, and must never be. The nightly all_roles sweep in
+#     teardown.yml cannot reach it either: it matches `<env>-<os>-<role>`
+#     states, and IdM's is `<env>-identity-idm`.
+#
+# THE REMOVAL ITSELF IS tasks/teardown_ocpvirt.yml, the same as every demo VM:
+# release the Red Hat subscription and the Insights host over SSH, terraform
+# destroy, deregister from AAP, delete the empty state Secret. That needs
+# in-cluster DNS, so like teardown.yml this runs from AAP, not a laptop.
+#
+# LEFT IN PLACE, like every shared object: the identity namespace and the
+# secondary network. Enrolled guests or the AD domain controller may still be
+# attached to the network, and both are cheap to keep.
+#
+#   ./utilities/run-playbook.sh playbooks/teardown_idm.yml \
+#     --limit sandbox -e target_env=sandbox -e idm_teardown_confirm=true
+# ===========================================================================
+
+- name: Remove the IdM server and deregister it from AAP
+  hosts: aap
+  gather_facts: false
+
+  vars:
+    provision_hypervisor: ocpvirt
+    provision_os_type: linux
+    provision_vm_role: idm
+    provision_vm_count: 1
+    provision_name_suffix: ""
+    provision_size_tier: "{{ idm_vm_size_tier | default('medium', true) }}"
+
+    ocpvirt_terraform_dir: "{{ playbook_dir }}/../terraform/identity"
+    ocpvirt_state_key: "{{ aap_env_name }}-identity-idm"
+    ocpvirt_namespace_resolved: "{{ identity_namespace | default('sales-demos-identity-' ~ aap_env_name, true) }}"
+
+    ocpvirt_api_url: >-
+      {{ openshift_api_url | default(lookup('ansible.builtin.env', 'K8S_AUTH_HOST'), true) }}
+    ocpvirt_api_token: >-
+      {{ openshift_api_token | default(lookup('ansible.builtin.env', 'K8S_AUTH_API_KEY'), true) }}
+    ocpvirt_state_namespace: "{{ tf_state_namespace | default('sales-demos-tfstate', true) }}"
+    provision_aap_inventory: "{{ provision_inventory | default('Sales Demo VMs') }}"
+    provision_windows_group: windemo
+    provision_linux_group: idmservers
+    teardown_lock_wait_minutes: 30
+    provision_aap_host: >-
+      {{ aap_hostname | default(lookup('ansible.builtin.env', 'CONTROLLER_HOST'), true) }}
+    provision_aap_user: >-
+      {{ aap_username | default(lookup('ansible.builtin.env', 'CONTROLLER_USERNAME'), true) }}
+    provision_aap_pass: >-
+      {{ aap_password | default(lookup('ansible.builtin.env', 'CONTROLLER_PASSWORD'), true) }}
+    provision_aap_url: >-
+      {{ provision_aap_host if provision_aap_host is match('^https?://') else 'https://' ~ provision_aap_host }}
+    provision_request_timeout: "{{ aap_request_timeout | default(30) }}"
+
+  tasks:
+    - name: Refuse without the confirm flag
+      ansible.builtin.assert:
+        that:
+          - idm_teardown_confirm | default(false) | bool
+        fail_msg: >-
+          This removes the IdM server, which enrolled guests, AAP login and the
+          AD trust depend on. It needs -e idm_teardown_confirm=true, stated on
+          purpose. Nothing has been destroyed.
+        quiet: true
+
+    - name: Assert exactly one environment is targeted
+      ansible.builtin.include_tasks: tasks/assert_target_environment.yml
+
+    - name: Require target_env to be stated explicitly
+      ansible.builtin.assert:
+        that:
+          - target_env is defined
+          - target_env | length > 0
+        fail_msg: >-
+          teardown_idm.yml requires -e target_env=<sandbox|demo|edge>, stated
+          explicitly and matching --limit. Nothing has been destroyed.
+        quiet: true
+
+    - name: Check whether in-cluster DNS resolves from here
+      ansible.builtin.command: getent hosts kubernetes.default.svc.cluster.local
+      register: teardown_cluster_dns
+      failed_when: false
+      changed_when: false
+
+    - name: Removing the IdM server runs from AAP, not a laptop
+      ansible.builtin.assert:
+        that:
+          - teardown_cluster_dns.rc == 0
+        fail_msg: >-
+          Run this from AAP. kubernetes.default.svc.cluster.local does not
+          resolve here, so neither does the IdM server's in-cluster name, and
+          its Red Hat subscription could not be released before the VM is
+          destroyed (#47, #638). Nothing has been destroyed.
+        quiet: true
+
+    - name: Destroy the IdM server
+      ansible.builtin.include_tasks: tasks/teardown_ocpvirt.yml
+
+    - name: Report a guest that may still be registered with Red Hat
+      when: teardown_unreleased | default([]) | length > 0
+      ansible.builtin.debug:
+        msg: >-
+          WARNING: destroyed without being unregistered:
+          {{ teardown_unreleased | join(', ') }}. If it was registered, remove
+          it at console.redhat.com.
+
+    - name: Fail if AAP still has the host whose VM is gone
+      when: teardown_left_behind | default([]) | length > 0
+      ansible.builtin.fail:
+        msg: >-
+          The VM was destroyed, but AAP still lists
+          {{ teardown_left_behind | join(' | ') }}. Wait for its running jobs to
+          finish, then run this again. That is safe: nothing is left to destroy.

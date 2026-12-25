@@ -49,10 +49,13 @@
   # THE SAME FILE TERRAFORM READS -- terraform/ocpvirt/tiers.yaml, via
   # yamldecode in locals.tf. One copy of the specs, two readers. See that file's
   # header for why this is not a map in each language.
+  #
+  # ocpvirt_tiers_file is for a root that reuses terraform/ocpvirt as a module
+  # and so has no tiers.yaml of its own: terraform/identity (#996).
   ansible.builtin.set_fact:
     ocpvirt_tier_catalog: >-
       {{ lookup('ansible.builtin.file',
-                ocpvirt_terraform_dir ~ '/tiers.yaml') | from_yaml }}
+                ocpvirt_tiers_file | default(ocpvirt_terraform_dir ~ '/tiers.yaml', true)) | from_yaml }}
 
 - name: Ensure the VM namespace exists
   # FOR BOTH OSES NOW, not just Windows. It used to be gated to non-Linux
@@ -154,6 +157,19 @@
   # it. Terraform attaches VMs to it, but does not own it, for the reason this
   # whole file exists: it is shared by every role and must outlive any of them.
   #
+  # CLUSTER-SCOPED SINCE #996, a ClusterUserDefinedNetwork rather than a
+  # namespaced UserDefinedNetwork. The IdM server moved to its own namespace,
+  # and a namespaced UDN cannot reach across namespaces, yet guests in the demo
+  # namespace must reach IdM on it. The CUDN puts a NetworkAttachmentDefinition
+  # of the same name in each namespace it selects, so a VM still attaches by the
+  # plain name and terraform/ocpvirt did not change. Spiked on #996: VMs in two
+  # namespaces, static addresses, ping and TCP both ways.
+  #
+  # BOTH NAMESPACES, NAMED, whichever one this run is building in. A selected
+  # namespace that does not exist yet is fine: the CUDN reaches it on creation.
+  # One environment per cluster is assumed, as everywhere else here; two would
+  # converge on one name and overwrite each other's selector.
+  #
   # Secondary, so the pod network stays every VM's primary and nothing that
   # uses it changes. IPAM Disabled, which the API requires when no subnets are
   # given, and which is the point: no OVN address allocation and no IP port
@@ -167,19 +183,26 @@
     state: present
     definition:
       apiVersion: k8s.ovn.org/v1
-      kind: UserDefinedNetwork
+      kind: ClusterUserDefinedNetwork
       metadata:
         name: "{{ provision_secondary_network }}"
-        namespace: "{{ ocpvirt_namespace_resolved }}"
         labels:
           app.kubernetes.io/managed-by: sales.demos
           app.kubernetes.io/part-of: sales-demos
       spec:
-        topology: Layer2
-        layer2:
-          role: Secondary
-          ipam:
-            mode: Disabled
+        namespaceSelector:
+          matchExpressions:
+            - key: kubernetes.io/metadata.name
+              operator: In
+              values: >-
+                {{ [ocpvirt_namespace | default('sales-demos-' ~ aap_env_name, true),
+                    identity_namespace | default('sales-demos-identity-' ~ aap_env_name, true)] | unique | list }}
+        network:
+          topology: Layer2
+          layer2:
+            role: Secondary
+            ipam:
+              mode: Disabled
   environment: *ocpvirt_k8s_auth
 
 - name: Report the shared scaffolding

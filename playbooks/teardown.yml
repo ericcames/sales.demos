@@ -183,6 +183,23 @@
     # status survives all of that: 0 resolved, 2 not found. Verified on both
     # sides -- this laptop returns 2, the EE image has /usr/bin/getent and
     # returns 0 in cluster.
+    # IDENTITY SERVERS ARE NOT DEMO VMS (#996). IdM, and the AD domain
+    # controller after it, live in their own namespace under state keys this
+    # playbook never builds (`<env>-identity-<role>`), so neither a manual run
+    # nor the nightly all_roles sweep can reach them by role. This closes the
+    # other door: an ocpvirt_namespace pointed at the identity namespace. Their
+    # only removal path is teardown_idm.yml with its confirm flag.
+    - name: Refuse to tear down in the identity namespace
+      ansible.builtin.assert:
+        that:
+          - ocpvirt_namespace_resolved != (identity_namespace | default('sales-demos-identity-' ~ aap_env_name, true))
+        fail_msg: >-
+          {{ ocpvirt_namespace_resolved }} is the identity namespace. The IdM and
+          AD servers there are infrastructure, not demo VMs, and this playbook
+          does not remove them. Use teardown_idm.yml -e idm_teardown_confirm=true
+          if you really mean to. Nothing has been destroyed.
+        quiet: true
+
     - name: Check whether in-cluster DNS resolves from here
       # OCP Virt only: the AWS teardown never connects to a guest.
       when: provision_os_type == 'linux' and provision_hypervisor == 'ocpvirt'

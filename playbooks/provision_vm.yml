@@ -287,7 +287,12 @@
       # It passed for that reason alone, not because the cluster had room.
       ansible.builtin.include_tasks: tasks/sum_demo_vm_memory.yml
       vars:
-        demo_vm_namespace: "{{ ocpvirt_namespace_resolved }}"
+        # The IdM namespace too (#996). Its server runs around the clock and
+        # reserves memory on the same node, so a budget that skipped it would
+        # pass a build the node cannot hold.
+        demo_vm_namespaces:
+          - "{{ ocpvirt_namespace_resolved }}"
+          - "{{ identity_namespace | default('sales-demos-identity-' ~ aap_env_name, true) }}"
         # Excluded by name: this run may be CONVERGING its own VM, and counting
         # it as well as the tier it is about to request would refuse a re-run.
         # A LIST SINCE #389 — a farm converges several VMs, and excluding only
