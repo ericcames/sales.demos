@@ -17,12 +17,15 @@
     fail_msg: "access_from is one IPv4 address or any, and access_port is 80, 443 or 8080."
     quiet: true
 
+# For `any`, ask about 192.0.2.1, a documentation address that belongs to nobody.
+# NOT 0.0.0.0: that matches the attacker rule whenever nobody is blocked, because
+# the firewall compiles its empty address group as 0.0.0.0 (#1008).
 - name: Ask the firewall what it would do
   paloaltonetworks.panos.panos_match_rule:
     provider: "{{ panos_provider }}"
     source_zone: "{{ panos_outside_zone }}"
     destination_zone: "{{ panos_inside_zone }}"
-    source_ip: "{{ '0.0.0.0' if access_from == 'any' else access_from }}"
+    source_ip: "{{ '192.0.2.1' if access_from == 'any' else access_from }}"
     destination_ip: "{{ outside_private }}"
     destination_port: "{{ access_port | int }}"
     protocol: "6"
