@@ -6,8 +6,8 @@
 # on top of AAP and CNV. Answering that needs two numbers: what is free (the
 # probe measures it) and what each add-on costs (this file).
 #
-# EVERY ENTRY CARRIES A `source:` AND THAT IS THE POINT. `available_memory_gb`
-# became stale precisely because a measured number and a guessed one look
+# EVERY ENTRY CARRIES A `source:` AND THAT IS THE POINT. The old memory
+# budget became stale precisely because a measured number and a guessed one look
 # identical once written down. A reader here can tell instantly which is
 # which, and an `estimate` is an invitation to replace it with a measurement
 # rather than a figure to trust.
@@ -126,7 +126,7 @@ probe_workloads:
       PostgreSQL instance at 0.10 vCPU / 0.50 GiB. Confirmed by probe_env.yml
       either side of the install, which moved 15.00 -> 16.91 vCPU and
       50.30 -> 52.77 GiB requested. It replaces a 2.0 / 4.0 placeholder, and it
-      is why available_memory_gb went 67 -> 63. Storage is a separate 10Gi PVC
+      is why the VM budget went 67 -> 63 at the time. Storage is a separate 10Gi PVC
       on the default StorageClass and is not counted here, which measures
       memory rather than disk.
 
@@ -144,7 +144,7 @@ probe_workloads:
     source: >-
       DERIVED, not guessed: 2 VMs x 6 GiB guest + 350 MiB KubeVirt overhead
       each, from terraform/ocpvirt/locals.tf's own budget arithmetic. This is
-      the workload available_memory_gb exists to protect, so it belongs beside
+      the workload the room check exists to protect, so it belongs beside
       the things competing with it.
 
   - name: "Compliance as Code assessment OPA (policy-as-code/opa-assessment)"

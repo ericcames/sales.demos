@@ -1,6 +1,6 @@
 ---
 name: sales-demos-setup
-description: "Phase 0 of the sales.demos platform — take a bare RHDP environment to demo-ready in one command. Fifteen stages: tune the node's image GC thresholds and container log caps, persist the cluster monitoring storage, install OpenShift Virtualization, link the RHEL 9 CIS image, link the Windows CIS image, create shared cluster objects, apply the AAP configuration, deploy the MCP server, install and configure Automation Orchestrator, publish the LiteMaaS model endpoint and turn on AAP Lightspeed, deploy the self-service portal, generate the environment URL reference, probe the cluster for available_memory_gb, then prove it by building and timing a real VM. Checks prerequisites, confirms the cluster is reachable, then runs playbooks/setup.yml. TRIGGER when: the user has a new or rebuilt RHDP environment, asks to set one up or prepare it for the ocpvirt demo, says OpenShift Virtualization or KubeVirt is missing, hits a missing kubevirt.io API, or asks to install CNV. SKIP: if the environment is already set up and the user wants to create demo VMs — that is sales-demos-provision — or only wants to re-check readiness, which is sales-demos-verify-env."
+description: "Phase 0 of the sales.demos platform — take a bare RHDP environment to demo-ready in one command. Fifteen stages: tune the node's image GC thresholds and container log caps, persist the cluster monitoring storage, install OpenShift Virtualization, link the RHEL 9 CIS image, link the Windows CIS image, create shared cluster objects, apply the AAP configuration, deploy the MCP server, install and configure Automation Orchestrator, publish the LiteMaaS model endpoint and turn on AAP Lightspeed, deploy the self-service portal, generate the environment URL reference, probe the cluster for how many VMs fit, then prove it by building and timing a real VM. Checks prerequisites, confirms the cluster is reachable, then runs playbooks/setup.yml. TRIGGER when: the user has a new or rebuilt RHDP environment, asks to set one up or prepare it for the ocpvirt demo, says OpenShift Virtualization or KubeVirt is missing, hits a missing kubevirt.io API, or asks to install CNV. SKIP: if the environment is already set up and the user wants to create demo VMs — that is sales-demos-provision — or only wants to re-check readiness, which is sales-demos-verify-env."
 ---
 
 # sales-demos-setup
@@ -150,8 +150,8 @@ laptop command with the vault available).
 
 **14. Probe the environment** (`probe_env.yml`)
 
-Measures CPU, memory, and storage now that everything is installed. Recommends
-`available_memory_gb` under full load (AO, portal, MCP server all running).
+Measures CPU, memory, and storage now that everything is installed (AO, portal,
+MCP server all running), and shows how many more VMs fit.
 Strictly read-only (#100).
 
 **15. Prove it** (`prepare_env.yml`)
@@ -188,7 +188,7 @@ times and a total.
 - `ao_mcp_integration.yml` — only AO's connection to the AAP MCP server
 - `portal.yml` — only the portal needs redeploying
 - `generate_env_urls.yml` — only the URL reference needs refreshing
-- `probe_env.yml` — re-measure `available_memory_gb` after workload changes
+- `probe_env.yml` — see how many VMs fit after workload changes
 - `prepare_env.yml` — re-check an environment that has been sitting idle
   (this one has its own skill, `sales-demos-verify-env`)
 

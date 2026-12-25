@@ -6,16 +6,10 @@
 #     -e target_env=sandbox \
 #     --vault-id sales.demos@~/secrets/.vault_pass_sales_demos
 #
-# THE PROBLEM THIS SOLVES. terraform/ocpvirt/variables.tf carried
-# `available_memory_gb = 14` as a hardcoded guess. It was measured once, on a
-# smaller cluster, and then outlived it: cluster-kbjvc has roughly nine times
-# that free. The guess was never wrong in a way anything reported — the budget
-# guard fails closed, so an under-provisioned figure just quietly refuses tiers
-# the cluster could easily run.
-#
-# The next RHDP environment will differ again. A hardcoded number is exactly
-# what produced the stale one, so this is a playbook rather than a paragraph in
-# an issue.
+# IT REPORTS, IT CONFIGURES NOTHING (#1033). It used to recommend a value for
+# available_memory_gb, to be copied into a file, and the copy went stale on every
+# new environment. Now each OpenShift build measures for itself, with the same
+# tasks/measure_memory.yml this uses. Run this to see how many VMs fit.
 #
 # STRICTLY READ-ONLY, AND THAT IS THE DESIGN. prepare_env.yml owns building and
 # timing a real VM; it creates a namespace and a VM to do it. This one only ever
@@ -27,7 +21,7 @@
 # VMs — against `requests`, never against live consumption. A node can look 20%
 # used in `oc adm top` and still refuse a VM because requests are committed
 # elsewhere. Both numbers are reported side by side for exactly that reason, and
-# the recommendation is derived from requests.
+# the room for VMs is derived from requests.
 # ===========================================================================
 
 - name: Phase 1 — probe the environment, read-only
@@ -51,11 +45,6 @@
       - mcp-gateway
       - ansible-automation-platform-operator
       - kubevirt-hyperconverged
-    # Headroom withheld from the recommendation. The node must keep running
-    # OpenShift itself, and a budget that consumes every free byte schedules a
-    # VM onto a node with no room to reschedule a control-plane pod.
-    probe_safety_margin_gb: 8
-
   tasks:
     - name: Guard the environment selector
       ansible.builtin.include_tasks: tasks/assert_target_environment.yml
@@ -262,28 +251,23 @@
         probe_alloc_cpu: "{{ (probe_alloc_cpu_milli | int / 1000) | round(2) }}"
         probe_req_cpu: "{{ (probe_req_cpu_milli | int / 1000) | round(2) }}"
 
-    - name: Total the guest memory the demo VMs hold
-      # Shared with provision_vm.yml (#334). Both used to carry their own copy
-      # of this expression and both read a field these VMs do not have, so both
-      # silently totalled zero.
-      ansible.builtin.include_tasks: tasks/sum_demo_vm_memory.yml
+    # The same measurement every OpenShift build decides on (#1033), so what is
+    # reported here is what a build will be told.
+    - name: Measure the room for VMs
+      ansible.builtin.include_tasks: tasks/measure_memory.yml
 
-    - name: Name the total for the report
+    - name: Split the VMs into identity servers and the rest
       ansible.builtin.set_fact:
-        probe_demo_vm_gb: "{{ demo_vm_total_gb }}"
+        probe_identity_vms: "{{ memory_vms | selectattr('namespace', 'equalto', probe_identity_ns) | list }}"
+        probe_demo_vms: "{{ memory_vms | rejectattr('namespace', 'equalto', probe_identity_ns) | list }}"
+      vars:
+        probe_identity_ns: "{{ identity_namespace | default('sales-demos-identity-' ~ aap_env_name, true) }}"
 
-    - name: Recommend available_memory_gb
-      # THE DEMO VMs ARE ADDED BACK (#332). available_memory_gb is the budget
-      # for ALL demo VMs, so the recommendation has to mean the same number
-      # whether or not any are running right now. Without this the figure moved
-      # every time the cluster's contents did, which made it look like drift.
-      #
-      # Floored at 0, so a genuinely full cluster recommends 0 rather than a
-      # negative number that would read as an error.
+    - name: Work out how many VMs fit
       ansible.builtin.set_fact:
-        probe_recommended_memory_gb: >-
-          {{ [((probe_free_by_requests_gb | float + probe_demo_vm_gb | float)
-                - probe_safety_margin_gb | float) | round(0, 'floor') | int, 0] | max }}
+        probe_room_empty_gb: >-
+          {{ [memory_alloc_gb | float - memory_req_gb | float + probe_demo_vms | map(attribute='gb') | sum
+              - memory_safety_margin_gb | default(8) | float, 0] | max | round(1, 'floor') }}
 
     - name: Summarise CNV's state
       ansible.builtin.set_fact:
@@ -401,13 +385,15 @@
           - "  A False DiskPressure here is not reassurance: the condition can last seconds and clears"
           - "  5 minutes after the eviction that fixed it. The Grafana alert is what actually catches it."
           - ""
-          - "Demo VMs now:     {{ probe_demo_vm_gb }} GiB across {{ demo_vm_counted | default([]) | length }} VM(s){{ ' (' ~ (demo_vm_counted | join(', ')) ~ ')' if demo_vm_counted | default([]) else '' }} — already subtracted above, added back below"
+          - "ROOM FOR VMs — what a build is checked against, measured now (#1033)"
+          - "  Identity servers  {{ probe_identity_vms | map(attribute='gb') | sum | round(1) }} GiB ({{ probe_identity_vms | map(attribute='name') | join(', ') | default('not built', true) }}) — always on"
+          - "  Demo VMs          {{ probe_demo_vms | map(attribute='gb') | sum | round(1) }} GiB ({{ probe_demo_vms | map(attribute='name') | join(', ') | default('none', true) }})"
+          - "  Stopped VMs       {{ memory_stopped_gb }} GiB ({{ memory_stopped | join(', ') | default('none', true) }})"
+          - "  Safety margin     {{ memory_safety_margin_gb | default(8) }} GiB, kept for the platform"
           - ""
-          - "RECOMMENDED  available_memory_gb = {{ probe_recommended_memory_gb }}"
-          - "             ({{ probe_free_by_requests_gb }} free + {{ probe_demo_vm_gb }} held by demo VMs, less a {{ probe_safety_margin_gb }} GiB safety margin)"
-          - "             This is the budget for ALL demo VMs, so it reads the same whether or not any are running (#332)."
-          - "             Headroom on top of what is running right now is {{ probe_free_by_requests_gb }} GiB — a different number, do not copy it."
-          - "             terraform/ocpvirt/variables.tf and each connection.yml declare this; compare before changing it."
+          - "                                 GiB      small   medium    large   (one column or another, not all three)"
+          - "  {{ '%-26s' | format('Fits now') }}{{ '%8s' | format(memory_room_gb) }}{{ '%10s%9s%9s' | format((memory_room_gb | float / memory_need_gb.small) | int, (memory_room_gb | float / memory_need_gb.medium) | int, (memory_room_gb | float / memory_need_gb.large) | int) }}"
+          - "  {{ '%-26s' | format('With no demo VMs') }}{{ '%8s' | format(probe_room_empty_gb) }}{{ '%10s%9s%9s' | format((probe_room_empty_gb | float / memory_need_gb.small) | int, (probe_room_empty_gb | float / memory_need_gb.medium) | int, (probe_room_empty_gb | float / memory_need_gb.large) | int) }}"
 
     - name: Weigh the candidate add-ons against what is free
       # probe_workloads.yml carries an estimate per add-on, each tagged with
@@ -428,7 +414,7 @@
         probe_remaining_gb: "{{ (probe_free_by_requests_gb | float - probe_demand_gb | float) | round(2) }}"
         probe_fit_verdict: >-
           {{ 'FITS — with room to spare'
-             if (probe_free_by_requests_gb | float - probe_demand_gb | float) > (probe_safety_margin_gb | float)
+             if (probe_free_by_requests_gb | float - probe_demand_gb | float) > (memory_safety_margin_gb | default(8) | float)
              else 'TIGHT — under the safety margin, install selectively' }}
 
     - name: Print the capacity verdict

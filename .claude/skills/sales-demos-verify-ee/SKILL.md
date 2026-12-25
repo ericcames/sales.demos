@@ -122,9 +122,8 @@ utilities/run-in-ee.sh playbooks/probe_env.yml -i inventory --limit sandbox \
   -e target_env=sandbox --vault-id sales.demos@~/secrets/.vault_pass_sales_demos
 ```
 
-`RECOMMENDED available_memory_gb` and the recap must match. Verified 2026-09-04
-on sandbox: `63` and `ok=31 changed=0 failed=0` both ways, every allocatable,
-requested and free figure identical.
+The `ROOM FOR VMs` block and the recap must match, every allocatable, requested
+and free figure identical.
 
 **Two differences are expected and are not defects.** `Free by LIVE USE` moves
 between runs — it is live consumption, labelled informational. And the output is

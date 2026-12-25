@@ -162,14 +162,10 @@ controller_templates_all:
             - app
         - question_name: How many VMs
           question_description: >-
-            Size of the farm, 1 or 2. The memory budget is checked twice
-            before anything is built — terraform/ocpvirt multiplies the tier by
-            this count, and provision_vm.yml asks the cluster what is already
-            running. 1 builds a single VM, exactly as before this was added.
-            The ceiling was 10 until #397, which is not a number this platform
-            can reach: three large guests already exceed available_memory_gb,
-            so the dropdown was offering eight values whose only outcome was
-            the budget refusing them.
+            Size of the farm, 1 or 2. On OpenShift the free memory is measured
+            first, and a build that does not fit is refused. One large Linux
+            and one large Windows fit beside the identity servers; for two of
+            each, pick medium. Cluster Day 0 - Probe Capacity shows the room.
           variable: vm_count
           type: integer
           required: true
@@ -909,7 +905,7 @@ controller_templates_all:
   # Teardown. It is read-only and runs at any time, including mid-demo, which
   # is what the `read-only` label exists to say.
   - name: "Cluster Day 0 - Probe Capacity"
-    description: "Measure what this cluster actually has — allocatable, already requested, genuinely free — and recommend available_memory_gb. Strictly read-only, safe to run during a live demo."
+    description: "Measure what this cluster actually has — allocatable, already requested, genuinely free — and how many more VMs fit. Strictly read-only, safe to run during a live demo."
     labels:
       - cluster
       - ocpvirt
@@ -1209,10 +1205,8 @@ controller_templates_all:
             - app
         - question_name: How many VMs
           question_description: >-
-            Size of the farm, 1 or 2. The memory budget is checked twice
-            before anything is built — terraform/ocpvirt multiplies the tier by
-            this count, and provision_vm.yml asks the cluster what is already
-            running.
+            Size of the farm, 1 or 2. On OpenShift the free memory is measured
+            first, and a build that does not fit is refused.
           variable: vm_count
           type: integer
           required: true
@@ -1285,10 +1279,8 @@ controller_templates_all:
             - app
         - question_name: How many VMs
           question_description: >-
-            Size of the farm, 1 or 2. The memory budget is checked twice
-            before anything is built — terraform/ocpvirt multiplies the tier by
-            this count, and provision_vm.yml asks the cluster what is already
-            running.
+            Size of the farm, 1 or 2. On OpenShift the free memory is measured
+            first, and a build that does not fit is refused.
           variable: vm_count
           type: integer
           required: true
@@ -1410,14 +1402,10 @@ controller_templates_all:
             - app
         - question_name: How many VMs
           question_description: >-
-            Size of the farm, 1 or 2. The memory budget is checked twice
-            before anything is built — terraform/ocpvirt multiplies the tier by
-            this count, and provision_vm.yml asks the cluster what is already
-            running. 1 builds a single VM, exactly as before this was added.
-            The ceiling was 10 until #397, which is not a number this platform
-            can reach: three large guests already exceed available_memory_gb,
-            so the dropdown was offering eight values whose only outcome was
-            the budget refusing them.
+            Size of the farm, 1 or 2. On OpenShift the free memory is measured
+            first, and a build that does not fit is refused. One large Linux
+            and one large Windows fit beside the identity servers; for two of
+            each, pick medium. Cluster Day 0 - Probe Capacity shows the room.
           variable: vm_count
           type: integer
           required: true

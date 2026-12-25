@@ -303,90 +303,16 @@
           Hat Ansible Automation Platform credential (it injects CONTROLLER_*).
         quiet: true
 
-    # -------------------------------------------------------------------
-    # CLUSTER-WIDE MEMORY CHECK (#301). Terraform's own budget guard in
-    # locals.tf can only see the state it is applying, and state is now keyed
-    # per OS — so when Linux and Windows each have their own state, NEITHER can
-    # see the other's VM and both pass their private check while together
-    # overcommitting the node.
-    #
-    # The cluster is the only thing that sees both, so ask it. This counts the
-    # guest memory KubeVirt VMs in the target namespace are asking for, adds
-    # what this run wants, and compares against the same available_memory_gb
-    # the Terraform guard uses.
-    #
-    # A VM this run is about to CONVERGE rather than create is excluded by
-    # name, or re-running provision against an existing VM would count it twice
-    # and refuse to converge its own VM.
-    #
-    # Read-only, one API call. Not a substitute for probe_env.yml, which
-    # measures the whole cluster including non-VM workloads and recommends the
-    # available_memory_gb this compares against.
-    # -------------------------------------------------------------------
-    - name: Ask the cluster what the existing demo VMs already request
-      # Shared with probe_env.yml (#334). This used to inline the same
-      # expression and read spec.template.spec.domain.memory.guest, which these
-      # instancetype-based VMs do not have -- so it totalled ZERO and the assert
-      # below has been evaluating `0 + tier <= budget` ever since #301 added it.
-      # It passed for that reason alone, not because the cluster had room.
-      ansible.builtin.include_tasks: tasks/sum_demo_vm_memory.yml
-      vars:
-        # The IdM namespace too (#996). Its server runs around the clock and
-        # reserves memory on the same node, so a budget that skipped it would
-        # pass a build the node cannot hold.
-        demo_vm_namespaces:
-          - "{{ ocpvirt_namespace_resolved }}"
-          - "{{ identity_namespace | default('sales-demos-identity-' ~ aap_env_name, true) }}"
-        # Excluded by name: this run may be CONVERGING its own VM, and counting
-        # it as well as the tier it is about to request would refuse a re-run.
-        # A LIST SINCE #389 — a farm converges several VMs, and excluding only
-        # the first would count the rest twice and refuse to re-run against the
-        # farm that is already standing.
-        demo_vm_exclude: "{{ provision_expected_vm_names }}"
+    # Terraform's own guard sees only the state it is applying, and state is per
+    # OS and role, so nothing but the cluster sees every VM (#301).
+    - name: Check the cluster has room for this build
       when: provision_hypervisor == 'ocpvirt'
-
-    - name: Assert the cluster has room for this VM alongside the other OS
-      when: provision_hypervisor == 'ocpvirt'
+      ansible.builtin.include_tasks: tasks/assert_memory_room.yml
       vars:
-        _tier_gb: "{{ {'small': 4, 'medium': 8, 'large': 16,
-                       'small-1cpu-2gb': 4, 'medium-1cpu-4gb': 8, 'large-2cpu-6gb': 16}[provision_size_tier] }}"
-        _run_gb: "{{ (_tier_gb | float) * (provision_vm_count | int) }}"
-      ansible.builtin.assert:
-        that:
-          - (demo_vm_total_gb | float) + (_run_gb | float) <= (available_memory_gb | float)
-        fail_msg: >-
-          Not enough room on {{ aap_env_name }}. Demo VMs already request
-          {{ demo_vm_total_gb }} GiB ({{ demo_vm_counted | join(', ') }}) and
-          {{ provision_vm_count }} x os_type={{ provision_os_type }} at tier
-          {{ provision_size_tier }} wants {{ _run_gb }} GiB more
-          ({{ provision_vm_count }} x {{ _tier_gb }}), against
-          available_memory_gb={{ available_memory_gb }}. Terraform cannot catch
-          this since #301 — each OS has its own state, and since #389 each role
-          does too, so none of them sees the others. Lower vm_count, tear down
-          another role or the other OS, pick a smaller tier, or re-run
-          /sales-demos-probe-env if this cluster genuinely has more headroom.
-        quiet: true
-
-    - name: Say what the budget check found
-      # PRINTED ON SUCCESS, ON PURPOSE (#334). The previous version of this
-      # check silently totalled zero and passed for that reason rather than
-      # because the cluster had room. A guard that never shows its working
-      # cannot be caught being wrong.
-      when: provision_hypervisor == 'ocpvirt'
-      ansible.builtin.debug:
-        msg: >-
-          Memory budget OK — {{ demo_vm_total_gb }} GiB already held by
-          {{ demo_vm_counted | length }} demo VM(s)
-          {{ '(' ~ (demo_vm_counted | join(', ')) ~ ')' if demo_vm_counted else '' }}
-          + {{ _run_gb }} GiB for this run
-          ({{ provision_vm_count }} x {{ _tier_gb }} GiB), against
-          available_memory_gb={{ available_memory_gb }}.
-          Not counted, because this run converges them:
-          {{ provision_expected_vm_names | join(', ') }}.
-      vars:
-        _tier_gb: "{{ {'small': 4, 'medium': 8, 'large': 16,
-                       'small-1cpu-2gb': 4, 'medium-1cpu-4gb': 8, 'large-2cpu-6gb': 16}[provision_size_tier] }}"
-        _run_gb: "{{ (_tier_gb | float) * (provision_vm_count | int) }}"
+        room_tier: "{{ provision_size_tier }}"
+        room_count: "{{ provision_vm_count }}"
+        room_names: "{{ provision_expected_vm_names }}"
+        room_what: "{{ provision_expected_vm_names | join(' and ') }}"
 
     # --- Provider dispatch -------------------------------------------------
     - name: "Run provider: {{ provision_hypervisor }}"

@@ -77,7 +77,7 @@ nothing, and nothing deploys from CI.
 |---|---|---|
 | [`/sales-demos-setup`](.claude/skills/sales-demos-setup/SKILL.md) | `setup.yml` | Bare RHDP environment to demo-ready in one command |
 | [`/sales-demos-verify-env`](.claude/skills/sales-demos-verify-env/SKILL.md) | `prepare_env.yml` | Verify a fresh environment is warm, and time a real VM build |
-| [`/sales-demos-probe-env`](.claude/skills/sales-demos-probe-env/SKILL.md) | `probe_env.yml` | Measure the cluster and recommend `available_memory_gb` |
+| [`/sales-demos-probe-env`](.claude/skills/sales-demos-probe-env/SKILL.md) | `probe_env.yml` | Measure the cluster and show how many more VMs fit |
 | [`/sales-demos-config`](.claude/skills/sales-demos-config/SKILL.md) | `config.yml` | Apply AAP config-as-code — templates, credentials, gateway branding |
 | [`/sales-demos-env-urls`](.claude/skills/sales-demos-env-urls/SKILL.md) | `generate_env_urls.yml` | Regenerate the environment URL reference file |
 

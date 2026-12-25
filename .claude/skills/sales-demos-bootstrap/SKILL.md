@@ -84,7 +84,7 @@ YAML
 ```
 
 If `local.yml` already exists, read it first and preserve any extra keys
-(like `available_memory_gb` or SSH key overrides).
+(like SSH key overrides).
 
 ## Step 4 — Verify vault credentials and derive the API token
 
@@ -222,11 +222,12 @@ Invoke
 to generate kubeconfigs, AAP bearer tokens, and register all MCP servers for
 the new cluster.
 
-## Step 9 — Update local.yml with probe results
+## Step 9 — Note how many VMs fit
 
-`setup.yml` stage 14 already ran `probe_env.yml` and printed the recommended
-`available_memory_gb`. Update `local.yml` with that value so Terraform uses the
-real capacity, not a hardcoded guess.
+`setup.yml` stage 14 printed a `ROOM FOR VMs` block: how many small, medium and
+large VMs fit now. Keep it for the summary. There is nothing to copy anywhere:
+every OpenShift build measures for itself (#1033). Delete an `available_memory_gb`
+line left in an old `local.yml`; nothing reads it.
 
 ## Step 10 — Verify env-urls
 
@@ -296,7 +297,7 @@ Print a final summary covering:
   ready too. Report anything else, such as a `503` for a Route with no backend or
   `ao` when `install_ao=false`, as **not answering**, never as a working link.
 - MCP: deployed in-cluster
-- `available_memory_gb` from the probe
+- How many VMs fit, from the probe
 - What is ready and what needs a restart
 
 ## What this does NOT do
