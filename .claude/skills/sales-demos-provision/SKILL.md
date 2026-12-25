@@ -22,7 +22,8 @@ debugging a run without the controller in the way.
 
 | Variable | Values | Default |
 |---|---|---|
-| `hypervisor` | `ocpvirt`, `aws`, `azure` | `ocpvirt` |
+| `hypervisor` | `ocpvirt`, `aws`, `azure`: the one this run builds on | `ocpvirt` |
+| `hypervisors` | the workflows' question: one or more of the three | `ocpvirt` |
 | `rdp_from` | one IPv4 address, Windows on AWS or Azure only | empty (Remote Desktop closed) |
 | `bigip` | `true`, `false`, Linux on AWS only | `false` |
 | `bigip_admin_from` | one IPv4 address | on a laptop, its own; from AAP, empty (only AAP gets in) |
@@ -47,6 +48,16 @@ wrong:
   capped at 15 and the name is used verbatim as the NetBIOS hostname. The longest
   name this builds is `{8}-win-{2 digits}` = 15 exactly. A non-empty
   `name_suffix` spends from the same budget and is checked at plan time.
+
+**One, two or three hypervisors in one launch (#1034).** Launch
+`Linux Day 1 - 0 Workflow` or `Windows Day 1 - 0 Workflow` and pick them under
+**Hypervisors**. Three Provision steps run side by side, and the ones you did not
+pick end in seconds. `1 Provision Summary` then lists what was built where, and
+the later steps run on those servers only. If one hypervisor fails, the others are
+finished and the workflow ends as failed; launch it again with only the failed one
+picked. **How many VMs** is per hypervisor. **Join IdM** applies to the OpenShift
+servers. By API, `hypervisors` is a list: `{"hypervisors": ["ocpvirt", "aws"]}`.
+From a laptop, `provision_vm.yml` builds on one `hypervisor` at a time.
 
 **`hypervisor=aws` builds on EC2 (#244).** It needs the environment's AWS keys in
 the vault (`bash utilities/set-env-passwords.sh <env>`) and, for AAP, a

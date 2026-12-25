@@ -451,7 +451,7 @@ controller_workflows_all:
             - app
         - question_name: How many VMs
           question_description: >-
-            Size of the farm, 1 or 2. On OpenShift the free memory is measured
+            Servers on each hypervisor, 1 or 2. On OpenShift the free memory is measured
             first, and a build that does not fit is refused. One large Linux
             and one large Windows fit beside the identity servers; for two of
             each, pick medium. Cluster Day 0 - Probe Capacity shows the room.
@@ -464,9 +464,9 @@ controller_workflows_all:
         - question_name: Join IdM
           question_description: >-
             Join the VMs to Red Hat IdM, so IdM users sign in with their own
-            accounts under the HBAC and sudo rules kept in git. Needs the
-            IdM server (IdM Day 1 - 0 Workflow), OpenShift, and a web, db or
-            app role. Decided at build time: yes gives each VM a fixed
+            accounts under the HBAC and sudo rules kept in git. Applies to the
+            OpenShift servers only. Needs the IdM server
+            (IdM Day 1 - 0 Workflow) and a web, db or app role. Decided at build time: yes gives each VM a fixed
             address on the identity network.
           variable: idm_enroll
           type: multiplechoice
@@ -710,7 +710,7 @@ controller_workflows_all:
             - app
         - question_name: How many VMs
           question_description: >-
-            Size of the farm, 1 or 2. On OpenShift the free memory is measured
+            Servers on each hypervisor, 1 or 2. On OpenShift the free memory is measured
             first, and a build that does not fit is refused. One large Linux
             and one large Windows fit beside the identity servers; for two of
             each, pick medium. Cluster Day 0 - Probe Capacity shows the room.

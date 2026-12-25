@@ -456,6 +456,12 @@ Automation Orchestrator, and to AAP Lightspeed.
   the feature**, so existing VMs show no diff. That was verified by applying
   with the old code and planning with the new; keep it true when you touch the
   VM manifests or the sysprep Secret.
+- **A workflow asks `hypervisors`, a job takes `hypervisor`** (#1034). The Day 1
+  workflows run three Provision nodes side by side, each pinned to one
+  `hypervisor` by its node's `extra_data`. A workflow's own survey answers
+  outrank that, so **never add a `hypervisor` question to those workflows**: all
+  three nodes would build on the same one. Later steps run on `build_hosts`, the
+  servers this launch built, never on the whole group (#1032).
 - **`vm_role=idm` registers into the AAP group `idmservers`, never
   `linuxweb`** (#990). `linuxweb` is the web group in practice: compliance
   scans and SELinux remediation run against all of it, and `group_vars/f5`

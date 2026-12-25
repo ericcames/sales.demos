@@ -1222,7 +1222,7 @@ controller_templates_all:
             - app
         - question_name: How many VMs
           question_description: >-
-            Size of the farm, 1 or 2. On OpenShift the free memory is measured
+            Servers on each hypervisor, 1 or 2. On OpenShift the free memory is measured
             first, and a build that does not fit is refused.
           variable: vm_count
           type: integer
@@ -1296,7 +1296,7 @@ controller_templates_all:
             - app
         - question_name: How many VMs
           question_description: >-
-            Size of the farm, 1 or 2. On OpenShift the free memory is measured
+            Servers on each hypervisor, 1 or 2. On OpenShift the free memory is measured
             first, and a build that does not fit is refused.
           variable: vm_count
           type: integer
