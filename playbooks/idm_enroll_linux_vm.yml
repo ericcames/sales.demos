@@ -352,6 +352,17 @@
               {{ enroll_fqdn }} and {{ enroll_web_alias }}; certmonger renews it
               ({{ enroll_getcert.stdout_lines | select('search', 'expires:') | map('trim') | first | default('') }}).
 
+        # Only now that the new certificate is proven in service (#1020):
+        # revoke the ones a rebuild or a re-request left behind, so the
+        # certificate report shows what is actually in use.
+        - name: Revoke this web server's superseded certificates
+          ansible.builtin.include_tasks: tasks/idm_revoke_superseded.yml
+          vars:
+            revoke_fqdn: "{{ enroll_fqdn }}"
+            revoke_realm: "{{ enroll_idm.idm_realm }}"
+            revoke_idm_host: "{{ enroll_idm_host }}"
+            revoke_admin_password: "{{ idm_admin_password | default(enroll_idm.idm_admin_password) }}"
+
         # The router only answers this URL if httpd's certificate chains to the
         # IdM CA it was given, so a 200 here is the proof the browser cannot
         # show. Asked from where the job runs; the router can take a few
