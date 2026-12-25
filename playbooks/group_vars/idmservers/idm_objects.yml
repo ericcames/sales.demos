@@ -1,0 +1,142 @@
+---
+# ============================================================================
+# idm_objects.yml — IdM's identities, as code (#1006, IdM plan Phase 2).
+#
+# playbooks/idm_config.yml ("IdM Day 2 - Apply Identity as Code") makes IdM
+# match this file. Run it twice and the second run changes nothing.
+#
+# BESIDE THE PLAYBOOKS, NOT inventory/group_vars/aap/. The modules run on the
+# IdM server, a guest in the AAP inventory; `aap` group vars never reach it.
+#
+# NO PASSWORDS AND NO EMAILS HERE. This repo is public. Every user gets the
+# one password in the SE's vault (env_secrets.<env>.idm_user_password), and
+# SSH keys come from the SE's own environment (idm_user_ssh_keys, see
+# inventory/group_vars/aap/identity.yml).
+#
+# REMOVING SOMEONE IS EXPLICIT. Deleting an entry leaves the user in IdM;
+# set `state: absent` on it instead, run the job, then delete the line.
+# Group membership is additive for the same reason: the self-service job
+# ("IdM - Manage User") adds people to groups, and this job must not undo it.
+# ============================================================================
+
+# The permanent team. Every new environment gets them (Eric, 2026-12-25).
+# Superuser means all three groups in idm_superuser_groups.
+idm_superusers:
+  - eames
+  - mlowcher
+  - tcoulter
+  - jumedina
+  - bhinson
+  - tloveles
+  - cnorvill
+  - gcabrera
+  - migilber
+
+idm_superuser_groups:
+  # IdM's own administrators group: they manage IdM from its web UI.
+  - admins
+  # Full sudo, and the HBAC rule below lets them use any service anywhere.
+  - linux-admins
+  # IdM plan Phase 4 maps this to AAP superuser.
+  - aap-admins
+
+# Groups this repo owns. `admins` is IdM's built-in group and is not listed.
+idm_groups:
+  - name: linux-admins
+    description: "Full sudo, and any service on any enrolled host."
+  - name: web-operators
+    description: "SSH to the web servers, and restart or inspect httpd there."
+  - name: aap-admins
+    description: "AAP superuser once AAP signs in through IdM (IdM plan Phase 4)."
+  - name: aap-dev-leads
+    description: "Admin of the AAP team Sales Demos - Developers (#247)."
+  - name: aap-developers
+    description: "Member of the AAP team Sales Demos - Developers: launch, not edit (#247)."
+  - name: aap-auditors
+    description: "Read-only in AAP (IdM plan Phase 4)."
+  - name: sales-demos-accounts
+    description: "Every user IdM as code manages. Carries their password policy."
+
+# Role accounts for the demo stories. #247 is the AAP RBAC demo: a dev-lead
+# administers the Developers team, a jr-dev may only launch what it is given.
+idm_role_users:
+  - name: dev-lead
+    first: Dev
+    last: Lead
+    groups: [aap-dev-leads, aap-developers]
+  - name: jr-dev
+    first: Junior
+    last: Developer
+    groups: [aap-developers]
+  - name: webops
+    first: Web
+    last: Operator
+    groups: [web-operators]
+  - name: auditor
+    first: Read-only
+    last: Auditor
+    groups: [aap-auditors]
+
+# Where enrolled web guests will go (IdM plan Phase 3). Empty until then; the
+# web-operators rules below already point at it.
+idm_hostgroups:
+  - name: webservers
+    description: "Enrolled demo web servers."
+
+# The built-in allow_all rule lets every user onto every host, which makes
+# the rules below meaningless. It is disabled; true turns it back on.
+idm_hbac_allow_all: false
+
+idm_hbacrules:
+  - name: linux-admins-anywhere
+    description: "linux-admins may use any service on any host."
+    group: [linux-admins]
+    hostcategory: all
+    servicecategory: all
+  - name: web-operators-ssh-webservers
+    description: "web-operators may SSH to the web servers, nothing else."
+    group: [web-operators]
+    hostgroup: [webservers]
+    hbacsvc: [sshd]
+
+idm_sudocmds:
+  - /usr/bin/systemctl restart httpd
+  - /usr/bin/systemctl status httpd
+  - /usr/bin/journalctl -u httpd
+
+idm_sudorules:
+  - name: linux-admins-all
+    description: "linux-admins may run anything as anyone."
+    group: [linux-admins]
+    hostcategory: all
+    cmdcategory: all
+    runasusercategory: all
+    runasgroupcategory: all
+  - name: web-operators-httpd
+    description: "web-operators may restart and inspect httpd on the web servers."
+    group: [web-operators]
+    hostgroup: [webservers]
+    allow_sudocmd:
+      - /usr/bin/systemctl restart httpd
+      - /usr/bin/systemctl status httpd
+      - /usr/bin/journalctl -u httpd
+
+# What "IdM - Manage User" may grant. No admin group: self-service cannot
+# make anyone an administrator.
+idm_self_service_groups:
+  - web-operators
+  - aap-developers
+  - aap-auditors
+
+# PASSWORD EXPIRY. A password set by an administrator is born expired in
+# IdM, which forces a change at first login and would make AAP's LDAP bind
+# fail (Phase 4). Demo users get a far expiry instead, but IdM refuses one
+# beyond the password policy's maximum life (90 days by default). So every
+# managed user is in idm_accounts_group, whose own policy allows it, and the
+# global policy is left alone, the way a real directory treats a class of
+# accounts. Priority: a lower number wins over other group policies.
+idm_accounts_group: sales-demos-accounts
+idm_accounts_password_policy:
+  maxlife: "4000"
+  priority: "10"
+idm_user_password_expiration: "2036-12-31 23:59:59"

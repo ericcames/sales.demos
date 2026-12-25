@@ -1403,8 +1403,9 @@ controller_workflows_all:
   # -------------------------------------------------------------------
   - name: "IdM Day 1 - 0 Workflow"
     description: >-
-      Build the Red Hat IdM server and install IdM with its own CA and DNS.
-      About 20 minutes the first time. The server is infrastructure and stays
+      Build the Red Hat IdM server, install IdM with its own CA and DNS, then
+      apply identity as code (users, groups, HBAC, sudo). About 20 minutes the
+      first time. The server is infrastructure and stays
       up: no schedule removes it.
     organization: "IT Service Automation"
     labels:
@@ -1428,6 +1429,18 @@ controller_workflows_all:
         - identifier: configure
           unified_job_template:
             name: "IdM Day 1 - 2 Configure"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: identity
+
+        # The people (#1006): every new environment ends with the permanent
+        # superusers and the demo accounts, not an empty directory.
+        - identifier: identity
+          unified_job_template:
+            name: "IdM Day 2 - Apply Identity as Code"
             type: job_template
             organization:
               name: "IT Service Automation"

@@ -45,3 +45,15 @@ idm_k8s_api_token: >-
   {{ openshift_api_token if openshift_api_token is defined
      else (env_secrets[env_name | default(aap_env_name)].openshift_api_token
            | default(lookup('ansible.builtin.env', 'K8S_AUTH_API_KEY'), true)) }}
+
+# IdM AS CODE (#1006). The one password every user in idm_objects.yml gets at
+# creation, and the SSH public keys to attach. From a job template both
+# arrive as extra vars: the password from the "Sales Demos - IdM Users"
+# credential, the keys rendered by config.yml from the SE's laptop (see
+# idm_user_ssh_keys in inventory/group_vars/aap/identity.yml). On a laptop
+# run, the same two values are computed here.
+idm_user_password: "{{ env_secrets[env_name | default(aap_env_name)].idm_user_password }}"
+idm_user_ssh_keys: >-
+  {{ {lookup('ansible.builtin.env', 'USER'):
+      query('ansible.builtin.file', *query('ansible.builtin.fileglob', lookup('ansible.builtin.env', 'HOME') ~ '/.ssh/*.pub'))}
+     | combine(idm_user_ssh_keys_extra | default({}), list_merge='append_rp') }}

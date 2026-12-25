@@ -100,7 +100,8 @@
 #                                  (`-e install_idm=true`, #993). After stage 15
 #                                  because it launches "IdM Day 1 - 0 Workflow",
 #                                  which needs stage 7's templates and the EE.
-#                                  About 20 minutes. The server is identity
+#                                  About 20 minutes, ending with the permanent
+#                                  users applied (#1006). The server is identity
 #                                  infrastructure and no schedule removes it.
 #
 # WHY THE AAP HALF IS CONFIG-AS-CODE RATHER THAN A BOOTSTRAP STEP. #1 originally
