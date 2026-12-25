@@ -5,7 +5,7 @@
 #   ansible-playbook playbooks/launch_workflow.yml -i inventory --limit sandbox \
 #     -e target_env=sandbox \
 #     -e workflow_name="Linux Day 1 - 0 Workflow" \
-#     -e hypervisor=ocpvirt -e vm_size_tier=large -e vm_role=web -e vm_count=1 \
+#     -e hypervisors=ocpvirt,aws -e vm_size_tier=large -e vm_role=web -e vm_count=1 \
 #     --vault-id sales.demos@~/secrets/.vault_pass_sales_demos
 #
 # ---------------------------------------------------------------------------
@@ -71,7 +71,7 @@
 # `400 Variables ... are not allowed on launch` unless ask_variables_on_launch
 # is set. dc1.azure found that live (AB#91).
 #
-# So `hypervisor` was added to both Day 1 workflow surveys in the same change
+# So the hypervisor question was added to both Day 1 workflow surveys in the same change
 # as this playbook -- without it, this launcher cannot pass it at all. If a
 # future caller needs a variable that is NOT a survey question (#243's
 # ticket_number / ticket_sys_id / ansible_eda are the known ones), that is when
@@ -94,7 +94,11 @@
     # between the two templates, not a choice the requester makes. Pinning it
     # is the same safety call #300 made for os_type.
     launch_workflow_name: "{{ workflow_name | default('') }}"
-    launch_hypervisor: "{{ hypervisor | default('ocpvirt') }}"
+    # A LIST (#1034): the workflow's question is a multi-select, and AAP rejects
+    # a string answer to one. A string is accepted here and split.
+    launch_hypervisors: >-
+      {{ (hypervisors | default(['ocpvirt'], true)) if hypervisors | default([], true) is not string
+         else (hypervisors | regex_split('[,\\s]+') | select | list) }}
     launch_size_tier: "{{ vm_size_tier | default('large') }}"
     launch_vm_role: "{{ vm_role | default('web') }}"
     launch_vm_count: "{{ vm_count | default(1) | int }}"
@@ -110,15 +114,16 @@
           # launches whatever it is handed, so the allow-list is what stops a
           # mistyped extra_var from firing Teardown.
           - launch_workflow_name in ['Linux Day 1 - 0 Workflow', 'Windows Day 1 - 0 Workflow']
-          - launch_hypervisor in ['ocpvirt', 'aws', 'azure']
+          - launch_hypervisors | length > 0
+          - launch_hypervisors | difference(['ocpvirt', 'aws', 'azure']) | length == 0
           - launch_size_tier in ['small', 'medium', 'large']
           - launch_vm_role is match('^[a-z][a-z0-9]{0,7}$')
         fail_msg: >-
           Need workflow_name (Linux Day 1 - 0 Workflow | Windows Day 1 - 0 Workflow),
-          hypervisor (ocpvirt|aws|azure), vm_size_tier (small|medium|large) and vm_role
+          hypervisors (one or more of ocpvirt, aws, azure), vm_size_tier (small|medium|large) and vm_role
           (1-8 lowercase alphanumeric, starting with a letter).
           Got workflow_name={{ launch_workflow_name }},
-          hypervisor={{ launch_hypervisor }},
+          hypervisors={{ launch_hypervisors | join(', ') }},
           vm_size_tier={{ launch_size_tier }},
           vm_role={{ launch_vm_role }},
           vm_count={{ launch_vm_count }}.
@@ -177,7 +182,7 @@
         #
         # So: if you add a key below, add it INSIDE the braces. A new
         # `key: "{{ ... }}"` line underneath would quietly be a string again.
-        extra_vars: "{{ {'hypervisor': launch_hypervisor, 'vm_size_tier': launch_size_tier, 'vm_role': launch_vm_role, 'vm_count': launch_vm_count | int} }}"
+        extra_vars: "{{ {'hypervisors': launch_hypervisors, 'vm_size_tier': launch_size_tier, 'vm_role': launch_vm_role, 'vm_count': launch_vm_count | int} }}"
         wait: false
       register: launch_result
 
@@ -187,6 +192,6 @@
       ansible.builtin.debug:
         msg:
           - "Launched: {{ launch_workflow_name }}"
-          - "Requested: {{ launch_vm_count }} x {{ launch_size_tier }} as role '{{ launch_vm_role }}' on {{ launch_hypervisor }}"
+          - "Requested: {{ launch_vm_count }} x {{ launch_size_tier }} as role '{{ launch_vm_role }}' on {{ launch_hypervisors | join(' and ') }}"
           - "Workflow job {{ launch_result.id | default('unknown') }}"
           - "Watch it: https://{{ aap_hostname }}/execution/workflow-jobs/{{ launch_result.id | default('') }}/output"

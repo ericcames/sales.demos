@@ -57,6 +57,8 @@ controller_templates_all:
       - linux
       - day-1
       - ocpvirt
+    # The workflow runs three of these side by side (#1034).
+    allow_simultaneous: true
     job_type: run
     organization: "IT Service Automation"
     inventory: "Sales Demo VMs"
@@ -172,6 +174,21 @@ controller_templates_all:
           default: 1
           min: 1
           max: 2
+
+  - name: "Linux Day 1 - 1 Provision Summary"
+    description: "List what the Provision steps built on each hypervisor, and hand those servers to the next step. Part of Linux Day 1 - 0 Workflow."
+    labels:
+      - linux
+      - day-1
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Sales Demo VMs"
+    project: "Sales Demos"
+    playbook: playbooks/provision_summary.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    limit: "{{ aap_env_name }}"
+    extra_vars:
+      target_env: "{{ aap_env_name }}"
 
   # ---------------------------------------------------------------------
   # Teardown (#6). The ONLY template that runs against the control inventory,
@@ -1162,15 +1179,15 @@ controller_templates_all:
     survey_enabled: true
     survey_spec:
       name: ""
-      description: "Pick a hypervisor, VM size tier, workload role and farm size"
+      description: "Pick the hypervisors, VM size tier, workload role and farm size"
       spec:
-        - question_name: Hypervisor
+        - question_name: Hypervisors
           question_description: >-
-            Where to build it. ocpvirt is this cluster; aws and azure use
-            the cloud environment that came with this RHDP order, and need its
-            keys in the vault (#244, #246).
-          variable: hypervisor
-          type: multiplechoice
+            Where to build. Pick one, two or all three; each gets its own
+            servers, built at the same time. ocpvirt is this cluster. aws and
+            azure are billed while the servers exist.
+          variable: hypervisors
+          type: multiselect
           required: true
           default: ocpvirt
           choices:
@@ -1235,15 +1252,15 @@ controller_templates_all:
     survey_enabled: true
     survey_spec:
       name: ""
-      description: "Pick a hypervisor, VM size tier, workload role and farm size"
+      description: "Pick the hypervisors, VM size tier, workload role and farm size"
       spec:
-        - question_name: Hypervisor
+        - question_name: Hypervisors
           question_description: >-
-            Where to build it. ocpvirt is this cluster; aws and azure use
-            the cloud environment that came with this RHDP order, and need its
-            keys in the vault (#244, #246).
-          variable: hypervisor
-          type: multiplechoice
+            Where to build. Pick one, two or all three; each gets its own
+            servers, built at the same time. ocpvirt is this cluster. aws and
+            azure are billed while the servers exist.
+          variable: hypervisors
+          type: multiselect
           required: true
           default: ocpvirt
           choices:
@@ -1332,6 +1349,8 @@ controller_templates_all:
       - windows
       - day-1
       - ocpvirt
+    # The workflow runs three of these side by side (#1034).
+    allow_simultaneous: true
     job_type: run
     organization: "IT Service Automation"
     inventory: "Sales Demo VMs"
@@ -1422,6 +1441,21 @@ controller_templates_all:
           type: text
           required: false
           default: ""
+
+  - name: "Windows Day 1 - 1 Provision Summary"
+    description: "List what the Provision steps built on each hypervisor, and hand those servers to the next step. Part of Windows Day 1 - 0 Workflow."
+    labels:
+      - windows
+      - day-1
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Sales Demo VMs"
+    project: "Sales Demos"
+    playbook: playbooks/provision_summary.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    limit: "{{ aap_env_name }}"
+    extra_vars:
+      target_env: "{{ aap_env_name }}"
 
   # ---------------------------------------------------------------------
   # Node 2. Windows Update, in the slot Linux uses for CDN registration.

@@ -1,0 +1,73 @@
+---
+# ===========================================================================
+# tasks/group_membership.yml — put this build's hosts in an AAP group, and take
+# out the ones an earlier run of the same build left there (#1034).
+#
+#   member_group  the group's name
+#   member_hosts  LIST of {name, id} this build just registered
+#
+# ONE HOST AT A TIME, ON PURPOSE. ansible.controller.group's `hosts` replaces
+# the whole membership, so the caller has to read the group, add to the list and
+# write it back. Three hypervisors provisioning side by side would each write
+# back a list without the others' hosts. Adding and removing single hosts has
+# nothing to overwrite.
+#
+# Hosts of OTHER builds, meaning another provider or role, are never touched
+# (#932). A host without vm_provider was registered before #244 or #940, and is
+# ocpvirt. Lowering vm_count destroys VMs, and theirs must leave the group or
+# they fail every later job.
+#
+# ansible.builtin.uri, because no certified module can add one host to a group.
+# ===========================================================================
+
+- name: "Find the group: {{ member_group }}"
+  ansible.builtin.uri: &aap_api
+    url: >-
+      {{ provision_aap_url }}/api/controller/v2/groups/?name={{ member_group | urlencode
+      }}&inventory__name={{ provision_aap_inventory | urlencode }}
+    url_username: "{{ provision_aap_user }}"
+    url_password: "{{ provision_aap_pass }}"
+    force_basic_auth: true
+    validate_certs: "{{ aap_validate_certs | default(false) }}"
+  register: _member_group
+  failed_when: _member_group.status != 200 or _member_group.json.count | default(0) | int != 1
+
+- name: "Read who is in it: {{ member_group }}"
+  ansible.builtin.uri:
+    <<: *aap_api
+    url: "{{ provision_aap_url }}/api/controller/v2/groups/{{ _member_group.json.results[0].id }}/hosts/?page_size=200"
+  register: _member_now
+
+- name: "Add this build's hosts: {{ member_group }}"
+  ansible.builtin.uri:
+    <<: *aap_api
+    url: "{{ provision_aap_url }}/api/controller/v2/groups/{{ _member_group.json.results[0].id }}/hosts/"
+    method: POST
+    body_format: json
+    body: "{{ {'id': item.id | int} }}"
+    status_code: [200, 201, 204]
+  loop: "{{ member_hosts | rejectattr('name', 'in', _member_now.json.results | map(attribute='name') | list) | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+  changed_when: true
+
+- name: "Take out hosts this build no longer has: {{ member_group }}"
+  ansible.builtin.uri:
+    <<: *aap_api
+    url: "{{ provision_aap_url }}/api/controller/v2/groups/{{ _member_group.json.results[0].id }}/hosts/"
+    method: POST
+    body_format: json
+    body: "{{ {'id': item.id | int, 'disassociate': true} }}"
+    status_code: [200, 201, 204]
+  loop: >-
+    {%- set ns = namespace(stale=[]) -%}
+    {%- for h in _member_now.json.results if h.name not in (member_hosts | map(attribute='name') | list) -%}
+    {%- set v = h.variables | default('{}', true) | from_yaml -%}
+    {%- if v.vm_provider | default('ocpvirt') == provision_hypervisor and v.vm_role | default('') == provision_vm_role -%}
+    {%- set ns.stale = ns.stale + [{'name': h.name, 'id': h.id}] -%}
+    {%- endif -%}
+    {%- endfor -%}
+    {{ ns.stale }}
+  loop_control:
+    label: "{{ item.name }}"
+  changed_when: true

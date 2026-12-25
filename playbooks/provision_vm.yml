@@ -35,6 +35,14 @@
   vars:
     # --- Hypervisor dispatch (#238) ----------------------------------------
     provision_hypervisor: "{{ hypervisor | default('ocpvirt') }}"
+    # SEVERAL AT ONCE (#1034). The Day 1 workflows ask for `hypervisors`, a
+    # list, and run this playbook three times side by side, each pinned to one
+    # `hypervisor`. A run whose hypervisor was not picked ends straight away.
+    # A run on its own passes no `hypervisors` and builds what it was told.
+    # A comma-separated string works too, for a command line.
+    provision_hypervisors: >-
+      {{ (hypervisors | default([], true)) if hypervisors | default([], true) is not string
+         else (hypervisors | regex_split('[,\\s]+') | select | list) }}
 
     # --- Common inputs, with the same defaults the Terraform modules declare
     provision_size_tier: "{{ vm_size_tier | default('small') }}"
@@ -55,7 +63,11 @@
     # per VM from the idm_guest_address_base table in group_vars/aap/
     # identity.yml. The Linux Day 1 workflow's "Join IdM" question sets it;
     # Linux Day 1 - 6 Join IdM then enrolls the guests.
-    provision_idm_enroll: "{{ idm_enroll | default(false) | bool }}"
+    # With several hypervisors it applies to the OpenShift servers. If OpenShift
+    # is not among them it stays on, and the check below refuses the build.
+    provision_idm_enroll: >-
+      {{ idm_enroll | default(false) | bool
+         and (provision_hypervisor == 'ocpvirt' or 'ocpvirt' not in provision_hypervisors) }}
     provision_secondary_network: >-
       {{ (identity_network | default('idm-net', true)) if provision_idm_enroll | bool
          else (secondary_network | default('', true) | trim) }}
@@ -161,6 +173,24 @@
   tasks:
     - name: Assert exactly one environment is targeted
       ansible.builtin.include_tasks: tasks/assert_target_environment.yml
+
+    - name: Assert the hypervisors picked are known
+      ansible.builtin.assert:
+        that:
+          - provision_hypervisors | difference(['ocpvirt', 'aws', 'azure']) | length == 0
+        fail_msg: >-
+          hypervisors takes ocpvirt, aws and azure, one or more of them.
+          Got {{ provision_hypervisors | join(', ') }}.
+        quiet: true
+
+    - name: Say that this hypervisor was not picked
+      when: provision_hypervisors | length > 0 and provision_hypervisor not in provision_hypervisors
+      ansible.builtin.debug:
+        msg: "Nothing to build on {{ provision_hypervisor }}. This launch picked {{ provision_hypervisors | join(' and ') }}."
+
+    - name: End here when this hypervisor was not picked
+      when: provision_hypervisors | length > 0 and provision_hypervisor not in provision_hypervisors
+      ansible.builtin.meta: end_play
 
     - name: Assert provisioning inputs are present and valid
       ansible.builtin.assert:

@@ -37,11 +37,16 @@
     organization: "{{ aap_organization_name | default('IT Service Automation') }}"
     description: "Demo VMs provisioned by playbooks/provision_vm.yml"
     state: present
+  register: _ensured
+  until: _ensured is succeeded
+  retries: 3
+  delay: 5
 
 # --- Both groups always exist ------------------------------------
 # Created unconditionally so a workflow node with limit: windemo or
 # linuxweb always resolves. An empty group is a no-op; a missing group
-# fails the job.
+# fails the job. RETRIED, because parallel builds (#1034) can create the same
+# one at the same moment, and the loser only has to look again.
 - name: Ensure the Windows group exists, with WinRM connection vars
   ansible.controller.group:
     controller_host: "{{ provision_aap_url }}"
@@ -57,6 +62,10 @@
       ansible_port: 5986
       ansible_winrm_transport: ntlm
       ansible_winrm_server_cert_validation: ignore
+  register: _ensured
+  until: _ensured is succeeded
+  retries: 3
+  delay: 5
 
 - name: Ensure the Linux group exists, with SSH connection vars
   ansible.controller.group:
@@ -71,54 +80,17 @@
     variables:
       ansible_connection: ssh
       ansible_port: 22
+  register: _ensured
+  until: _ensured is succeeded
+  retries: 3
+  delay: 5
 
 # --- Windows -------------------------------------------------------
 # A LOOP RATHER THAN A `when: ... is mapping` BLOCK (#389). An empty list is
 # already a no-op, so the "no Windows in this run" case needs no condition of
 # its own — which is why the outputs return [] rather than null.
-# A GROUP'S `hosts` LIST REPLACES ITS MEMBERS (#932). Passing only this run's
-# hosts emptied the group of every other build: an AWS server pushed the
-# OpenShift one out, and a db farm pushed out a web farm. preserve_existing_hosts
-# is not the answer either, because lowering vm_count destroys VMs and their
-# hosts would stay in the group and fail every later job.
-#
-# So keep what OTHER builds registered, meaning another provider or role, and
-# replace only what an earlier run of THIS build left. A host without
-# vm_provider was registered before #244 or #940, and is ocpvirt.
-- name: Read who is in the groups now
-  ansible.builtin.uri:
-    url: >-
-      {{ provision_aap_url }}/api/controller/v2/hosts/?groups__name={{ item | urlencode
-      }}&inventory__name={{ provision_aap_inventory | urlencode }}&page_size=200
-    url_username: "{{ provision_aap_user }}"
-    url_password: "{{ provision_aap_pass }}"
-    force_basic_auth: true
-    validate_certs: "{{ aap_validate_certs | default(false) }}"
-  loop:
-    - "{{ provision_windows_group }}"
-    - "{{ provision_linux_group }}"
-    - f5
-    - panos
-  register: _group_hosts_now
-
-- name: Keep the hosts other builds registered
-  ansible.builtin.set_fact:
-    _group_hosts_kept: "{{ (_group_hosts_kept | default({})) | combine({item.item: _others}) }}"
-  vars:
-    _others: >-
-      {%- set ns = namespace(names=[]) -%}
-      {%- for h in item.json.results -%}
-      {%- set v = h.variables | default('{}', true) | from_yaml -%}
-      {%- if v.vm_provider | default('ocpvirt') != provision_hypervisor
-             or v.vm_role | default('') != provision_vm_role -%}
-      {%- set ns.names = ns.names + [h.name] -%}
-      {%- endif -%}
-      {%- endfor -%}
-      {{ ns.names }}
-  loop: "{{ _group_hosts_now.results }}"
-  loop_control:
-    label: "{{ item.item }}"
-
+# Group membership is tasks/group_membership.yml, one host at a time, so builds
+# that run side by side cannot drop each other's hosts (#932, #1034).
 - name: Register the Windows VMs
   block:
     - name: Add each Windows VM as a host
@@ -167,21 +139,19 @@
       loop: "{{ win_inventory | default([]) }}"
       loop_control:
         label: "{{ item.aap_host_name }}"
+      register: _windows_registered
 
-    # ONE CALL, NOT A LOOP. `hosts:` takes the whole list, so the whole farm is
-    # associated in a single request.
     - name: Associate the Windows hosts with their group
       when: win_inventory | default([]) | length > 0
-      ansible.controller.group:
-        controller_host: "{{ provision_aap_url }}"
-        controller_username: "{{ provision_aap_user }}"
-        controller_password: "{{ provision_aap_pass }}"
-        validate_certs: "{{ aap_validate_certs | default(false) }}"
-        request_timeout: "{{ provision_request_timeout }}"
-        name: "{{ provision_windows_group }}"
-        inventory: "{{ provision_aap_inventory }}"
-        hosts: "{{ (_group_hosts_kept[provision_windows_group] + (win_inventory | map(attribute='aap_host_name') | list)) | unique }}"
-        state: present
+      ansible.builtin.include_tasks: group_membership.yml
+      vars:
+        member_group: "{{ provision_windows_group }}"
+        member_hosts: >-
+          {%- set ns = namespace(hosts=[]) -%}
+          {%- for r in _windows_registered.results -%}
+          {%- set ns.hosts = ns.hosts + [{'name': r.item.aap_host_name, 'id': r.id}] -%}
+          {%- endfor -%}
+          {{ ns.hosts }}
 
 # --- Linux ---------------------------------------------------------
 - name: Register the Linux VMs
@@ -226,19 +196,19 @@
       loop: "{{ linux_inventory | default([]) }}"
       loop_control:
         label: "{{ item.aap_host_name }}"
+      register: _linux_registered
 
     - name: Associate the Linux hosts with their group
       when: linux_inventory | default([]) | length > 0
-      ansible.controller.group:
-        controller_host: "{{ provision_aap_url }}"
-        controller_username: "{{ provision_aap_user }}"
-        controller_password: "{{ provision_aap_pass }}"
-        validate_certs: "{{ aap_validate_certs | default(false) }}"
-        request_timeout: "{{ provision_request_timeout }}"
-        name: "{{ provision_linux_group }}"
-        inventory: "{{ provision_aap_inventory }}"
-        hosts: "{{ (_group_hosts_kept[provision_linux_group] + (linux_inventory | map(attribute='aap_host_name') | list)) | unique }}"
-        state: present
+      ansible.builtin.include_tasks: group_membership.yml
+      vars:
+        member_group: "{{ provision_linux_group }}"
+        member_hosts: >-
+          {%- set ns = namespace(hosts=[]) -%}
+          {%- for r in _linux_registered.results -%}
+          {%- set ns.hosts = ns.hosts + [{'name': r.item.aap_host_name, 'id': r.id}] -%}
+          {%- endfor -%}
+          {{ ns.hosts }}
 
 # --- BIG-IP (#956) --------------------------------------------------
 - name: Register the BIG-IP
@@ -264,8 +234,9 @@
           vm_role: "{{ provision_vm_role }}"
           vm_provider: "{{ provision_hypervisor }}"
           env_name: "{{ aap_env_name }}"
+      register: _f5_registered
 
-    - name: Put it in the f5 group
+    - name: Ensure the f5 group exists
       ansible.controller.group:
         controller_host: "{{ provision_aap_url }}"
         controller_username: "{{ provision_aap_user }}"
@@ -274,8 +245,13 @@
         request_timeout: "{{ provision_request_timeout }}"
         name: f5
         inventory: "{{ provision_aap_inventory }}"
-        hosts: "{{ (_group_hosts_kept['f5'] + [bigip_built.host]) | unique }}"
         state: present
+
+    - name: Put it in the f5 group
+      ansible.builtin.include_tasks: group_membership.yml
+      vars:
+        member_group: f5
+        member_hosts: ["{{ {'name': bigip_built.host, 'id': _f5_registered.id} }}"]
 
 # --- Palo Alto firewall (#979) --------------------------------------------------
 - name: Register the Palo Alto firewall
@@ -306,8 +282,9 @@
           vm_role: "{{ provision_vm_role }}"
           vm_provider: "{{ provision_hypervisor }}"
           env_name: "{{ aap_env_name }}"
+      register: _panos_registered
 
-    - name: Put it in the panos group
+    - name: Ensure the panos group exists
       ansible.controller.group:
         controller_host: "{{ provision_aap_url }}"
         controller_username: "{{ provision_aap_user }}"
@@ -316,5 +293,10 @@
         request_timeout: "{{ provision_request_timeout }}"
         name: panos
         inventory: "{{ provision_aap_inventory }}"
-        hosts: "{{ (_group_hosts_kept['panos'] + [firewall_built.host]) | unique }}"
         state: present
+
+    - name: Put it in the panos group
+      ansible.builtin.include_tasks: group_membership.yml
+      vars:
+        member_group: panos
+        member_hosts: ["{{ {'name': firewall_built.host, 'id': _panos_registered.id} }}"]
