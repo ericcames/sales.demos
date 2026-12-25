@@ -156,6 +156,136 @@ locals {
   cockpit_svc_names   = [for n in local.vm_names : "${n}-cockpit"]
   cockpit_route_hosts = [for s in local.cockpit_svc_names : "${s}-${var.namespace}.${var.openshift_apps_domain}"]
   cockpit_urls        = [for h in local.cockpit_route_hosts : "https://${h}"]
+
+  # -------------------------------------------------------------------------
+  # Secondary network (#990). See variables.tf for why it exists.
+  #
+  # `[for _ in [1] : {...} if local.create_secondary]...` is how the VM
+  # manifests add keys ONLY when this is on. A plain `cond ? {k = v} : {}` is
+  # rejected by HCL (the two arms are different object types), and an empty
+  # list or null would change the rendered manifest for every existing VM.
+  # merge() over a filtered for-expression adds nothing at all when off, so a
+  # VM built without this renders byte-identically to one built before it.
+  # -------------------------------------------------------------------------
+  create_secondary = var.secondary_network != ""
+
+  secondary_addrs = [for a in var.secondary_ips : split("/", a)[0]]
+
+  # MACs DERIVED FROM THE ADDRESS, so they are plan-time known and unique
+  # whenever the addresses are. The guest matches its NICs by MAC (cloud-init
+  # on Linux, the sysprep script on Windows), so a MAC KubeVirt picked at boot
+  # would arrive too late. 02: is the locally administered prefix; the second
+  # byte says which NIC (00 pod, 01 secondary); the last four are the IPv4
+  # octets. 10.98.1.10 -> 02:00:0a:62:01:0a and 02:01:0a:62:01:0a.
+  pod_macs = [
+    for a in local.secondary_addrs :
+    format("02:00:%02x:%02x:%02x:%02x", [for o in split(".", a) : tonumber(o)]...)
+  ]
+  secondary_macs = [
+    for a in local.secondary_addrs :
+    format("02:01:%02x:%02x:%02x:%02x", [for o in split(".", a) : tonumber(o)]...)
+  ]
+
+  # One interface list and one network list per VM, shared by both OSes. The
+  # pod interface must be spelled out once any interface is: an explicit list
+  # replaces KubeVirt's default rather than adding to it.
+  secondary_interfaces = [
+    for i in range(length(local.secondary_addrs)) : [
+      { name = "default", masquerade = {}, macAddress = local.pod_macs[i] },
+      { name = "secondary", bridge = {}, macAddress = local.secondary_macs[i] },
+    ]
+  ]
+  secondary_networks = [
+    { name = "default", pod = {} },
+    { name = "secondary", multus = { networkName = var.secondary_network } },
+  ]
+
+  # Linux: cloud-init network-config v2. Both NICs are matched by MAC and
+  # renamed, because naming only the second one would leave the pod NIC
+  # unconfigured -- cloud-init configures exactly what it is given. The default
+  # route stays on pod0 (DHCP); sec0 carries only its own /24.
+  linux_network_data = [
+    for i in range(length(local.secondary_addrs)) : <<-EOT
+      version: 2
+      ethernets:
+        pod0:
+          match:
+            macaddress: "${local.pod_macs[i]}"
+          set-name: pod0
+          dhcp4: true
+        sec0:
+          match:
+            macaddress: "${local.secondary_macs[i]}"
+          set-name: sec0
+          addresses: [${var.secondary_ips[i]}]
+    EOT
+  ]
+
+  # Windows: extra specialize-pass steps appended to the sysprep answer file.
+  # They write idmnet.ps1 and add it to SetupComplete.cmd, which runs it as
+  # SYSTEM before any logon, the same hook the WinRM setup uses (#377). Proven
+  # in the #986 spike: the address was live about 4 minutes after boot.
+  #
+  # Same rule as the WinRM lines: no & | < > in what is echoed, so nothing needs
+  # escaping through both XML and cmd. `.Where({...})` replaces a pipe.
+  #
+  # Each string starts with a newline and is interpolated at the END of an
+  # existing line, so when this is off the Secret is byte-identical.
+  windows_secondary_lines = [
+    for i in range(length(local.secondary_addrs)) : [
+      "Start-Transcript -Path 'C:\\Windows\\Setup\\Scripts\\secondary-net.log' -Force",
+      "$a = @(Get-NetAdapter).Where({$_.MacAddress -eq '${upper(replace(local.secondary_macs[i], ":", "-"))}'})[0]",
+      "New-NetIPAddress -InterfaceIndex $a.ifIndex -IPAddress ${local.secondary_addrs[i]} -PrefixLength ${split("/", var.secondary_ips[i])[1]}",
+      "Set-NetConnectionProfile -InterfaceIndex $a.ifIndex -NetworkCategory Private -ErrorAction SilentlyContinue",
+      "[void](New-NetFirewallRule -DisplayName 'Secondary network' -Direction Inbound -RemoteAddress ${cidrsubnet(var.secondary_ips[i], 0, 0)} -Action Allow -ErrorAction SilentlyContinue)",
+      "Stop-Transcript",
+    ]
+  ]
+  windows_secondary_steps = [
+    for i in range(local.create_secondary && local.create_windows ? var.vm_count : 0) : join("", concat(
+      [
+        for j, l in local.windows_secondary_lines[i] : <<-XML
+
+                    <RunSynchronousCommand wcm:action="add"
+                                           xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+                      <Order>${13 + j}</Order>
+                      <Description>secondary-net.ps1 line ${j + 1} (#990)</Description>
+                      <Path>cmd /c echo ${l}&gt;&gt;C:\Windows\Setup\Scripts\secondary-net.ps1</Path>
+                    </RunSynchronousCommand>
+        XML
+      ],
+      [<<-XML
+
+                    <RunSynchronousCommand wcm:action="add"
+                                           xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+                      <Order>${13 + length(local.windows_secondary_lines[i])}</Order>
+                      <Description>SetupComplete.cmd: also run secondary-net.ps1 (#990)</Description>
+                      <Path>cmd /c echo powershell -NoProfile -ExecutionPolicy Bypass -File C:\Windows\Setup\Scripts\secondary-net.ps1&gt;&gt;C:\Windows\Setup\Scripts\SetupComplete.cmd</Path>
+                    </RunSynchronousCommand>
+        XML
+      ]
+    ))
+  ]
+}
+
+# ---------------------------------------------------------------------------
+# Secondary network guard (#990). Same reasoning as the budget guards below:
+# it spans three variables, which a variable validation cannot.
+# ---------------------------------------------------------------------------
+resource "terraform_data" "secondary_network" {
+  count = local.create_secondary ? 1 : 0
+  input = var.secondary_ips
+
+  lifecycle {
+    precondition {
+      condition     = length(var.secondary_ips) == var.vm_count
+      error_message = "secondary_network='${var.secondary_network}' needs exactly one secondary_ips entry per VM: vm_count=${var.vm_count}, got ${length(var.secondary_ips)}."
+    }
+    precondition {
+      condition     = length(distinct(local.secondary_addrs)) == length(local.secondary_addrs)
+      error_message = "secondary_ips must not repeat an address; each one also fixes the VM's MACs."
+    }
+  }
 }
 
 # ---------------------------------------------------------------------------

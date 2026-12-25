@@ -56,6 +56,7 @@ output "windows_inventory" {
       web_url        = local.create_windows_web_route ? local.web_urls[i] : null
       cockpit_url    = null
       ssh_command    = null
+      secondary_ip   = try(local.secondary_addrs[i], null)
     }
   ]
 }
@@ -80,6 +81,8 @@ output "linux_inventory" {
       web_url        = local.create_linux_web_route ? local.web_urls[i] : null
       cockpit_url    = local.create_linux_web_route ? local.cockpit_urls[i] : null
       ssh_command    = local.ssh_commands[i]
+      # Second-NIC address, without the prefix (#990). null when unused.
+      secondary_ip = try(local.secondary_addrs[i], null)
     }
   ]
 }

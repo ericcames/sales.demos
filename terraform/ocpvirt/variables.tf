@@ -330,3 +330,50 @@ variable "openshift_apps_domain" {
   type        = string
   default     = ""
 }
+
+# ---------------------------------------------------------------------------
+# Secondary network (#990) — a second NIC on a layer-2 network with a static IP.
+#
+# WHY. The pod network gives a VM an address that changes on every restart, and
+# only per-port Services give it a stable name. IdM needs fixed forward and
+# reverse DNS, and an AD trust needs Kerberos, LDAP, CLDAP over UDP, SMB and
+# dynamic RPC in both directions, which per-port Services cannot carry. The
+# #986 spike proved a second NIC on a Secondary layer-2 UserDefinedNetwork with
+# IPAM disabled solves both: the guest keeps the IP it is given across
+# restarts, and nothing allocates or polices addresses. The primary pod NIC
+# stays exactly as it is, so Services, Routes, AAP SSH and WinRM are untouched.
+#
+# THE NETWORK ITSELF IS NOT TERRAFORM'S. playbooks/tasks/ensure_shared_objects.yml
+# creates it beside the namespace, for the same reason the namespace left
+# Terraform (#348): it is shared by every role and must outlive any of them.
+# `secondary_network` names it; it must already exist in var.namespace.
+#
+# EMPTY BY DEFAULT, AND THEN NOTHING CHANGES. The VM manifest and the sysprep
+# Secret render byte-identically to a build without this feature, so existing
+# VMs show no plan diff. That was verified on #990 by applying with the old code
+# and planning with the new.
+#
+# ONE ADDRESS PER VM, in CIDR form (`10.98.1.10/24`), same order as
+# local.vm_names. Each address also fixes both MACs (see locals.tf), because
+# the guest tells its two NICs apart by MAC, and a MAC KubeVirt picks at random
+# is not known at plan time.
+# ---------------------------------------------------------------------------
+
+variable "secondary_network" {
+  description = "Name of a Secondary layer-2 UserDefinedNetwork in var.namespace to attach as a second NIC. Empty (the default) attaches nothing."
+  type        = string
+  default     = ""
+}
+
+variable "secondary_ips" {
+  description = "Static address for each VM's second NIC, in CIDR form (e.g. 10.98.1.10/24), one per VM in vm_names order. Required when secondary_network is set."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition = alltrue([
+      for a in var.secondary_ips : can(cidrhost(a, 0)) && length(split(".", split("/", a)[0])) == 4
+    ])
+    error_message = "Each secondary_ips entry must be an IPv4 address in CIDR form, e.g. 10.98.1.10/24."
+  }
+}

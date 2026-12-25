@@ -151,12 +151,16 @@ resource "kubernetes_manifest" "linux_vm" {
             "sales-demos/os" = "linux"
           })
         }
-        spec = {
+        spec = merge({
           # Required by the VirtualMachine CRD even though the instance type
-          # supplies CPU and memory. It must stay EMPTY: setting cpu or memory
-          # here conflicts with the instancetype and the webhook rejects it.
+          # supplies CPU and memory. It must not carry cpu or memory: setting
+          # either conflicts with the instancetype and the webhook rejects it.
+          # `interfaces` is not sizing; it appears only with a secondary network
+          # (#990), and otherwise devices stays exactly the {} it always was.
           domain = {
-            devices = {}
+            devices = merge({}, [
+              for _ in [1] : { interfaces = local.secondary_interfaces[count.index] } if local.create_secondary
+            ]...)
           }
           volumes = [
             {
@@ -167,7 +171,7 @@ resource "kubernetes_manifest" "linux_vm" {
             },
             {
               name = "cloudinitdisk"
-              cloudInitNoCloud = {
+              cloudInitNoCloud = merge({
                 userData = <<-EOT
                   #cloud-config
                   user: ${var.linux_admin_username}
@@ -176,16 +180,23 @@ resource "kubernetes_manifest" "linux_vm" {
                   ${var.demo_ssh_public_key != "" ? "ssh_authorized_keys:\n  - ${var.demo_ssh_public_key}" : ""}
                   ${var.openshift_apps_domain != "" ? "write_files:\n  - path: /etc/cockpit/cockpit.conf\n    content: |\n      [WebService]\n      AllowUnencrypted = true\n      Origins = https://${local.cockpit_route_hosts[count.index]}" : ""}
                 EOT
-              }
+                }, [
+                # Static address on the second NIC (#990). Absent, cloud-init
+                # falls back to DHCP on the only NIC, as before.
+                for _ in [1] : { networkData = local.linux_network_data[count.index] } if local.create_secondary
+              ]...)
             },
           ]
-        }
+          }, [
+          for _ in [1] : { networks = local.secondary_networks } if local.create_secondary
+        ]...)
       }
     }
   }
 
   depends_on = [
     terraform_data.memory_budget,
+    terraform_data.secondary_network,
   ]
 }
 
@@ -390,7 +401,7 @@ resource "kubernetes_secret" "windows_sysprep" {
                 <Order>12</Order>
                 <Description>SetupComplete.cmd: run it at the end of Setup, as SYSTEM, before any logon</Description>
                 <Path>cmd /c echo powershell -NoProfile -ExecutionPolicy Bypass -File C:\Windows\Setup\Scripts\winrm-https.ps1&gt;&gt;C:\Windows\Setup\Scripts\SetupComplete.cmd</Path>
-              </RunSynchronousCommand>
+              </RunSynchronousCommand>${try(local.windows_secondary_steps[count.index], "")}
             </RunSynchronous>
           </component>
         </settings>
@@ -581,7 +592,7 @@ resource "kubernetes_manifest" "windows_vm" {
             "sales-demos/os" = "windows"
           })
         }
-        spec = {
+        spec = merge({
           # CPU and memory still come from the instance type and MUST NOT appear
           # here — setting either conflicts with it and the webhook rejects the
           # VM. `devices` is no longer empty, and that is not a relaxation of
@@ -598,7 +609,7 @@ resource "kubernetes_manifest" "windows_vm" {
           # the preference already chose. bootOrder pins the boot to the hard
           # disk rather than relying on the non-bootable CD being skipped.
           domain = {
-            devices = {
+            devices = merge({
               disks = [
                 {
                   name      = "rootdisk"
@@ -614,7 +625,10 @@ resource "kubernetes_manifest" "windows_vm" {
                   }
                 },
               ]
-            }
+              }, [
+              # Second NIC on the secondary network (#990); see the Linux VM.
+              for _ in [1] : { interfaces = local.secondary_interfaces[count.index] } if local.create_secondary
+            ]...)
           }
           volumes = [
             {
@@ -632,13 +646,16 @@ resource "kubernetes_manifest" "windows_vm" {
               }
             },
           ]
-        }
+          }, [
+          for _ in [1] : { networks = local.secondary_networks } if local.create_secondary
+        ]...)
       }
     }
   }
 
   depends_on = [
     terraform_data.memory_budget,
+    terraform_data.secondary_network,
   ]
 }
 
@@ -702,6 +719,50 @@ resource "kubernetes_service" "windows" {
       name        = "winrm"
       port        = 5986
       target_port = 5986
+    }
+  }
+}
+
+# ---------------------------------------------------------------------------
+# IdM LDAP Service (#990) — how AAP reaches the IdM server.
+#
+# AAP's pods are on the pod network, not the secondary network IdM serves DNS
+# and Kerberos on, so the gateway's LDAP authenticator (IdM Phase 4) needs an
+# address it can reach. A ClusterIP Service on the IdM VM's pod NIC is that
+# address; the #986 spike proved the gateway pod completes TLS 1.3 to it on 636.
+#
+# A FIXED NAME, `idm-ldap`, not one derived from the VM name, because Phase 4
+# has to put this name in IdM's LDAP certificate as a SAN. IdM's own certificate
+# names the server's FQDN, and hostname verification must stay on.
+#
+# One IdM server per environment, so it selects the first VM; replicas are not
+# in scope.
+# ---------------------------------------------------------------------------
+
+resource "kubernetes_service" "idm_ldap" {
+  count = local.create_linux && var.vm_role == "idm" ? 1 : 0
+
+  metadata {
+    name      = "idm-ldap"
+    namespace = var.namespace
+    labels    = local.common_labels
+  }
+
+  spec {
+    type = "ClusterIP"
+    selector = {
+      "sales-demos/vm" = local.vm_names[0]
+    }
+
+    port {
+      name        = "ldap"
+      port        = 389
+      target_port = 389
+    }
+    port {
+      name        = "ldaps"
+      port        = 636
+      target_port = 636
     }
   }
 }

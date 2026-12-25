@@ -1,0 +1,138 @@
+---
+# ===========================================================================
+# configure_idm_server.yml — install Red Hat IdM on the idm VM (#985, #990).
+#
+# Takes a VM built by provision_vm.yml with vm_role=idm and a secondary
+# network address, and makes it an IdM server with an integrated CA and DNS,
+# bound to that address. Design and evidence: the IdM plan in sales.demos-docs
+# and the #986 spike.
+#
+#   provision_vm.yml -e vm_role=idm -e os_type=linux -e vm_size_tier=medium \
+#     -e secondary_network=idm-net -e secondary_ips=10.98.1.10/24
+#   configure_idm_server.yml
+#
+# WHY THE SECONDARY ADDRESS. The pod address changes on every restart; the
+# secondary one is fixed, so it is the one IdM writes into DNS and binds to.
+# provision_vm.yml registers it as the `secondary_ip` host variable.
+#
+# CERTIFIED CONTENT ONLY. redhat.rhel_idm's ipaserver role, not
+# community.general's ipa_* modules or a raw ipa-server-install. The role also
+# configures chrony against IdM, which Kerberos needs, and opens firewalld.
+#
+# THE CIS L1 IMAGE IS FINE. Measured in the #986 spike: umask 027, the CIS
+# crypto policy, SELinux enforcing and firewalld did not block the install.
+#
+# IDEMPOTENT. On a server that is already installed, the role detects it and
+# changes nothing.
+# ===========================================================================
+
+- name: Install Red Hat IdM
+  hosts: "{{ idm_group | default('idmservers') }}"
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Assert the inputs are present
+      # Up front, so a laptop run and a job template fail the same way, and
+      # before anything is changed on the guest.
+      ansible.builtin.assert:
+        that:
+          - secondary_ip | default('') is match('^[0-9]{1,3}([.][0-9]{1,3}){3}$')
+          - vm_name | default('') | length > 0
+          - idm_admin_password | length >= 8
+          - idm_dm_password | length >= 8
+        fail_msg: >-
+          {{ inventory_hostname }} needs the secondary_ip and vm_name host
+          variables (provision_vm.yml registers both when built with
+          secondary_network and secondary_ips), and idm_admin_password and
+          idm_dm_password of at least 8 characters. On a laptop those come
+          from env_secrets.<env> in playbooks/group_vars/all/secrets.yml.
+        quiet: true
+
+    - name: Resolve the host variables once
+      # provision_vm.yml registers secondary_ip and vm_name on every guest;
+      # everything below reads these two facts instead.
+      ansible.builtin.set_fact:
+        idm_server_ip: "{{ secondary_ip | default('') }}"
+        idm_short_name: "{{ vm_name | default(inventory_hostname_short) }}"
+
+    - name: Wait for the guest to accept SSH
+      ansible.builtin.wait_for_connection:
+        timeout: "{{ idm_ssh_timeout | default(300) }}"
+        delay: 5
+        sleep: 5
+
+    - name: Gather facts now the guest is reachable
+      ansible.builtin.setup:
+
+    - name: Register the guest with the Red Hat CDN
+      # The CIS image has no repositories until it is registered, and the IdM
+      # packages come from AppStream.
+      ansible.builtin.include_role:
+        name: linux_register
+
+    - name: Set the hostname to the IdM FQDN
+      # Before the install: IdM issues its certificates to this name and it
+      # cannot change afterwards.
+      ansible.builtin.hostname:
+        name: "{{ idm_server_fqdn }}"
+
+    - name: Resolve the FQDN to the secondary address
+      # The installer checks that the hostname resolves to an address on this
+      # machine, and not to loopback, before IdM's own DNS exists.
+      ansible.builtin.lineinfile:
+        path: /etc/hosts
+        regexp: '\s{{ idm_server_fqdn | regex_escape }}(\s|$)'
+        line: "{{ idm_server_ip }} {{ idm_server_fqdn }} {{ idm_short_name }}"
+        mode: "0644"
+
+    - name: Install the IdM server
+      ansible.builtin.include_role:
+        name: redhat.rhel_idm.ipaserver
+      vars:
+        state: present
+        ipaadmin_password: "{{ idm_admin_password }}"
+        ipadm_password: "{{ idm_dm_password }}"
+        ipaserver_hostname: "{{ idm_server_fqdn }}"
+        ipaserver_domain: "{{ idm_domain }}"
+        ipaserver_realm: "{{ idm_realm }}"
+        ipaserver_ip_addresses:
+          - "{{ idm_server_ip }}"
+        ipaserver_setup_dns: true
+        # Forward everything else to whatever the pod network's DHCP handed
+        # out, which is the cluster DNS. That is how IdM resolves the internet.
+        ipaserver_auto_forwarders: true
+        ipaserver_auto_reverse: true
+        # The cluster DNS does not sign its answers.
+        ipaserver_no_dnssec_validation: true
+        ipaserver_setup_firewalld: true
+
+    - name: Ask IdM itself whether it is up
+      # A green role is not proof. Authenticate as admin and ping the API,
+      # then ask IdM's DNS for the server's own forward and reverse records.
+      # The password goes in on stdin, never on a command line.
+      ansible.builtin.shell: |
+        set -o pipefail
+        kinit admin >/dev/null
+        ipa ping
+        echo "forward: $(dig +short @{{ idm_server_ip }} {{ idm_server_fqdn }})"
+        echo "reverse: $(dig +short @{{ idm_server_ip }} -x {{ idm_server_ip }})"
+        kdestroy
+      args:
+        stdin: "{{ idm_admin_password }}"
+        executable: /bin/bash
+      register: idm_check
+      changed_when: false
+      no_log: true
+
+    - name: Fail unless IdM answered for itself
+      ansible.builtin.assert:
+        that:
+          - "'IPA server version' in idm_check.stdout"
+          - "('forward: ' ~ idm_server_ip) in idm_check.stdout"
+          - "('reverse: ' ~ idm_server_fqdn ~ '.') in idm_check.stdout"
+        fail_msg: >-
+          IdM installed but did not answer as expected. rc={{ idm_check.rc }};
+          output: {{ idm_check.stdout_lines | default([]) }}
+          {{ idm_check.stderr_lines | default([]) }}
+        success_msg: "{{ idm_check.stdout_lines }}"

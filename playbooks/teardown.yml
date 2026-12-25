@@ -71,7 +71,13 @@
     provision_aap_inventory: "{{ provision_inventory | default('Sales Demo VMs') }}"
     # The same two groups provision_vm.yml registers into.
     provision_windows_group: windemo
-    provision_linux_group: linuxweb
+    # IdM SERVERS GET THEIR OWN GROUP (#990). linuxweb is the WEB group in
+    # practice: linux_compliance_scan.yml and remediate_selinux.yml run against
+    # all of it, configure_linux_vm.yml defaults to it, and group_vars/f5 makes
+    # every member an F5 pool member. An IdM server in there would get the demo
+    # httpd config on top of its own web UI and join a load-balancer pool.
+    # Templated on the role, so teardown deregisters from the same group.
+    provision_linux_group: "{{ 'idmservers' if provision_vm_role == 'idm' else 'linuxweb' }}"
 
     # How long to wait for other jobs on that inventory before giving up on
     # deregistering (#616). The VMs are already destroyed by then.

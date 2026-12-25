@@ -445,6 +445,20 @@ Automation Orchestrator, and to AAP Lightspeed.
   The exception is `firewall=true` (#979): the web server then has no public
   address, and everything to and from it passes the Palo Alto firewall. The
   firewall's admin page opens only to AAP and `firewall_admin_from`.
+- **`terraform/ocpvirt` can give a VM a second NIC with a fixed address**
+  (#990), for IdM and the guests that join it. `secondary_network` names a
+  Secondary layer-2 UserDefinedNetwork with IPAM disabled, which
+  `ensure_shared_objects.yml` creates only on runs that ask for it and teardown
+  never removes. `secondary_ips` gives one CIDR address per VM, and each
+  address also fixes both of the VM's MACs, because the guest tells its NICs
+  apart by MAC. **Both empty must render byte-identically to a build without
+  the feature**, so existing VMs show no diff. That was verified by applying
+  with the old code and planning with the new; keep it true when you touch the
+  VM manifests or the sysprep Secret.
+- **`vm_role=idm` registers into the AAP group `idmservers`, never
+  `linuxweb`** (#990). `linuxweb` is the web group in practice: compliance
+  scans and SELinux remediation run against all of it, and `group_vars/f5`
+  makes every member a pool member.
 - **`terraform/azure` follows the AWS rules** (#246): state in the cluster, keyed
   `<env>-azure-<os>-<role>`, so tear Azure down before retiring an environment.
   It builds inside the resource group RHDP created, which is
