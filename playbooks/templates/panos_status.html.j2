@@ -1,0 +1,77 @@
+{# The status page behind the Palo Alto firewall (#982). Styled to match
+   roles/linux_configure/templates/index.html.j2, and like it, nothing is
+   fetched from outside: Apache serves the main page's own logos. #}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Server status — sales.demos</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 2.5rem 1.5rem;
+    font: 16px/1.6 "Red Hat Text", system-ui, -apple-system, sans-serif;
+    background: #f4f4f4; color: #151515;
+    display: flex; justify-content: center;
+  }
+  .wrap { width: 100%; max-width: 48rem; }
+  .logos {
+    background: #151515; border-radius: .4rem;
+    padding: 1.5rem; margin-bottom: 1rem;
+    display: flex; flex-wrap: wrap; gap: 2rem;
+    align-items: center; justify-content: center;
+  }
+  .logos img { height: 2.1rem; width: auto; max-width: 100%; }
+  h1 { margin: 0 0 1rem; font-size: 1.5rem; line-height: 1.35; font-weight: 700; }
+  .bar { height: 4px; background: #ee0000; border-radius: 2px; margin-bottom: 1.5rem; }
+  .host { margin: 0 0 1.25rem; font-size: 1.05rem; font-weight: 600; word-break: break-all; }
+  .host .dot {
+    display: inline-block; width: .6rem; height: .6rem; border-radius: 50%;
+    background: #3e8635; margin-right: .55rem; vertical-align: middle;
+  }
+  .card {
+    background: #fff; border: 1px solid #d2d2d2; border-radius: .4rem;
+    padding: 1.25rem 1.5rem; margin-bottom: 1rem;
+  }
+  table { width: 100%; border-collapse: collapse; }
+  td { padding: .5rem 0; border-bottom: 1px solid #ebebeb; vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  .k { width: 12rem; color: #6a6e73; }
+  .v { font-family: "Red Hat Mono", ui-monospace, SFMono-Regular, monospace; word-break: break-all; }
+  footer { color: #6a6e73; font-size: .85rem; text-align: center; margin-top: 1.5rem; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #151515; color: #e0e0e0; }
+    .card { background: #1f1f1f; border-color: #3d3d3d; }
+    td { border-color: #3d3d3d; }
+    .k, footer { color: #a0a0a0; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="logos">
+    <img src="logos/rhel.svg" alt="Red Hat Enterprise Linux">
+    <img src="logos/aap.svg" alt="Red Hat Ansible Automation Platform">
+  </div>
+
+  <h1>Server status: OK</h1>
+  <div class="bar"></div>
+
+  <p class="host"><span class="dot"></span>{{ inventory_hostname }}</p>
+
+  <div class="card">
+    <table>
+      <tr><td class="k">Operating system</td><td class="v">{{ ansible_facts.distribution }} {{ ansible_facts.distribution_version }}</td></tr>
+      <tr><td class="k">Private address</td><td class="v">{{ ansible_facts.default_ipv4.address }}</td></tr>
+      <tr><td class="k">Firewall</td><td class="v">Palo Alto VM-Series</td></tr>
+      <tr><td class="k">Why you can see this</td><td class="v">A firewall rule allows port 8080</td></tr>
+    </table>
+  </div>
+
+  <footer>Firewall rules managed by Red Hat Ansible Automation Platform</footer>
+</div>
+</body>
+</html>

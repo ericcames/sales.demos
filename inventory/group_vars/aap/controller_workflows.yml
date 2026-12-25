@@ -1219,11 +1219,21 @@ controller_workflows_all:
               name: "IT Service Automation"
           related:
             success_nodes:
+              - identifier: status_page
+
+        - identifier: status_page
+          unified_job_template:
+            name: "Palo Alto Day 1 - 4 Status Page"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
               - identifier: app_rule
 
         - identifier: app_rule
           unified_job_template:
-            name: "Palo Alto Day 1 - 4 App Rule"
+            name: "Palo Alto Day 1 - 5 App Rule"
             type: job_template
             organization:
               name: "IT Service Automation"
@@ -1233,7 +1243,97 @@ controller_workflows_all:
 
         - identifier: check
           unified_job_template:
-            name: "Palo Alto Day 1 - 5 Check"
+            name: "Palo Alto Day 1 - 6 Check"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+
+  # -------------------------------------------------------------------
+  # PALO ALTO DAY 2 (#982) — a firewall change, from request to proof.
+  # The check fails when the access is already allowed, so nobody is asked to
+  # approve a change that is not needed.
+  # -------------------------------------------------------------------
+  - name: "Palo Alto Day 2 - 0 Firewall Change Request"
+    description: >-
+      Ask for access through the firewall. AAP checks whether a rule already
+      allows it, waits for an approval, adds one rule, and proves it works.
+    organization: "IT Service Automation"
+    labels:
+      - panos
+      - day-2
+    destroy_current_nodes: true
+    inventory: "Sales Demo VMs"
+    survey_enabled: true
+    survey_spec:
+      name: ""
+      description: "What access is needed, and why"
+      spec:
+        - question_name: Who needs access
+          question_description: "One IPv4 address, or any for everyone."
+          variable: access_from
+          type: text
+          required: true
+          default: any
+          min: 3
+          max: 15
+        - question_name: Port
+          question_description: >-
+            8080 is the server's status page. 80 is the web app, which is
+            usually open already.
+          variable: access_port
+          type: multiplechoice
+          required: true
+          default: "8080"
+          choices:
+            - "8080"
+            - "443"
+            - "80"
+        - question_name: Reason
+          question_description: "Kept on the firewall rule, for the next person who asks why it is there."
+          variable: access_reason
+          type: text
+          required: true
+          default: Monitoring team needs the status page
+          min: 5
+          max: 150
+
+    related:
+      workflow_nodes:
+        - identifier: check_request
+          unified_job_template:
+            name: "Palo Alto Day 2 - 1 Check Request"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: approve
+
+        - identifier: approve
+          unified_job_template:
+            name: "Firewall Change Approval"
+            type: workflow_approval
+            timeout: 3600
+            description: >-
+              No rule allows this access today. The check job's log shows who
+              is asking, for which port, and why. Approve to add one rule.
+          related:
+            success_nodes:
+              - identifier: add_rule
+
+        - identifier: add_rule
+          unified_job_template:
+            name: "Palo Alto Day 2 - 2 Add Rule"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: prove
+
+        - identifier: prove
+          unified_job_template:
+            name: "Palo Alto Day 2 - 3 Prove Access"
             type: job_template
             organization:
               name: "IT Service Automation"

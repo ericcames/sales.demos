@@ -1,0 +1,36 @@
+---
+# panos_access_check.yml — prove the new access works, and show what the rule
+# says. Changes nothing. Issue #982.
+
+- name: Palo Alto — prove the access works
+  hosts: panos
+  gather_facts: false
+
+  tasks:
+    - name: Ask the firewall again
+      ansible.builtin.include_tasks: tasks/panos_access_match.yml
+
+    - name: Stop if it is still blocked
+      ansible.builtin.assert:
+        that: access_allowed
+        fail_msg: "No rule lets {{ access_who }} reach port {{ access_port }}."
+        quiet: true
+
+    # Only when the rule is for everyone. Otherwise it does not cover this job.
+    - name: Open the page
+      when: access_from == 'any'
+      ansible.builtin.uri:
+        url: "{{ access_url }}"
+        timeout: 10
+        validate_certs: false
+      register: access_page
+      until: access_page is succeeded
+      retries: 6
+      delay: 5
+
+    - name: Say what was proven
+      ansible.builtin.debug:
+        msg:
+          - "The rule \"{{ access_match.rule.name }}\" allows {{ access_who }} to reach port {{ access_port }}."
+          - "On the rule: {{ access_match.rule.description }}"
+          - "{{ access_url ~ ' answered ' ~ access_page.status if access_from == 'any' else 'Not opened from here, because the rule only covers ' ~ access_from ~ '.' }}"
