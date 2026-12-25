@@ -98,7 +98,7 @@
     # a string answer to one. A string is accepted here and split.
     launch_hypervisors: >-
       {{ (hypervisors | default(['ocpvirt'], true)) if hypervisors | default([], true) is not string
-         else (hypervisors | regex_split('[,\\s]+') | select | list) }}
+         else (hypervisors | replace(',', ' ') | split) }}
     launch_size_tier: "{{ vm_size_tier | default('large') }}"
     launch_vm_role: "{{ vm_role | default('web') }}"
     launch_vm_count: "{{ vm_count | default(1) | int }}"

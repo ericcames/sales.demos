@@ -42,7 +42,7 @@
     # A comma-separated string works too, for a command line.
     provision_hypervisors: >-
       {{ (hypervisors | default([], true)) if hypervisors | default([], true) is not string
-         else (hypervisors | regex_split('[,\\s]+') | select | list) }}
+         else (hypervisors | replace(',', ' ') | split) }}
 
     # --- Common inputs, with the same defaults the Terraform modules declare
     provision_size_tier: "{{ vm_size_tier | default('small') }}"

@@ -24,7 +24,7 @@
   vars:
     summary_picked: >-
       {{ (hypervisors | default([], true)) if hypervisors | default([], true) is not string
-         else (hypervisors | regex_split('[,\\s]+') | select | list) }}
+         else (hypervisors | replace(',', ' ') | split) }}
     summary_names:
       ocpvirt: OpenShift Virtualization
       aws: AWS
