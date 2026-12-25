@@ -98,6 +98,18 @@
         fail_msg: "The LDAP certificate was not re-issued with {{ idm_ldap_alias }}: {{ idm_san.stdout_lines }}"
         success_msg: "{{ idm_san.stdout_lines | select('match', '^(status|dns) ') | list }}"
 
+    # The resubmit above issues a new LDAP certificate each time it runs, and
+    # IdM keeps the old one valid (#1020). Revoke whatever certmonger here no
+    # longer tracks -- for the server's name, that leaves LDAP, the web UI, the
+    # KDC and Dogtag's own certificate, all of which share it.
+    - name: Revoke the IdM server's superseded certificates
+      ansible.builtin.include_tasks: tasks/idm_revoke_superseded.yml
+      vars:
+        revoke_fqdn: "{{ idm_server_fqdn }}"
+        revoke_realm: "{{ idm_realm }}"
+        revoke_idm_host: "{{ inventory_hostname }}"
+        revoke_admin_password: "{{ idm_admin_password }}"
+
     - name: Mint this run's bind password
       ansible.builtin.set_fact:
         idm_bind_password: >-

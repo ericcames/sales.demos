@@ -1,0 +1,109 @@
+---
+# ===========================================================================
+# tasks/idm_revoke_superseded.yml — revoke the certificates a host no longer
+# uses (#1020).
+#
+# IdM keeps a certificate valid until it expires unless someone revokes it, so
+# every rebuild or resubmit leaves the previous one behind and the certificate
+# report fills with names that are not in service. This does what a CA
+# operator would: for one host's own name, it keeps every certificate that
+# host's certmonger is tracking and revokes the other valid certificates with
+# exactly that subject, reason 4 (superseded).
+#
+# WHY "WHAT CERTMONGER TRACKS" AND NOT "THE NEWEST". The IdM server holds
+# several certificates with the same subject at once -- LDAP, its web UI, the
+# KDC, Dogtag's own server certificate -- so "newest wins" would revoke three
+# that are in service. certmonger's request files name the exact serial each
+# tracked certificate has now (cert_serial=), across files and NSS databases.
+#
+# Two guards: nothing is revoked if certmonger on the host tracks nothing
+# (an unreadable answer must not mean "none are in use"), and only an exact
+# subject match is touched, never the CA or another host.
+#
+# Run from a play on the host that owns the name. Inputs:
+#   revoke_fqdn            the host's FQDN in IdM, e.g. web-lnx-1.idm.lab
+#   revoke_realm           the IdM realm, e.g. IDM.LAB
+#   revoke_idm_host        the inventory name of the IdM server
+#   revoke_admin_password  the IdM admin password
+# ===========================================================================
+
+- name: Read the serials certmonger tracks on {{ revoke_fqdn }}
+  ansible.builtin.shell: |
+    set -o pipefail
+    grep -h '^cert_serial=' /var/lib/certmonger/requests/* 2>/dev/null | cut -d= -f2 || true
+  args:
+    executable: /bin/bash
+  become: true
+  register: revoke_tracked
+  changed_when: false
+
+# Hex, as certmonger writes it (0C). IdM prints 0xC. Both are normalised to
+# upper case without a prefix or leading zeros before they are compared.
+- name: Normalise the tracked serials
+  ansible.builtin.set_fact:
+    revoke_keep: >-
+      {{ revoke_tracked.stdout_lines | map('trim') | select
+         | map('upper') | map('regex_replace', '^0+(?=.)', '') | list }}
+
+- name: Revoke the superseded certificates for {{ revoke_fqdn }}
+  when: revoke_keep | length > 0
+  ansible.builtin.shell: |
+    set -o pipefail
+    kinit admin >/dev/null
+    subject='CN={{ revoke_fqdn }},O={{ revoke_realm }}'
+    keep=' {{ revoke_keep | join(" ") }} '
+    ipa cert-find --subject='{{ revoke_fqdn }}' --status=VALID --sizelimit=0 --raw \
+      | awk -v want="$subject" '
+          /^  subject: /     { s = substr($0, index($0, ": ") + 2) }
+          /^  serial_number: / { n = $2 }
+          /^  serial_number_hex: / { h = toupper(substr($2, 3)); sub(/^0+/, "", h)
+                                     if (s == want) print n, h }'  \
+      > /tmp/revoke-candidates.$$
+    # THE SECOND GUARD. If not one valid certificate for this name is one that
+    # certmonger tracks, the two lists do not line up -- a format change, a
+    # wrong host -- and revoking "the rest" would revoke what is in service.
+    # Stop instead, and say so.
+    kept=0
+    while read -r dec hex; do
+      case "$keep" in *" $hex "*) kept=$((kept + 1)) ;; esac
+    done < /tmp/revoke-candidates.$$
+    if [ -s /tmp/revoke-candidates.$$ ] && [ "$kept" -eq 0 ]; then
+      echo "NONE-TRACKED"
+    else
+      while read -r dec hex; do
+        case "$keep" in
+          *" $hex "*) echo "KEPT $hex" ;;
+          *) ipa cert-revoke "$dec" --revocation-reason=4 >/dev/null && echo "REVOKED $hex" ;;
+        esac
+      done < /tmp/revoke-candidates.$$
+    fi
+    rm -f /tmp/revoke-candidates.$$
+    kdestroy
+  args:
+    stdin: "{{ revoke_admin_password }}"
+    executable: /bin/bash
+  delegate_to: "{{ revoke_idm_host }}"
+  become: true
+  register: revoke_result
+  changed_when: "'REVOKED' in revoke_result.stdout"
+  no_log: true
+
+- name: Stop if none of the valid certificates is one certmonger tracks
+  ansible.builtin.assert:
+    that:
+      - "'NONE-TRACKED' not in revoke_result.stdout | default('')"
+    fail_msg: >-
+      Not one valid certificate for {{ revoke_fqdn }} matches a serial that
+      certmonger on it tracks ({{ revoke_keep | join(', ') }}), so the lists do
+      not line up and nothing was revoked. Compare `getcert list` on the host
+      with `ipa cert-find --subject={{ revoke_fqdn }}` before going further.
+    quiet: true
+
+- name: Say what was revoked
+  ansible.builtin.debug:
+    msg: >-
+      {% if revoke_keep | length == 0 %}certmonger on {{ revoke_fqdn }} tracks no
+      certificates, so nothing was revoked.{% else %}{{ revoke_fqdn }}: kept
+      {{ revoke_result.stdout_lines | select('match', '^KEPT') | map('regex_replace', '^KEPT ', '0x') | join(', ') | default('none', true) }};
+      revoked as superseded
+      {{ revoke_result.stdout_lines | select('match', '^REVOKED') | map('regex_replace', '^REVOKED ', '0x') | join(', ') | default('none', true) }}.{% endif %}
