@@ -181,7 +181,15 @@
     # -------------------------------------------------------------------
     - name: Key the Terraform state by environment, OS and role
       ansible.builtin.set_fact:
-        ocpvirt_state_suffix: "{{ aap_env_name }}-{{ provision_os_type }}-{{ provision_vm_role }}"
+        # ocpvirt_state_key OVERRIDES THE WHOLE KEY, and only the identity
+        # playbooks set it (#996): provision_idm.yml and teardown_idm.yml today,
+        # the AD domain controller's later. Their `<env>-identity-<role>` is
+        # deliberately outside the `<env>-<os>-<role>` pattern the nightly
+        # all_roles sweep matches, which keeps identity servers off every
+        # schedule.
+        # Unset, the key is exactly what it always was.
+        ocpvirt_state_suffix: >-
+          {{ ocpvirt_state_key | default(aap_env_name ~ '-' ~ provision_os_type ~ '-' ~ provision_vm_role, true) }}
 
     # MIGRATED AND REMOVED (#301). A one-time block lived here that adopted the
     # legacy `tfstate-default-<env>` secret as `<env>-linux`, so the running VM

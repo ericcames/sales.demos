@@ -1,0 +1,27 @@
+---
+# Where the identity servers live, and how they are reached (#996): the Red
+# Hat IdM server now, the Active Directory domain controller with IdM plan
+# Phase 6. Both are infrastructure, not demo VMs: no schedule removes them. Not
+# credentials: the IdM passwords are env_secrets keys in the vault, read by
+# playbooks/group_vars/idmservers/main.yml. The domain and realm are there too,
+# because they are the IdM host's own settings; these are the infrastructure's.
+#
+# Read by provision_idm.yml and teardown_idm.yml, by
+# tasks/ensure_shared_objects.yml (the network's namespace selector), and by
+# provision_vm.yml (the memory budget counts this namespace too).
+
+# Their own namespace, so cleaning the demo namespace never touches IdM or AD.
+# teardown.yml refuses to run against it.
+identity_namespace: "sales-demos-identity-{{ aap_env_name }}"
+
+# The ClusterUserDefinedNetwork IdM, AD and enrolled guests share. The AD
+# domain controller will take 10.98.1.20 on it.
+identity_network: idm-net
+
+# The IdM server's fixed address on that network. DNS and Kerberos are served
+# here, so it must not change. 10.98.0.0/16 is the same block the AWS fallback
+# in the plan reserved, so the addresses read the same on either platform.
+idm_server_cidr: 10.98.1.10/24
+
+# medium (8 GiB): IdM with CA and DNS measured about 2.1 GiB in the #986 spike.
+idm_vm_size_tier: medium

@@ -1,0 +1,46 @@
+# The same output names as ../ocpvirt, so tasks/terraform_ocpvirt.yml,
+# tasks/register_hosts.yml and tasks/teardown_ocpvirt.yml read this root
+# unchanged (#996).
+
+output "os_type" {
+  value = "linux"
+}
+
+output "namespace" {
+  value = var.namespace
+}
+
+output "linux_inventory" {
+  description = "The IdM server, for AAP host registration."
+  # A STABLE AAP HOST NAME, the server's IdM FQDN. Demo VMs carry a per-build
+  # random id in theirs; this server is infrastructure, there is one per
+  # environment, and its IdM name is what people will recognise. The module's
+  # name would also end in a bare "." here, because the apps domain is "".
+  value = [
+    for h in module.vm.linux_inventory : merge(h, {
+      aap_host_name = "${h.vm_name}.${var.idm_domain}"
+      web_url       = null
+      cockpit_url   = null
+    })
+  ]
+}
+
+output "windows_inventory" {
+  value = []
+}
+
+output "web_urls" {
+  value = []
+}
+
+output "cockpit_urls" {
+  value = []
+}
+
+output "ssh_commands" {
+  value = module.vm.ssh_commands
+}
+
+output "memory_budget" {
+  value = module.vm.memory_budget
+}

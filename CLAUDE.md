@@ -447,9 +447,10 @@ Automation Orchestrator, and to AAP Lightspeed.
   firewall's admin page opens only to AAP and `firewall_admin_from`.
 - **`terraform/ocpvirt` can give a VM a second NIC with a fixed address**
   (#990), for IdM and the guests that join it. `secondary_network` names a
-  Secondary layer-2 UserDefinedNetwork with IPAM disabled, which
-  `ensure_shared_objects.yml` creates only on runs that ask for it and teardown
-  never removes. `secondary_ips` gives one CIDR address per VM, and each
+  Secondary layer-2 network with IPAM disabled. Since #996 it is a
+  ClusterUserDefinedNetwork selecting both the demo and identity namespaces, so
+  guests in one reach IdM in the other; `ensure_shared_objects.yml` creates it
+  only on runs that ask for it, and teardown never removes it. `secondary_ips` gives one CIDR address per VM, and each
   address also fixes both of the VM's MACs, because the guest tells its NICs
   apart by MAC. **Both empty must render byte-identically to a build without
   the feature**, so existing VMs show no diff. That was verified by applying
@@ -459,6 +460,18 @@ Automation Orchestrator, and to AAP Lightspeed.
   `linuxweb`** (#990). `linuxweb` is the web group in practice: compliance
   scans and SELinux remediation run against all of it, and `group_vars/f5`
   makes every member a pool member.
+- **Identity servers are infrastructure, never torn down on a schedule**
+  (#996). The IdM server, and the AD domain controller after it, are built by
+  `provision_idm.yml` from `terraform/identity`, in their own namespace
+  `sales-demos-identity-<env>`, under state keys `<env>-identity-<role>`. The
+  nightly `all_roles` sweep matches only `<env>-<os>-<role>`, so it cannot
+  reach them, and `teardown.yml` refuses the identity namespace outright. The
+  one removal path is `teardown_idm.yml -e idm_teardown_confirm=true`. **Never
+  put an identity teardown on a schedule, and never widen the sweep's pattern
+  to match these keys.** `terraform/identity` reuses `terraform/ocpvirt` as a
+  module and takes its inputs, so the shared provision and teardown tasks drive
+  it unchanged; `provision_vm.yml -e vm_role=idm` still works until this path
+  is proven through AAP.
 - **`terraform/azure` follows the AWS rules** (#246): state in the cluster, keyed
   `<env>-azure-<os>-<role>`, so tear Azure down before retiring an environment.
   It builds inside the resource group RHDP created, which is
