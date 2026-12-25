@@ -798,6 +798,17 @@ resource "kubernetes_service" "linux_web" {
       port        = 80
       target_port = 80
     }
+
+    # httpd's own TLS, with a certificate from IdM (#1018). Absent unless
+    # web_tls_ca is set, so an ordinary build's Service is unchanged.
+    dynamic "port" {
+      for_each = local.create_linux_web_tls_route ? [1] : []
+      content {
+        name        = "https"
+        port        = 443
+        target_port = 443
+      }
+    }
   }
 }
 
@@ -842,6 +853,57 @@ resource "kubernetes_manifest" "linux_web_route" {
       # rather than serving content over plaintext.
       tls = {
         termination                   = "edge"
+        insecureEdgeTerminationPolicy = "Redirect"
+      }
+      wildcardPolicy = "None"
+    }
+  }
+
+  depends_on = [
+    kubernetes_service.linux_web,
+  ]
+}
+
+# ---------------------------------------------------------------------------
+# The second web Route: reencrypt to httpd's IdM-issued certificate (#1018).
+#
+# The first Route above terminates at the router and talks plain HTTP to the
+# guest. This one connects to httpd on 443 over TLS and refuses (503) unless
+# httpd's certificate chains to web_tls_ca, the IdM CA. The browser still sees
+# the router's public certificate either way; what this URL proves is the leg
+# behind it. It answers 503 until Linux Day 1 - 6 Join IdM has had IdM issue
+# the certificate, which is why the Day 1 checks keep using the first Route.
+# ---------------------------------------------------------------------------
+
+resource "kubernetes_manifest" "linux_web_tls_route" {
+  count = local.create_linux_web_tls_route ? var.vm_count : 0
+
+  computed_fields = [
+    "metadata.annotations",
+    "metadata.labels",
+  ]
+
+  manifest = {
+    apiVersion = "route.openshift.io/v1"
+    kind       = "Route"
+    metadata = {
+      name      = "${local.web_svc_names[count.index]}-tls"
+      namespace = var.namespace
+      labels    = local.common_labels
+    }
+    spec = {
+      host = local.web_tls_route_hosts[count.index]
+      to = {
+        kind   = "Service"
+        name   = local.web_svc_names[count.index]
+        weight = 100
+      }
+      port = {
+        targetPort = "https"
+      }
+      tls = {
+        termination                   = "reencrypt"
+        destinationCACertificate      = var.web_tls_ca
         insecureEdgeTerminationPolicy = "Redirect"
       }
       wildcardPolicy = "None"

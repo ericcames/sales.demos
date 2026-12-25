@@ -1,0 +1,63 @@
+{# ==========================================================================
+   The certificate expiry report (#1018). Every valid certificate IdM has
+   issued, soonest expiry first, from playbooks/idm_cert_report.yml.
+
+   Styled like roles/demo_facts/templates/facts.html.j2, which sits beside it
+   on the same web server. Self-contained: no CDN, no webfonts, no images.
+   ========================================================================== #}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Certificates issued by IdM</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 2.5rem 1.5rem;
+    font: 16px/1.6 "Red Hat Text", system-ui, -apple-system, sans-serif;
+    background: #f4f4f4; color: #151515;
+    display: flex; justify-content: center;
+  }
+  @media (prefers-color-scheme: dark) {
+    body { background: #151515; color: #e0e0e0; }
+    .card { background: #1f1f1f !important; border-color: #3d3d3d !important; }
+    td, th { border-color: #3d3d3d !important; }
+    .muted { color: #a0a0a0 !important; }
+    h1 { color: #e0e0e0 !important; }
+  }
+  .wrap { width: 100%; max-width: 60rem; }
+  .card { background: #fff; border: 1px solid #d2d2d2; border-radius: 8px; padding: 1.5rem 2rem; }
+  h1 { margin: 0 0 .25rem; font-size: 1.6rem; color: #151515; }
+  .muted { color: #6a6e73; font-size: .9rem; }
+  table { width: 100%; border-collapse: collapse; margin-top: 1.25rem; font-size: .92rem; }
+  th, td { text-align: left; padding: .45rem .6rem; border-bottom: 1px solid #e0e0e0; vertical-align: top; }
+  th { font-weight: 600; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tr.warn td { color: #c9190b; font-weight: 600; }
+  .badge { display: inline-block; padding: 0 .5rem; border-radius: 1rem; background: #c9190b; color: #fff; font-size: .8rem; }
+</style>
+</head>
+<body>
+<div class="wrap"><div class="card">
+  <h1>Certificates issued by IdM</h1>
+  <div class="muted">
+    {{ report_certs | length }} valid certificates from the {{ hostvars[report_idm_host].idm_realm | default('IdM') }} certificate authority,
+    soonest expiry first.
+    {% set n = report_certs | selectattr('warn') | list | length %}
+    {% if n %}<span class="badge">{{ n }} expiring within {{ report_warn_days }} days</span>{% else %}None expire within {{ report_warn_days }} days.{% endif %}
+    certmonger renews the ones it tracks before they expire.
+    Generated {{ report_generated }}.
+  </div>
+  <table>
+    <thead><tr><th>Expires</th><th class="num">Days left</th><th>Subject</th><th>Serial</th></tr></thead>
+    <tbody>
+{% for c in report_certs %}
+      <tr{% if c.warn %} class="warn"{% endif %}><td>{{ c.expires }}</td><td class="num">{{ c.days }}</td><td>{{ c.subject | e }}</td><td>{{ c.serial | e }}</td></tr>
+{% endfor %}
+    </tbody>
+  </table>
+</div></div>
+</body>
+</html>

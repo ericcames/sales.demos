@@ -64,6 +64,14 @@
     # rather than vm_role: vm_role is also a survey variable, and in a workflow
     # the survey answer would override the host's own.
     enroll_role: "{{ enroll_vm_name | regex_replace('-.*$', '') }}"
+    # The name the cluster router uses for this web server: its web Service,
+    # <vm>-web.<namespace>.svc. The reencrypt Route (#1018) checks httpd's
+    # certificate against it, so the certificate carries it as well.
+    enroll_namespace: "{{ (ansible_host | default('')).split('.')[1] | default('') }}"
+    enroll_web_alias: "{{ enroll_vm_name }}-web.{{ enroll_namespace }}.svc"
+    # The reencrypt Route's URL (#1018), a host variable provision_vm.yml
+    # registers; empty when the VM has none.
+    enroll_tls_url: "{{ web_tls_url | default('', true) }}"
     enroll_hostgroup: "{{ (idm_guest_hostgroups | default({'web': 'webservers'})).get(enroll_role, '') }}"
 
     # What the checks expect, from idm_objects.yml through the IdM host.
@@ -225,3 +233,145 @@
         fail_msg: "sudo for webops on {{ enroll_fqdn }} did not match idm_objects.yml: {{ enroll_sudo.stdout }}"
         success_msg: "webops may run only: {{ enroll_sudo.stdout_lines | select('search', 'httpd') | map('trim') | join('; ') }}"
       when: enroll_hostgroup == 'webservers'
+
+    # --- IdM as the certificate authority (#1018) -----------------------
+    # Web servers only. IdM issues httpd's HTTPS certificate and certmonger
+    # renews it; the second, reencrypt Route that terraform/ocpvirt builds for
+    # a Join IdM build connects to it and refuses anything IdM did not sign.
+    #
+    # IdM issues a name only to a principal that manages it, so the router's
+    # name for this server gets an IdM host and an HTTP service managed by the
+    # guest: the same pattern as the LDAP certificate in idm_link_aap.yml.
+    - name: Give the web server an IdM-issued certificate
+      when: enroll_hostgroup == 'webservers'
+      block:
+        - name: Create the HTTP service for the web server in IdM
+          redhat.rhel_idm.ipaservice:
+            ipaadmin_password: "{{ idm_admin_password | default(enroll_idm.idm_admin_password) }}"
+            name: "HTTP/{{ enroll_fqdn }}"
+          delegate_to: "{{ enroll_idm_host }}"
+          no_log: "{{ aap_configuration_secure_logging | default(true) }}"
+
+        - name: Register the router's name for it as an IdM host the guest manages
+          redhat.rhel_idm.ipahost:
+            ipaadmin_password: "{{ idm_admin_password | default(enroll_idm.idm_admin_password) }}"
+            name: "{{ enroll_web_alias }}"
+            description: "In-cluster name of {{ enroll_fqdn }}'s web Service"
+            force: true
+            managedby_host: ["{{ enroll_fqdn }}"]
+          delegate_to: "{{ enroll_idm_host }}"
+          no_log: "{{ aap_configuration_secure_logging | default(true) }}"
+
+        - name: Create its HTTP service, managed by the guest
+          redhat.rhel_idm.ipaservice:
+            ipaadmin_password: "{{ idm_admin_password | default(enroll_idm.idm_admin_password) }}"
+            name: "HTTP/{{ enroll_web_alias }}"
+            force: true
+            host: ["{{ enroll_fqdn }}"]
+          delegate_to: "{{ enroll_idm_host }}"
+          no_log: "{{ aap_configuration_secure_logging | default(true) }}"
+
+        - name: Install mod_ssl
+          ansible.builtin.dnf:
+            name: mod_ssl
+            state: present
+
+        # Certified role, IdM as the CA. certmonger keeps tracking the
+        # certificate, renews it before it expires, and reloads httpd after.
+        - name: Request the certificate from IdM through certmonger
+          ansible.builtin.include_role:
+            name: redhat.rhel_system_roles.certificate
+          vars:
+            certificate_requests:
+              - name: httpd-idm
+                dns: ["{{ enroll_fqdn }}", "{{ enroll_web_alias }}"]
+                principal: "HTTP/{{ enroll_fqdn }}@{{ enroll_idm.idm_realm }}"
+                ca: ipa
+                # STATED, NOT LEFT TO THE DEFAULT (#1018). The role decides
+                # whether to re-issue by comparing this request with the one
+                # certmonger holds, and the held one records its 2048-bit key.
+                # Left unset, the two never match and every run asks IdM for a
+                # new certificate.
+                key_size: 2048
+                run_after: systemctl reload httpd
+
+        - name: Point mod_ssl at the IdM certificate
+          ansible.builtin.lineinfile:
+            path: /etc/httpd/conf.d/ssl.conf
+            regexp: "^\\s*{{ item.key }}\\s"
+            line: "{{ item.key }} {{ item.value }}"
+          loop:
+            - {key: SSLCertificateFile, value: /etc/pki/tls/certs/httpd-idm.crt}
+            - {key: SSLCertificateKeyFile, value: /etc/pki/tls/private/httpd-idm.key}
+          register: enroll_sslconf
+
+        - name: Open the firewall for HTTPS
+          ansible.posix.firewalld:
+            service: https
+            permanent: true
+            immediate: true
+            state: enabled
+
+        - name: Reload httpd onto the certificate
+          ansible.builtin.systemd_service:
+            name: httpd
+            state: reloaded
+          when: enroll_sslconf is changed
+
+        # --- Ask the guest, then the router ---------------------------
+        - name: Ask certmonger about the certificate
+          ansible.builtin.command:
+            argv: [getcert, list, -f, /etc/pki/tls/certs/httpd-idm.crt]
+          register: enroll_getcert
+          changed_when: false
+
+        - name: Ask httpd for its certificate and check it against the IdM CA
+          ansible.builtin.shell: |
+            set -o pipefail
+            openssl s_client -connect localhost:443 -servername {{ enroll_fqdn }} \
+              -CAfile /etc/ipa/ca.crt -verify_hostname {{ enroll_web_alias }} </dev/null 2>/dev/null \
+              | grep -E '^ *Verify return code'
+          args:
+            executable: /bin/bash
+          register: enroll_tls
+          changed_when: false
+          failed_when: false
+
+        - name: Assert IdM issued it, certmonger tracks it and httpd serves it
+          ansible.builtin.assert:
+            that:
+              - "enroll_getcert.stdout is search('status: MONITORING')"
+              - "enroll_getcert.stdout is search('issuer: CN=Certificate Authority,O=' ~ enroll_idm.idm_realm)"
+              - "enroll_tls.stdout is search('Verify return code: 0 [(]ok[)]')"
+            fail_msg: >-
+              The IdM certificate is not in place on {{ enroll_fqdn }}.
+              certmonger: {{ enroll_getcert.stdout_lines | select('search', 'status|issuer|expires') | map('trim') | join('; ') }}.
+              httpd on 443: {{ enroll_tls.stdout | default('no answer', true) }}.
+            success_msg: >-
+              httpd on {{ enroll_fqdn }} serves a certificate IdM issued for
+              {{ enroll_fqdn }} and {{ enroll_web_alias }}; certmonger renews it
+              ({{ enroll_getcert.stdout_lines | select('search', 'expires:') | map('trim') | first | default('') }}).
+
+        # The router only answers this URL if httpd's certificate chains to the
+        # IdM CA it was given, so a 200 here is the proof the browser cannot
+        # show. Asked from where the job runs; the router can take a few
+        # seconds to pick up a new backend.
+        - name: Open the reencrypt URL the way a visitor does
+          ansible.builtin.uri:
+            url: "{{ enroll_tls_url }}"
+            validate_certs: false
+            status_code: 200
+          delegate_to: localhost
+          become: false
+          vars:
+            ansible_python_interpreter: "{{ ansible_playbook_python }}"
+          register: enroll_tls_url
+          until: enroll_tls_url.status == 200
+          retries: 12
+          delay: 5
+          when: enroll_tls_url | length > 0
+
+# The certificate report, so a fresh build has certificates.html. It ends at
+# once when Join IdM was not asked for, like the play above.
+- name: Report the certificates IdM has issued
+  ansible.builtin.import_playbook: idm_cert_report.yml

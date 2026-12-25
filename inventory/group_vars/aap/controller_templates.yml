@@ -442,6 +442,42 @@ controller_templates_all:
     extra_vars:
       idm_enroll: true
 
+  # IdM as the certificate authority (#1018). Every valid certificate IdM has
+  # issued, soonest expiry first, printed here and published as
+  # certificates.html on each joined web server. Linux Day 1 - 6 Join IdM ends
+  # with the same report. Runs on linuxweb and reaches IdM by delegation.
+  - name: "IdM Day 2 - Certificate Report"
+    description: "List every certificate IdM has issued and when it expires, flag the ones expiring soon, and publish certificates.html on the joined web servers."
+    labels:
+      - linux
+      - day-2
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Sales Demo VMs"
+    project: "Sales Demos"
+    playbook: playbooks/idm_cert_report.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    credentials:
+      - "Sales Demos - Linux Machine"
+      - "Sales Demos - Vault"
+      - "Sales Demos - Env Secrets"
+      - "Sales Demos - IdM"
+    limit: linuxweb
+    ask_limit_on_launch: true
+    survey_enabled: true
+    survey_spec:
+      name: ""
+      description: ""
+      spec:
+        - question_name: Warn this many days before expiry
+          question_description: Certificates expiring within this many days are flagged.
+          variable: idm_cert_warn_days
+          type: integer
+          required: true
+          default: 30
+          min: 1
+          max: 3650
+
   # ---------------------------------------------------------------------
   # CIS compliance scan (#202). Runs OpenSCAP with the CIS Level 1 Server
   # profile against the demo VMs and publishes an HTML report at

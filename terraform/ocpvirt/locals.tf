@@ -138,6 +138,13 @@ locals {
   web_route_hosts = [for s in local.web_svc_names : "${s}-${var.namespace}.${var.openshift_apps_domain}"]
   web_urls        = [for h in local.web_route_hosts : "https://${h}"]
 
+  # THE SECOND, REENCRYPT ROUTE (#1018). Only for Linux, only when the web
+  # servers have their own CA-issued certificates (IdM's), and only then:
+  # with web_tls_ca empty nothing below creates anything.
+  create_linux_web_tls_route = local.create_linux_web_route && var.web_tls_ca != ""
+  web_tls_route_hosts        = [for s in local.web_svc_names : "${s}-tls-${var.namespace}.${var.openshift_apps_domain}"]
+  web_tls_urls               = [for h in local.web_tls_route_hosts : "https://${h}"]
+
   # virtctl SSH commands, one per VM. Defined here rather than inline in
   # outputs.tf because BOTH the per-VM inventory entry and the top-level
   # ssh_commands output need them, and two copies of a command line is how they

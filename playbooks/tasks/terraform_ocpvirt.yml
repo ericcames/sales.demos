@@ -285,6 +285,37 @@
           terraform init exited {{ tf_init_result.rc }}:
           {{ tf_init_result.stderr | default(tf_init_result.stdout) | default('no output') }}
 
+    # THE IdM CA, FOR THE SECOND WEB ROUTE (#1018). A guest that joins IdM
+    # gets an IdM-issued httpd certificate, and terraform/ocpvirt adds a
+    # reencrypt Route that checks it against this CA. configure_idm_server.yml
+    # publishes the CA into the idm-ca ConfigMap beside the IdM web UI proxy
+    # (#998); an IdM without it is refused here, before anything is built.
+    - name: Read the IdM CA for the reencrypt Route
+      when: provision_idm_enroll | default(false) | bool
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: ConfigMap
+        namespace: "{{ identity_namespace | default('sales-demos-identity-' ~ aap_env_name, true) }}"
+        name: idm-ca
+      environment:
+        K8S_AUTH_HOST: "{{ ocpvirt_api_url }}"
+        K8S_AUTH_API_KEY: "{{ ocpvirt_api_token }}"
+        K8S_AUTH_VERIFY_SSL: "{{ openshift_validate_certs | default(false) | bool }}"
+      register: ocpvirt_idm_ca
+
+    - name: Assert the IdM CA is published
+      when: provision_idm_enroll | default(false) | bool
+      ansible.builtin.assert:
+        that:
+          - ocpvirt_idm_ca.resources | length == 1
+          - ocpvirt_idm_ca.resources[0].data['ca.crt'] | default('') is search('BEGIN CERTIFICATE')
+        fail_msg: >-
+          Join IdM needs the IdM CA in the idm-ca ConfigMap of
+          {{ identity_namespace | default('sales-demos-identity-' ~ aap_env_name, true) }},
+          and it is not there. Build IdM with "IdM Day 1 - 0 Workflow" first;
+          its configure step publishes the CA.
+        quiet: true
+
     - name: Apply Terraform (create or converge the VMs)
       ansible.builtin.command:
         argv:
@@ -309,6 +340,9 @@
           # renders exactly as it did before the feature existed.
           - "-var=secondary_network={{ provision_secondary_network | default('') }}"
           - "-var=secondary_ips={{ provision_secondary_ips | default([]) | to_json }}"
+          # The IdM CA for the second, reencrypt web Route (#1018). Empty unless
+          # this build joins IdM, and then nothing about the Route changes.
+          - "-var=web_tls_ca={{ ocpvirt_idm_ca.resources[0].data['ca.crt'] if provision_idm_enroll | default(false) | bool else '' }}"
         chdir: "{{ ocpvirt_terraform_dir }}"
       environment:
         TF_VAR_openshift_api_url: "{{ ocpvirt_api_url }}"
