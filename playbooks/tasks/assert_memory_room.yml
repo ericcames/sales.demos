@@ -1,0 +1,41 @@
+---
+# ===========================================================================
+# tasks/assert_memory_room.yml — refuse a build the cluster cannot hold, before
+# Terraform starts (#301, #1033). Called by provision_vm.yml, provision_idm.yml
+# and provision_ad.yml.
+#
+#   room_tier   small | medium | large, or a legacy alias
+#   room_count  how many VMs
+#   room_names  their names, so a rerun does not count its own VMs against itself
+#   room_what   what is being built, for the message
+#
+# Sets memory_room_gb, which terraform_ocpvirt.yml passes to Terraform's own
+# guard, so both decide on the same number.
+#
+# PRINTED ON SUCCESS TOO (#334): a guard that never shows its working cannot be
+# caught being wrong.
+# ===========================================================================
+
+- name: Measure the room on this cluster
+  ansible.builtin.include_tasks: measure_memory.yml
+  vars:
+    memory_exclude: "{{ room_names }}"
+
+- name: "Assert the cluster has room for {{ room_what }}"
+  vars:
+    _need_gb: "{{ (memory_need_gb[room_tier] * (room_count | int)) | round(1) }}"
+    _others: "{{ memory_vms | rejectattr('name', 'in', room_names) | map(attribute='name') | list + memory_stopped }}"
+  ansible.builtin.assert:
+    that:
+      - _need_gb | float <= memory_room_gb | float
+    fail_msg: >-
+      Not enough memory on {{ aap_env_name }} for {{ room_what }}:
+      {{ room_count }} x {{ room_tier }} needs {{ _need_gb }} GiB and there is
+      room for {{ memory_room_gb }} GiB. Other VMs here:
+      {{ _others | join(', ') | default('none', true) }}. Pick a smaller size,
+      build fewer, build on AWS or Azure, or tear down a VM you no longer need
+      (not the identity servers).
+    success_msg: >-
+      There is room for {{ room_what }}: {{ room_count }} x {{ room_tier }}
+      needs {{ _need_gb }} GiB of {{ memory_room_gb }} GiB. Other VMs here:
+      {{ _others | join(', ') | default('none', true) }}.

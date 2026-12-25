@@ -1,6 +1,6 @@
 ---
 name: sales-demos-probe-env
-description: "Measure what a cluster actually has — allocatable, what is already requested, what is genuinely free — and emit a recommended available_memory_gb instead of trusting a hardcoded one. Strictly read-only, so it is safe mid-demo. Runs playbooks/probe_env.yml. TRIGGER when: the user asks how much room a cluster has, whether an add-on or another VM will fit, why Terraform refuses a tier, or has moved to a new or resized RHDP environment and the memory budget may be stale. SKIP: if the user is asking whether a VM build would be fast — that is sales-demos-verify-env — or if OpenShift Virtualization is not installed at all, which is sales-demos-setup."
+description: "Measure what a cluster actually has — allocatable, what is already requested, what is genuinely free — and how many more VMs fit beside the identity servers. Strictly read-only, so it is safe mid-demo. Runs playbooks/probe_env.yml. TRIGGER when: the user asks how much room a cluster has, whether an add-on or another VM will fit, why Terraform refuses a tier, or has moved to a new or resized RHDP environment and the memory budget may be stale. SKIP: if the user is asking whether a VM build would be fast — that is sales-demos-verify-env — or if OpenShift Virtualization is not installed at all, which is sales-demos-setup."
 ---
 
 # sales-demos-probe-env
@@ -15,20 +15,13 @@ needs to ask whether another VM will fit.
 Answers one question: **what does this cluster actually have, and what will fit
 on it?**
 
-## Why this exists
+## What it is for
 
-`terraform/ocpvirt/variables.tf` carried `available_memory_gb = 14` as a
-hardcoded guess. It was measured once, on a smaller cluster, and then outlived
-it — sandbox now has roughly **five times** that free.
-
-Nothing reported the drift, and nothing could have. The budget guard in
-`locals.tf` fails *closed*: an under-provisioned figure does not error, it
-quietly refuses tiers the cluster could run easily. A demo gets smaller and
-nobody learns why.
-
-The next RHDP environment will differ again. A hardcoded number is exactly what
-produced the stale one, so this is re-runnable rather than a paragraph in an
-issue (#100).
+Every OpenShift build measures the room for itself and refuses what does not fit
+(#1033), with the same `playbooks/tasks/measure_memory.yml` this playbook uses.
+So nothing here needs copying into a file. Run it to see the answer before you
+plan a demo: how many small, medium and large VMs fit now, and how many would
+with every demo VM torn down.
 
 ## It is strictly read-only
 
@@ -80,10 +73,10 @@ disagree with `oc describe node`:
   --vault-id sales.demos@~/secrets/.vault_pass_sales_demos
 ```
 
-Raise or lower the headroom it withholds from the recommendation:
+Raise or lower the memory it keeps for the platform:
 
 ```bash
-  -e probe_safety_margin_gb=4
+  -e memory_safety_margin_gb=4
 ```
 
 The margin exists because a budget that consumes every free byte schedules a VM
@@ -101,10 +94,9 @@ utilities/run-in-ee.sh playbooks/probe_env.yml \
 
 ## Reading the result
 
-- **`RECOMMENDED available_memory_gb = <n>`** — compare against the default in
-  `terraform/ocpvirt/variables.tf`. If it differs materially, that variable is
-  stale. Changing it is a behaviour change (it changes which tiers `plan`
-  accepts), so it ships as its own PR, not silently.
+- **`ROOM FOR VMs`** — `Fits now` is what a build is checked against. `With no
+  demo VMs` is the most this cluster holds beside IdM and AD. The small, medium
+  and large counts are alternatives, not a sum.
 - **`FITS — with room to spare`** — the candidate add-ons in
   `inventory/group_vars/aap/probe_workloads.yml` all fit. **Those are estimates**;
   each carries a `source:` saying so. Replace them with measurements as add-ons

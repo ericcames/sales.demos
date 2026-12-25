@@ -1,0 +1,124 @@
+---
+# ===========================================================================
+# tasks/measure_memory.yml — how much room this cluster has for VMs, right now
+# (#1033).
+#
+#   memory_exclude  optional LIST of VM names this run is about to build or
+#                   converge. What they hold already counts as room, so a rerun
+#                   against a standing VM is not refused.
+#   memory_safety_margin_gb  optional, 8. The node must keep running OpenShift
+#                   itself, with room to restart a control-plane pod.
+#
+#   sets: memory_alloc_gb     allocatable on the nodes
+#         memory_req_gb       requested by every scheduled pod
+#         memory_vms          running VMs: [{name, namespace, gb}]
+#         memory_stopped_gb   guest memory of sales-demos VMs with no running pod
+#         memory_stopped      their names
+#         memory_room_gb      what this run may use, overhead included
+#         memory_need_gb      {tier: GiB one VM of it needs, overhead included}
+#
+# WHY IT IS MEASURED AND NOT CONFIGURED. available_memory_gb was a number in a
+# file. A new environment started on the committed one, and it moved whenever
+# setup gained a component: 67 was committed where 52 was true, enough to admit
+# a VM that could never be scheduled. The cluster is the only thing that knows,
+# and it is one API call away on every build.
+#
+# REQUESTS, THE WAY THE SCHEDULER COUNTS THEM, or the answer disagrees with
+# `oc describe node`:
+#   1. A pod reserves max(sum(containers), max(initContainers)).
+#   2. Only a pod with spec.nodeName holds anything.
+#
+# A STOPPED VM IS COUNTED, because it has no pod but takes its memory back when
+# it starts.
+#
+# Each kubernetes.core task carries its own environment (#391); see
+# sum_demo_vm_memory.yml for what happened when one did not.
+# ===========================================================================
+
+- name: Read the nodes
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Node
+  environment: &k8s_env
+    K8S_AUTH_HOST: "{{ openshift_api_url }}"
+    K8S_AUTH_API_KEY: "{{ openshift_api_token }}"
+    K8S_AUTH_VERIFY_SSL: "{{ openshift_validate_certs | default(false) | bool }}"
+  register: memory_nodes
+
+- name: Read the pods that hold reservations
+  # Succeeded and Failed pods keep their spec but reserve nothing.
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Pod
+    field_selectors:
+      - status.phase!=Succeeded
+      - status.phase!=Failed
+  environment: *k8s_env
+  register: memory_pods
+
+- name: Fail rather than decide on a measurement that did not happen
+  ansible.builtin.assert:
+    that:
+      - memory_nodes.resources | default([]) | length > 0
+      - memory_pods.resources | default([]) | length > 0
+    fail_msg: >-
+      Could not read the cluster's nodes and pods, so there is no telling
+      whether a VM fits. Nodes: {{ memory_nodes.msg | default('none returned') }}
+      Pods: {{ memory_pods.msg | default('none returned') }}
+    quiet: true
+
+- name: Add up what the nodes have and what is requested
+  ansible.builtin.set_fact:
+    _memory_measured: >-
+      {%- set units = {'Ki': 1024, 'Mi': 1048576, 'Gi': 1073741824, 'Ti': 1099511627776,
+                       'k': 1000, 'K': 1000, 'M': 1000000, 'G': 1000000000, 'T': 1000000000000,
+                       'm': 0.001} -%}
+      {%- macro size(q) -%}
+      {{ (q | string | regex_replace('[^0-9.]', '') | float) * units.get(q | string | regex_replace('^[0-9.]+', ''), 1) }}
+      {%- endmacro -%}
+      {%- set ns = namespace(alloc=0.0, req=0.0, vms=[]) -%}
+      {%- for n in memory_nodes.resources -%}
+      {%- set ns.alloc = ns.alloc + (size(n.status.allocatable.memory | default('0')) | float) -%}
+      {%- endfor -%}
+      {%- for p in memory_pods.resources if p.spec.nodeName is defined -%}
+      {%- set pod = namespace(sum=0.0, init=0.0) -%}
+      {%- for c in p.spec.containers | default([]) -%}
+      {%- set pod.sum = pod.sum + (size(((c.resources | default({})).requests | default({})).memory | default('0')) | float) -%}
+      {%- endfor -%}
+      {%- for c in p.spec.initContainers | default([], true) -%}
+      {%- set pod.init = [pod.init, size(((c.resources | default({})).requests | default({})).memory | default('0')) | float] | max -%}
+      {%- endfor -%}
+      {%- set held = [pod.sum, pod.init] | max -%}
+      {%- set ns.req = ns.req + held -%}
+      {%- set vm = (p.metadata.labels | default({}, true)).get('vm.kubevirt.io/name', '') -%}
+      {%- if vm -%}
+      {%- set ns.vms = ns.vms + [{'name': vm, 'namespace': p.metadata.namespace, 'gb': (held / 1073741824) | round(2)}] -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ {'alloc': (ns.alloc / 1073741824) | round(2), 'req': (ns.req / 1073741824) | round(2), 'vms': ns.vms} }}
+
+- name: Count the VMs that are stopped
+  ansible.builtin.include_tasks: sum_demo_vm_memory.yml
+  vars:
+    demo_vm_exclude: "{{ (memory_exclude | default([], true)) + (_memory_measured.vms | map(attribute='name') | list) }}"
+
+- name: Work out the room for VMs
+  vars:
+    _own_gb: "{{ _memory_measured.vms | selectattr('name', 'in', memory_exclude | default([], true)) | map(attribute='gb') | sum }}"
+  ansible.builtin.set_fact:
+    memory_alloc_gb: "{{ _memory_measured.alloc }}"
+    memory_req_gb: "{{ _memory_measured.req }}"
+    memory_vms: "{{ _memory_measured.vms }}"
+    memory_stopped_gb: "{{ demo_vm_total_gb }}"
+    memory_stopped: "{{ demo_vm_counted }}"
+    memory_room_gb: >-
+      {{ [(_memory_measured.alloc | float) - (_memory_measured.req | float) + (_own_gb | float)
+          - (demo_vm_total_gb | float) - (memory_safety_margin_gb | default(8) | float), 0] | max | round(1, 'floor') }}
+    # From terraform/ocpvirt/tiers.yaml, plus its vm_memory_overhead_mb default.
+    memory_need_gb: >-
+      {%- set t = lookup('ansible.builtin.file', playbook_dir ~ '/../terraform/ocpvirt/tiers.yaml') | from_yaml -%}
+      {%- set ns = namespace(need={}) -%}
+      {%- for name in (t.tiers.keys() | list) + (t.aliases.keys() | list) -%}
+      {%- set ns.need = ns.need | combine({name: ((t.tiers[t.aliases.get(name, name)].memory_gb) + 350 / 1024) | round(2, 'ceil')}) -%}
+      {%- endfor -%}
+      {{ ns.need }}

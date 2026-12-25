@@ -333,9 +333,8 @@
           - "-var=linux_admin_username={{ linux_admin_username | default('cloud-user') }}"
           - "-var=windows_admin_username={{ windows_admin_username | default('demoadmin') }}"
           - "-var=openshift_apps_domain={{ openshift_apps_domain | default('') }}"
-          # Passed explicitly so the Terraform guard and the cluster-wide check
-          # in provision_vm.yml measure against the SAME number (#301).
-          - "-var=available_memory_gb={{ available_memory_gb }}"
+          # What assert_memory_room.yml measured, so both guards use one number.
+          - "-var=available_memory_gb={{ memory_room_gb }}"
           # Second NIC (#990). Both empty unless asked for, and then the VM
           # renders exactly as it did before the feature existed.
           - "-var=secondary_network={{ provision_secondary_network | default('') }}"

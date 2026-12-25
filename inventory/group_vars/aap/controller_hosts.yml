@@ -46,6 +46,5 @@ controller_hosts_all:
       openshift_apps_domain: "{{ openshift_apps_domain }}"
       quay_rhel9_image: "{{ quay_rhel9_image }}"
       quay_windows_image: "{{ quay_windows_image }}"
-      available_memory_gb: "{{ available_memory_gb }}"
       demo_ssh_public_key: "{{ demo_ssh_public_key }}"
       ocpvirt_namespace: "{{ ocpvirt_namespace }}"

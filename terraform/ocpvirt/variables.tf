@@ -148,32 +148,12 @@ variable "os_type" {
 # for a smaller or busier cluster.
 # ---------------------------------------------------------------------------
 
-# MEASURED, NOT GUESSED (#118). 67 is what playbooks/probe_env.yml emitted
-# against sandbox on 2026-09-03, cross-checked against the node's own
-# accounting: 124.68 GiB allocatable, 49.05 GiB already requested, 75.63 GiB
-# free, less an 8 GiB safety margin.
-#
-# The 14 it replaces was measured once on a smaller cluster and then outlived
-# it by roughly 5x. Nothing reported the drift and nothing could have — the
-# precondition in locals.tf fails CLOSED, so a stale figure does not error, it
-# silently refuses tiers this cluster runs easily. The demo gets smaller and
-# nobody learns why.
-#
-# THIS NUMBER IS ENVIRONMENT-SPECIFIC AND WILL GO STALE. Do not hand-adjust it;
-# re-run the probe. `sales-demos-probe-env` is read-only and safe mid-demo, and
-# it prints the recommendation beside whatever this default currently says.
-# Re-run it after installing any platform add-on — the candidates in
-# inventory/group_vars/aap/probe_workloads.yml come out of this budget.
-#
-# 67 -> 63 IS EXACTLY THAT HAPPENING (#141). Automation Orchestrator and its
-# CloudNativePG database now install on every build, and they take 1.91 vCPU /
-# 2.47 GiB of requests with them — measured by probe_env.yml either side of the
-# install, 50.30 -> 52.77 GiB requested. Overstating this budget is the
-# dangerous direction: the precondition in locals.tf fails CLOSED, so a figure
-# that is too small merely refuses tiers the cluster could run, while one that
-# is too large admits a plan that will not schedule.
+# THE PLAYBOOKS MEASURE THIS AND PASS IT IN (#1033): see
+# playbooks/tasks/measure_memory.yml. The default applies only to a terraform run
+# by hand, and is one old measurement of one cluster. Overstating it is the
+# dangerous direction: it admits a plan that will not schedule.
 variable "available_memory_gb" {
-  description = "Guest memory budget in GiB for this cluster. Measured by playbooks/probe_env.yml on sandbox 2026-09-03 with Automation Orchestrator installed; re-run sales-demos-probe-env rather than hand-adjusting (#118, #141)."
+  description = "Memory in GiB this run may use, VM overhead included. The playbooks measure it on every build (#1033); the default is for hand-runs only."
   type        = number
   default     = 63
 }

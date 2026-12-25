@@ -84,7 +84,7 @@
 #                                  available during setup.
 #  14. probe_env.yml               Measure the cluster now that everything is
 #                                  installed — CPU, memory, storage, and
-#                                  recommend available_memory_gb. Strictly
+#                                  how many more VMs fit. Strictly
 #                                  read-only (#100).
 #      prime_ee.yml                Then run that probe once THROUGH AAP, so AAP
 #                                  pulls the EE, and pin it with the keeper
@@ -159,7 +159,7 @@
 # monitoring storage needs fixing, install_cnv.yml when only a cluster needs
 # CNV, config.yml when only AAP objects changed, portal.yml when only the portal
 # needs redeploying, generate_env_urls.yml when URLs need refreshing,
-# probe_env.yml to re-measure available_memory_gb after adding or removing
+# probe_env.yml to see how many VMs fit after adding or removing
 # workloads, prepare_env.yml to re-check an environment that has been idle.
 #
 # EXPECT ROUGHLY 30-35 MINUTES: about 2 for the monitoring storage switch,
@@ -402,8 +402,8 @@
 
 - name: Phase 0 (14/15) — probe the environment
   # STRICTLY READ-ONLY. Measures CPU, memory and storage now that everything is
-  # installed (AO, portal, MCP server all running). The recommendation for
-  # available_memory_gb reflects the cluster's real capacity under full load,
+  # installed (AO, portal, MCP server all running). The number of VMs that fit
+  # reflects the cluster's real capacity under full load,
   # not an optimistic pre-install measurement (#100).
   ansible.builtin.import_playbook: probe_env.yml
 

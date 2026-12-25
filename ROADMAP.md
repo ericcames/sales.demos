@@ -168,7 +168,5 @@ accepted as aliases and resolve to the current specs.
 
 The real ceiling is enforced in code, not by this table:
 `terraform/ocpvirt/locals.tf` fails `plan` when a run exceeds
-`available_memory_gb` (measured — #118), so an over-budget request is caught
-before it schedules and sits Pending. The RHDP environments (`sandbox` and
-`demo`) currently use 63 GiB; the persistent `edge` environment uses a 50 GiB
-budget because the NUC has ~64 GiB RAM.
+what is free, so an over-budget request is caught before it schedules and sits
+Pending. The figure is measured on the cluster at every build (#1033).

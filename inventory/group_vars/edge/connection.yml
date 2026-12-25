@@ -40,8 +40,3 @@ openshift_apps_domain: "apps.edge.internal.ames.net"
 
 # Namespace the demo VMs are created in.
 ocpvirt_namespace: "sales-demos-edge"
-
-# --- Cluster memory budget -------------------------------------------------
-# The NUC has ~64 GB RAM. Measure with /sales-demos-probe-env before
-# adjusting.
-available_memory_gb: 50

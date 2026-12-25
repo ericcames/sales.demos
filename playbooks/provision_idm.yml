@@ -107,32 +107,13 @@
           Hat Ansible Automation Platform credential (it injects CONTROLLER_*).
         quiet: true
 
-    # THE SAME BUDGET AS provision_vm.yml, over the same two namespaces, so a
-    # demo build and an IdM build measure the node the same way.
-    - name: Ask the cluster what the existing VMs already request
-      ansible.builtin.include_tasks: tasks/sum_demo_vm_memory.yml
+    - name: Check the cluster has room for it
+      ansible.builtin.include_tasks: tasks/assert_memory_room.yml
       vars:
-        demo_vm_namespaces:
-          - "{{ ocpvirt_namespace | default('sales-demos-' ~ aap_env_name, true) }}"
-          - "{{ ocpvirt_namespace_resolved }}"
-        demo_vm_exclude: ["{{ idm_vm_name }}"]
-
-    - name: Assert the cluster has room for the IdM server
-      vars:
-        _tier_gb: "{{ {'small': 4, 'medium': 8, 'large': 16}[provision_size_tier] }}"
-      ansible.builtin.assert:
-        that:
-          - (demo_vm_total_gb | float) + (_tier_gb | float) <= (available_memory_gb | float)
-        fail_msg: >-
-          Not enough room on {{ aap_env_name }}. VMs already request
-          {{ demo_vm_total_gb }} GiB ({{ demo_vm_counted | join(', ') }}) and the
-          IdM server at tier {{ provision_size_tier }} wants {{ _tier_gb }} GiB
-          more, against available_memory_gb={{ available_memory_gb }}. Tear down
-          a demo VM first, or re-run /sales-demos-probe-env if this cluster
-          genuinely has more headroom.
-        success_msg: >-
-          Memory budget OK: {{ demo_vm_total_gb }} GiB held by other VMs +
-          {{ _tier_gb }} GiB for IdM, against {{ available_memory_gb }}.
+        room_tier: "{{ provision_size_tier }}"
+        room_count: 1
+        room_names: ["{{ idm_vm_name }}"]
+        room_what: the IdM server
 
     - name: Build the VM
       ansible.builtin.include_tasks: tasks/terraform_ocpvirt.yml

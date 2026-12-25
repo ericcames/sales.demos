@@ -76,11 +76,10 @@ Windows is floored at 60 GiB regardless of tier (`windows_min_disk_gb`).
 
 These are repo-owned `sd1.*` types; Red Hat's `u1.*` are left untouched.
 
-`available_memory_gb` defaults to **63**, measured by `probe_env.yml` on sandbox
-2026-09-03 with Automation Orchestrator installed (#118, #141). A precondition
-enforces that budget, so an over-budget request fails in `plan` rather than
-leaving a VM `Pending` while Terraform reports success. Re-run
-`sales-demos-probe-env` rather than hand-adjusting it.
+`available_memory_gb` is measured by the playbooks on every build and passed in
+(#1033). A precondition enforces it, so an over-budget request fails in `plan`
+rather than leaving a VM `Pending` while Terraform reports success. The default
+of 63 applies only when you run terraform by hand.
 
 ## Outputs
 

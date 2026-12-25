@@ -307,7 +307,7 @@ resource "terraform_data" "memory_budget" {
     precondition {
       condition = local.requested_memory_gb <= var.available_memory_gb
       error_message = format(
-        "os_type=%s role=%s at tier %s needs ~%.1f GiB (%d VM x %d GiB guest + %d MiB overhead) but available_memory_gb is %d. This checks THIS OS AND ROLE only — state is per OS since #301 and per role since #389, so neither the other OS nor another role is visible here, and provision_vm.yml does the cluster-wide check. Lower vm_count, pick a smaller tier, or raise available_memory_gb if this cluster has more headroom.",
+        "os_type=%s role=%s at tier %s needs ~%.1f GiB (%d VM x %d GiB guest + %d MiB overhead) but available_memory_gb is %.1f. This checks THIS OS AND ROLE only — state is per OS since #301 and per role since #389, so neither the other OS nor another role is visible here, and provision_vm.yml does the cluster-wide check. Lower vm_count, pick a smaller tier, or raise available_memory_gb if this cluster has more headroom.",
         var.os_type,
         var.vm_role,
         var.vm_size_tier,
