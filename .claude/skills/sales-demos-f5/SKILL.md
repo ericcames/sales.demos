@@ -63,6 +63,11 @@ Both servers should appear.
 
 ## Patch the servers with the app staying up
 
+A new build is ready to patch: each server has one update waiting, `openssl`. **Before
+showing it again, launch `F5 Day 2 - Prepare for Patching`**, or there is nothing
+to install. It updates both servers fully and puts `openssl` back a version. Do it
+before the meeting, because it can reboot both servers at once.
+
 Launch `F5 Day 2 - 0 Rolling Patching`, then approve it in AAP. One server at a
 time leaves the pool, gets every update, reboots if RHEL asks for it, and returns
 once it is healthy. Set `patch_reboot` to `always` to show a reboot regardless.
