@@ -466,6 +466,20 @@ controller_workflows_all:
           default: 1
           min: 1
           max: 2
+        - question_name: Join IdM
+          question_description: >-
+            Join the VMs to Red Hat IdM, so IdM users sign in with their own
+            accounts under the HBAC and sudo rules kept in git. Needs the
+            IdM server (IdM Day 1 - 0 Workflow), OpenShift, and a web, db or
+            app role. Decided at build time: yes gives each VM a fixed
+            address on the identity network.
+          variable: idm_enroll
+          type: multiplechoice
+          required: true
+          default: "no"
+          choices:
+            - "no"
+            - "yes"
 
     related:
       workflow_nodes:
@@ -534,6 +548,19 @@ controller_workflows_all:
         - identifier: check
           unified_job_template:
             name: "Linux Day 1 - 5 Check and Gather Facts"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: join_idm
+
+        # 6. Join IdM (#1012). Always in the chain, because a workflow cannot
+        #    skip a node on a survey answer; with Join IdM = no it ends in
+        #    seconds. Last, so a failed join leaves a working web server.
+        - identifier: join_idm
+          unified_job_template:
+            name: "Linux Day 1 - 6 Join IdM"
             type: job_template
             organization:
               name: "IT Service Automation"

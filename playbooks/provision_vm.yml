@@ -50,11 +50,32 @@
     # that join it. OCP Virt only. secondary_ips takes a list, or a
     # comma-separated string so an AAP survey text field can carry it. Both
     # empty (the default) builds exactly the VM it always did.
-    provision_secondary_network: "{{ secondary_network | default('', true) | trim }}"
+    #
+    # JOIN IdM (#1012) fills both in for you: identity_network, and one address
+    # per VM from the idm_guest_address_base table in group_vars/aap/
+    # identity.yml. The Linux Day 1 workflow's "Join IdM" question sets it;
+    # Linux Day 1 - 6 Join IdM then enrolls the guests.
+    provision_idm_enroll: "{{ idm_enroll | default(false) | bool }}"
+    provision_secondary_network: >-
+      {{ (identity_network | default('idm-net', true)) if provision_idm_enroll | bool
+         else (secondary_network | default('', true) | trim) }}
     provision_secondary_ips: >-
+      {%- if provision_idm_enroll | bool -%}
+      {%- set cidr = (idm_server_cidr | default('10.98.1.10/24', true)).split('/') -%}
+      {%- set net = cidr[0].split('.')[:3] | join('.') -%}
+      {%- set base = (idm_guest_address_base | default({})).get(provision_vm_role) -%}
+      {%- set ns = namespace(ips=[]) -%}
+      {%- if base is not none -%}
+      {%- for i in range(1, (provision_vm_count | int) + 1) -%}
+      {%- set ns.ips = ns.ips + [net ~ '.' ~ ((base | int) + i) ~ '/' ~ cidr[1]] -%}
+      {%- endfor -%}
+      {%- endif -%}
+      {{ ns.ips }}
+      {%- else -%}
       {{ (secondary_ips | default([], true)
           if secondary_ips | default([], true) is not string
           else secondary_ips.split(',')) | map('trim') | select | list }}
+      {%- endif -%}
 
     # THE NAME FORMULA, SECOND COPY. terraform/ocpvirt/locals.tf owns it; this
     # predicts the same names because the budget check below has to run BEFORE
@@ -175,6 +196,29 @@
           vm_count={{ provision_vm_count }}. name_suffix must be lowercase
           alphanumeric; vm_role must be 1-8 lowercase alphanumeric characters
           starting with a letter; vm_count must be 1 or 2.
+        quiet: true
+
+    - name: Assert this build can join IdM
+      # Refused here, before anything is built, rather than by node 6 after a
+      # VM already exists without the second NIC it needs (#1012).
+      when: provision_idm_enroll | bool
+      ansible.builtin.assert:
+        that:
+          - provision_hypervisor == 'ocpvirt'
+          - provision_os_type == 'linux'
+          - provision_name_suffix | length == 0
+          - provision_vm_role in (idm_guest_address_base | default({}))
+          - secondary_network | default('', true) | length == 0
+          - secondary_ips | default([], true) | length == 0
+        fail_msg: >-
+          Join IdM needs hypervisor=ocpvirt (only OpenShift guests reach
+          {{ provision_secondary_network }}), os_type=linux (Windows joins with
+          AD in a later phase), no name_suffix (a second farm would take the
+          same addresses), a vm_role listed in idm_guest_address_base
+          ({{ (idm_guest_address_base | default({})).keys() | join(', ') }}),
+          and no secondary_network or secondary_ips of its own.
+          Got hypervisor={{ provision_hypervisor }}, os_type={{ provision_os_type }},
+          name_suffix='{{ provision_name_suffix }}', vm_role={{ provision_vm_role }}.
         quiet: true
 
     - name: Assert the secondary network inputs agree

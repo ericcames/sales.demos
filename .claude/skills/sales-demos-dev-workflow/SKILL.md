@@ -94,11 +94,11 @@ which are hidden by `no_log: true`.
 
 ## Step 3 — Launch the Linux Day 1 - 0 Workflow
 
-**Linux Day 1 - 0 Workflow** is the five-node workflow that proves everything
+**Linux Day 1 - 0 Workflow** is the six-node workflow that proves everything
 works end-to-end:
 
 ```
-provision ──► register ──► configure ──► compliance ──► check
+provision ──► register ──► configure ──► compliance ──► check ──► join IdM
 ```
 
 Launch it from AAP — the UI, or via MCP:
@@ -107,7 +107,9 @@ Launch it from AAP — the UI, or via MCP:
 mcp__aap-sandbox__workflow_job_templates_launch_create
 ```
 
-All five nodes are idempotent. A second run converges rather than rebuilding.
+All six nodes are idempotent. A second run converges rather than rebuilding.
+The last node joins the guests to IdM when the survey's **Join IdM** answer is
+`yes` (#1012), and ends in seconds when it is `no`.
 
 ### Verify
 
