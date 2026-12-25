@@ -4,73 +4,27 @@
 # Extracted from provision_vm.yml as part of the provider abstraction (#238).
 #
 # CALLER: provision_vm.yml, after the provider and registration task files
-# have run. Reads facts set by the provider: vm_inventory, win_inventory,
-# linux_inventory (all LISTS since #389), web_urls, cockpit_urls, ssh_commands.
-# Reads play-level vars: provision_aap_inventory, provision_os_type,
-# provision_vm_role, provision_vm_count, aap_env_name,
-# ocpvirt_namespace_resolved (OCP Virt only — will need generalizing for
-# other providers).
+# have run. Reads facts set by the provider: vm_inventory, web_urls,
+# cockpit_urls, ssh_commands (LISTS since #389), and the play-level
+# provision_* vars.
 #
-# THE SINGULAR KEYS STILL DESCRIBE VM 1, and that is a compatibility decision
-# rather than an oversight. Downstream workflow nodes and the demo talk track
-# read `vm_fqdn`, `my_server`, `web_url` and friends as scalars; a farm has a
-# natural first member, so those keep pointing at it and keep working for the
-# vm_count=1 case that every existing workflow uses. The whole set is published
-# alongside them under the plural keys, for anything that wants the farm.
+# NEVER PUBLISH A NAME THAT IS ALSO A HOST VARIABLE (#1016, #1032). AAP hands
+# artifacts to every later node as EXTRA VARS, which outrank host variables. So
+# a `web_url` published here became the web_url of EVERY host in those jobs, and
+# an OpenShift VM's MOTD sent people to an F5 server on AWS. register_hosts.yml
+# already gives each host its own web_url, vm_name and the rest: read those.
+#
+# build_hosts IS WHAT KEEPS A BUILD TO ITS OWN SERVERS. The later nodes run on
+# it instead of the whole linuxweb or windemo group, so building one server no
+# longer reconfigures every other one. Launched on their own they get no
+# build_hosts and use the group, as before.
 # ===========================================================================
 
-- name: Pick the primary VM for the workflow artifacts
-  ansible.builtin.set_fact:
-    _primary: "{{ vm_inventory[0] }}"
-  when: vm_inventory | default([]) | length > 0
-
-- name: Publish provisioning details to the rest of the workflow
+- name: Publish what was built to the rest of the workflow
   when: vm_inventory | default([]) | length > 0
   ansible.builtin.set_stats:
     data:
-      os_type: "{{ provision_os_type }}"
-      vm_role: "{{ provision_vm_role }}"
-      vm_count: "{{ vm_inventory | length }}"
-      vm_fqdn: "{{ _primary.host }}"
-      vm_name: "{{ _primary.vm_name }}"
-      vm_size_chosen: "{{ _primary.vm_size_chosen }}"
-      my_server: "{{ _primary.host }}"
-      my_instance_id: "{{ _primary.aap_host_name }}"
-      my_instance_type: "{{ _primary.vm_size_chosen }}"
-      # THE FARM, for anything that needs more than the first member.
-      vm_names: "{{ vm_inventory | map(attribute='vm_name') | list }}"
-      vm_fqdns: "{{ vm_inventory | map(attribute='host') | list }}"
-      aap_host_names: "{{ vm_inventory | map(attribute='aap_host_name') | list }}"
-      web_urls: "{{ web_urls | default([]) }}"
-
-- name: Publish the Linux-specific artifacts
-  ansible.builtin.set_stats:
-    data:
-      linux_fqdn: "{{ linux_inventory[0].host }}"
-      linux_vm_name: "{{ linux_inventory[0].vm_name }}"
-      linux_admin_username: "{{ linux_inventory[0].ansible_user }}"
-      web_url: "{{ linux_inventory[0].web_url | default('', true) }}"
-      cockpit_url: "{{ linux_inventory[0].cockpit_url | default('', true) }}"
-      ssh_command: "{{ linux_inventory[0].ssh_command | default('', true) }}"
-      linux_fqdns: "{{ linux_inventory | map(attribute='host') | list }}"
-      cockpit_urls: "{{ cockpit_urls | default([]) }}"
-      ssh_commands: "{{ ssh_commands | default([]) }}"
-  when: linux_inventory | default([]) | length > 0
-
-# THE WINDOWS MIRROR OF THE BLOCK ABOVE (#340). There was a Linux-specific
-# set_stats and no Windows one, so a Windows workflow published only the generic
-# keys and every downstream node had to re-derive the rest. No cockpit_url or
-# ssh_command here: Cockpit is a RHEL web console, and Windows is reached over
-# WinRM and RDP rather than SSH.
-- name: Publish the Windows-specific artifacts
-  ansible.builtin.set_stats:
-    data:
-      windows_fqdn: "{{ win_inventory[0].host }}"
-      windows_vm_name: "{{ win_inventory[0].vm_name }}"
-      windows_admin_username: "{{ win_inventory[0].ansible_user }}"
-      web_url: "{{ win_inventory[0].web_url | default('', true) }}"
-      windows_fqdns: "{{ win_inventory | map(attribute='host') | list }}"
-  when: win_inventory | default([]) | length > 0
+      build_hosts: "{{ vm_inventory | map(attribute='aap_host_name') | list }}"
 
 - name: Summarize
   ansible.builtin.debug:

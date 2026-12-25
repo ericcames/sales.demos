@@ -24,7 +24,7 @@
 # ===========================================================================
 
 - name: Register the demo VMs with the Red Hat CDN
-  hosts: "{{ demo_group | default('linuxweb') }}"
+  hosts: "{{ build_hosts | default(demo_group | default('linuxweb'), true) }}"
   become: true
   # Deliberately AFTER the wait below. Fact gathering is itself a connection,
   # so with gather_facts on it would fail before wait_for_connection ever ran.

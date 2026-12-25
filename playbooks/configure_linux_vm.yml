@@ -17,7 +17,7 @@
 # ===========================================================================
 
 - name: Configure the demo web server
-  hosts: "{{ demo_group | default('linuxweb') }}"
+  hosts: "{{ build_hosts | default(demo_group | default('linuxweb'), true) }}"
   become: true
   gather_facts: true
 

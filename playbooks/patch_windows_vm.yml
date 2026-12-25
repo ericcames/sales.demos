@@ -26,7 +26,7 @@
 # ===========================================================================
 
 - name: Patch the Windows demo VMs
-  hosts: "{{ demo_group | default('windemo') }}"
+  hosts: "{{ build_hosts | default(demo_group | default('windemo'), true) }}"
   # Deliberately AFTER the wait below. Fact gathering is itself a connection,
   # so with gather_facts on it would fail before wait_for_connection ever ran.
   gather_facts: false

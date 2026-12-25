@@ -17,7 +17,7 @@
 # ===========================================================================
 
 - name: Run the CIS Level 1 compliance scan
-  hosts: linuxweb
+  hosts: "{{ build_hosts | default('linuxweb', true) }}"
   gather_facts: true
   become: true
 

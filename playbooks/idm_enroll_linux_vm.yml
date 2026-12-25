@@ -36,7 +36,7 @@
 # ===========================================================================
 
 - name: Join the Linux demo VMs to IdM
-  hosts: "{{ demo_group | default('linuxweb') }}"
+  hosts: "{{ build_hosts | default(demo_group | default('linuxweb'), true) }}"
   become: true
   gather_facts: false
 

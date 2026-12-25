@@ -42,7 +42,7 @@
 - name: Check the demo VMs are reachable and healthy
   # linuxweb is the group provision_vm.yml creates, carrying ansible_connection:
   # ssh and ansible_port: 22 as group variables.
-  hosts: "{{ check_vm_group | default('linuxweb') }}"
+  hosts: "{{ build_hosts | default(check_vm_group | default('linuxweb'), true) }}"
   gather_facts: true
 
   tasks:
