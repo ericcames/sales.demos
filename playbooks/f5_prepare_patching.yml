@@ -1,0 +1,100 @@
+---
+# ============================================================================
+# f5_prepare_patching.yml — leave each web server exactly one update to install
+# ============================================================================
+# Issue #1029. So that rolling patching is quick to watch and still installs
+# something real, on a new build and on servers patched yesterday. The idea is
+# from introduce_cve.yml in ericcames/aap.lightspeed.patching.
+#
+# Each server is fully updated, rebooted if RHEL asks for it, and then has one
+# package put back a version. The reboot happens here so that the patching run
+# does not need one.
+#
+# RUN IT BEFORE THE MEETING. Both servers are done at once and outside the pool's
+# control, so the app can be down while they reboot.
+#
+#   patch_package   the package to put back, default openssl. It needs no reboot
+#                   and brings only openssl-libs with it (measured 2026-12-25).
+# ============================================================================
+
+- name: F5 — find the web servers
+  hosts: f5
+  gather_facts: false
+
+  tasks:
+    - name: Assert there are web servers to prepare
+      ansible.builtin.assert:
+        that:
+          - f5_members | length > 0
+          - patch_package | default('openssl', true) is match('^[A-Za-z0-9][A-Za-z0-9._+-]*$')
+        fail_msg: >-
+          AAP has {{ f5_members | length }} web servers for this BIG-IP. If there
+          are none, launch "F5 Day 1 - Start" or build the demo. patch_package
+          must be one package name.
+        quiet: true
+
+    - name: Line the servers up
+      ansible.builtin.add_host:
+        name: "{{ item.name }}"
+        groups: f5_prepare
+      loop: "{{ f5_members }}"
+      loop_control:
+        label: "{{ item.name }}"
+      changed_when: false
+
+- name: F5 — leave each server one update to install
+  hosts: f5_prepare
+  gather_facts: false
+  become: true
+  vars:
+    prepare_package: "{{ patch_package | default('openssl', true) }}"
+
+  tasks:
+    - name: Update every package
+      ansible.builtin.dnf:
+        name: "*"
+        state: latest  # noqa: package-latest
+        update_cache: true
+
+    - name: Ask RHEL whether it needs a reboot
+      ansible.builtin.command: dnf needs-restarting -r
+      environment:
+        LC_ALL: C
+      register: prepare_needs
+      changed_when: false
+      # 1 means "yes", and also "the command broke". The text tells them apart.
+      failed_when: prepare_needs.stdout is not search('Reboot (is required|should not be necessary)')
+
+    - name: Reboot
+      when: prepare_needs.rc == 1
+      ansible.builtin.reboot:
+        reboot_timeout: 900
+
+    # The dnf module can install a version you name, but not "the one before".
+    # Naming one would go stale with the next update.
+    - name: Put one package back a version
+      ansible.builtin.command: "dnf -y downgrade {{ prepare_package }}"
+      changed_when: true
+
+    - name: List the updates now waiting
+      ansible.builtin.dnf:
+        list: updates
+      register: prepare_waiting
+
+    - name: Assert that package is waiting, and little else
+      vars:
+        prepare_names: "{{ prepare_waiting.results | map(attribute='name') | unique | sort | list }}"
+      ansible.builtin.assert:
+        that:
+          - prepare_package in prepare_names
+          - prepare_names | length <= 5
+        fail_msg: "Waiting on {{ inventory_hostname }}: {{ prepare_names | join(', ') | default('nothing', true) }}. Expected {{ prepare_package }} and what it brings with it."
+        success_msg: "Ready to patch. Waiting: {{ prepare_names | join(', ') }}."
+
+    - name: Wait until the web server answers
+      ansible.builtin.uri:
+        url: "http://{{ private_ip }}/"
+      register: prepare_page
+      until: prepare_page is succeeded
+      retries: 24
+      delay: 5

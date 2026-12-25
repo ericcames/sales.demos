@@ -1060,6 +1060,18 @@ controller_workflows_all:
               name: "IT Service Automation"
           related:
             success_nodes:
+              - identifier: prepare
+
+        # So the first patching run is quick (#1029). Before the app is published,
+        # because it can reboot both servers.
+        - identifier: prepare
+          unified_job_template:
+            name: "F5 Day 2 - Prepare for Patching"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
               - identifier: deploy
 
         # The BIG-IP.
