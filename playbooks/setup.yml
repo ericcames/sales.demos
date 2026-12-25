@@ -93,6 +93,16 @@
 #                                  clone strategy and ingress, then builds one
 #                                  real VM, times it, and destroys it.
 #
+#  OPTIONAL, AND OFF BY DEFAULT, so the fifteen above and their timings are
+#  unchanged unless asked for:
+#
+#      install_idm.yml             Build the Red Hat IdM server through AAP
+#                                  (`-e install_idm=true`, #993). After stage 15
+#                                  because it launches "IdM Day 1 - 0 Workflow",
+#                                  which needs stage 7's templates and the EE.
+#                                  About 20 minutes. The server is identity
+#                                  infrastructure and no schedule removes it.
+#
 # WHY THE AAP HALF IS CONFIG-AS-CODE RATHER THAN A BOOTSTRAP STEP. #1 originally
 # described porting a bootstrap path from aap.as.code, and flagged the cost
 # itself: "the bootstrap step duplicates logic aap-skills/aap.as.code already
@@ -167,6 +177,7 @@
 # Pass `-e link_windows_image=false` to skip the Windows golden image import.
 # Pass `-e configure_monitoring=false` to leave the cluster Prometheus on its
 # stock node-local emptyDir.
+# Pass `-e install_idm=true` to also build the Red Hat IdM server.
 # A timing summary is printed at the end showing per-stage elapsed times.
 # ===========================================================================
 
@@ -419,6 +430,21 @@
       ansible.builtin.set_fact:
         setup_t_verify: "{{ now(utc=true).strftime('%s') | int }}"
 
+- name: Phase 0 (optional) — build the Red Hat IdM server
+  # OFF BY DEFAULT, unlike AO and the portal: it costs about 20 minutes and
+  # 8 GiB of the node for the whole life of the environment, and only the IdM
+  # demos need it. install_idm.yml stays runnable on its own afterwards.
+  ansible.builtin.import_playbook: install_idm.yml
+  when: install_idm | default(false) | bool
+
+- name: "Timer: after IdM"
+  hosts: aap
+  gather_facts: false
+  tasks:
+    - name: Record time after the IdM server
+      ansible.builtin.set_fact:
+        setup_t_idm: "{{ now(utc=true).strftime('%s') | int }}"
+
 - name: "Phase 0 — timing summary"
   hosts: aap
   gather_facts: false
@@ -441,7 +467,8 @@
           env_urls: "{{ (setup_t_env_urls | int) - (setup_t_portal | int) }}"
           probe: "{{ (setup_t_probe | int) - (setup_t_env_urls | int) }}"
           verify: "{{ (setup_t_verify | int) - (setup_t_probe | int) }}"
-          total: "{{ (setup_t_verify | int) - (setup_t_start | int) }}"
+          idm: "{{ (setup_t_idm | int) - (setup_t_verify | int) }}"
+          total: "{{ (setup_t_idm | int) - (setup_t_start | int) }}"
 
     - name: Print the timing summary
       ansible.builtin.debug:
@@ -463,6 +490,7 @@
           - "  Generate env URLs:        {{ setup_elapsed.env_urls }}s"
           - "  Probe environment:        {{ setup_elapsed.probe }}s"
           - "  Verify environment:       {{ setup_elapsed.verify }}s"
+          - "  IdM server (optional):    {{ setup_elapsed.idm }}s{{ ' (skipped)' if not (install_idm | default(false) | bool) else '' }}"
           - "  -----------------------------------"
           - "  TOTAL:                    {{ setup_elapsed.total }}s ({{ ((setup_elapsed.total | int) / 60) | round(1) }} min)"
           - "====================================="

@@ -41,12 +41,19 @@
           - vm_name | default('') | length > 0
           - idm_admin_password | length >= 8
           - idm_dm_password | length >= 8
+          # The placeholder config.yml writes into the "Sales Demos - IdM"
+          # credential when the vault has no IdM keys (#993). Long enough to
+          # pass the check above, so it is refused by name.
+          - idm_admin_password != 'not-configured'
+          - idm_dm_password != 'not-configured'
         fail_msg: >-
           {{ inventory_hostname }} needs the secondary_ip and vm_name host
-          variables (provision_vm.yml registers both when built with
-          secondary_network and secondary_ips), and idm_admin_password and
-          idm_dm_password of at least 8 characters. On a laptop those come
-          from env_secrets.<env> in playbooks/group_vars/all/secrets.yml.
+          variables (provision_idm.yml registers both), and idm_admin_password
+          and idm_dm_password of at least 8 characters. On a laptop those come
+          from env_secrets.<env> in playbooks/group_vars/all/secrets.yml; in
+          AAP from the "Sales Demos - IdM" credential, which config.yml fills
+          from the vault and sets to not-configured when the keys are missing.
+          Add them to the vault and re-run config.yml.
         quiet: true
 
     - name: Resolve the host variables once

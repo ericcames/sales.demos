@@ -69,6 +69,9 @@ controller_labels_all:
   # The Palo Alto firewall demo (#980).
   - name: panos
     organization: "IT Service Automation"
+  # Red Hat Identity Management (#993).
+  - name: idm
+    organization: "IT Service Automation"
 
   # --- phase ----------------------------------------------------------
   - name: install

@@ -2918,3 +2918,100 @@ controller_templates_all:
       os_type: linux
       vm_role: panos
       vm_count: 1
+
+  # =====================================================================
+  # RED HAT IdM (#993). Identity infrastructure, not a demo VM (#996): its own
+  # Terraform root, namespace and state, so no nightly sweep reaches it, and
+  # NO SCHEDULE MAY EVER LAUNCH "IdM Day 1 - Teardown". Provision runs on the
+  # control host like every provision; configure runs on the IdM server.
+  # =====================================================================
+  - name: "IdM Day 1 - 1 Provision"
+    description: "Build the Red Hat IdM server VM in its own namespace, with a fixed address on the secondary network, and register it in AAP."
+    labels:
+      - idm
+      - day-1
+      - ocpvirt
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Sales Demo VMs"
+    project: "Sales Demos"
+    playbook: playbooks/provision_idm.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    credentials:
+      - "Sales Demos - Vault"
+      - "Sales Demos - Env Secrets"
+    # Everything else -- namespace, network, address, tier -- defaults from
+    # inventory/group_vars/aap/identity.yml. Nothing is surveyed: there is one
+    # IdM server per environment and its address must not drift.
+    limit: "{{ aap_env_name }}"
+    extra_vars:
+      target_env: "{{ aap_env_name }}"
+      provision_inventory: "Sales Demo VMs"
+
+  - name: "IdM Day 1 - 2 Configure"
+    description: "Register the IdM server with Red Hat, then install IdM with its own CA and DNS. Takes about 13 minutes the first time, one on a re-run."
+    labels:
+      - idm
+      - day-1
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Sales Demo VMs"
+    project: "Sales Demos"
+    playbook: playbooks/configure_idm_server.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    credentials:
+      - "Sales Demos - Linux Machine"
+      - "Sales Demos - Vault"
+      # rhsm_* for the linux_register role.
+      - "Sales Demos - Env Secrets"
+      - "Sales Demos - IdM"
+    limit: idmservers
+
+  - name: "IdM Day 1 - Teardown"
+    description: "Remove the IdM server. Enrolled guests, AAP login and the AD trust depend on it. Needs the confirm answer set to yes. Never scheduled."
+    labels:
+      - idm
+      - day-1
+      - ocpvirt
+    job_type: run
+    organization: "IT Service Automation"
+    # The Control inventory, for the reason given on "Linux Day 1 - Teardown":
+    # it cannot run in the inventory whose host it deletes.
+    inventory: "Sales Demo VMs - Control"
+    project: "Sales Demos"
+    playbook: playbooks/teardown_idm.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    credentials:
+      - "Sales Demos - Vault"
+      - "Sales Demos - Env Secrets"
+      # To release the server's Red Hat subscription before destroying it.
+      - "Sales Demos - Linux Machine"
+    limit: "{{ aap_env_name }}"
+    # Rendered by config.yml for the reason given on "Linux Day 1 - Teardown".
+    extra_vars:
+      target_env: "{{ aap_env_name }}"
+      provision_inventory: "Sales Demo VMs"
+      aap_hostname: "{{ aap_hostname }}"
+      openshift_api_url: "{{ openshift_api_url }}"
+      demo_ssh_public_key: "{{ demo_ssh_public_key }}"
+      identity_namespace: "{{ identity_namespace }}"
+    # A SURVEY, NOT AN extra_var, so the default is a refusal and saying yes is
+    # a deliberate act at launch. teardown_idm.yml checks it before anything
+    # else and changes nothing without it.
+    survey_enabled: true
+    survey_spec:
+      name: ""
+      description: "Confirm removing the IdM server"
+      spec:
+        - question_name: Remove the IdM server?
+          question_description: >-
+            Enrolled guests, AAP login through IdM and the AD trust stop
+            working. Rebuilding takes about 15 minutes, and every enrolled
+            guest must re-join.
+          variable: idm_teardown_confirm
+          type: multiplechoice
+          required: true
+          default: "no"
+          choices:
+            - "no"
+            - "yes"
