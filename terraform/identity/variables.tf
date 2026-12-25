@@ -142,6 +142,17 @@ variable "windows_admin_password" {
   sensitive = true
 }
 
+# Accepted and unused: the reencrypt web Route (#1018) is for demo web servers.
+variable "web_tls_ca" {
+  type    = string
+  default = ""
+
+  validation {
+    condition     = var.web_tls_ca == ""
+    error_message = "Identity servers get no demo web Route; web_tls_ca must be empty."
+  }
+}
+
 variable "idm_domain" {
   description = "IdM DNS domain; the AAP host name is <vm>.<idm_domain>. Matches idm_domain in playbooks/group_vars/idmservers."
   type        = string
