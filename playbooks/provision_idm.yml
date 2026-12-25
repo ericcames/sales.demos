@@ -163,5 +163,8 @@
             {{ provision_secondary_network }}. AAP host
             {{ vm_inventory[0].aap_host_name }} is in group {{ provision_linux_group }}.
           - >-
+            Web UI: {{ tf.idm_ui_url.value | default('none, because openshift_apps_domain is empty', true) }}.
+            It answers 503 until configure_idm_server.yml publishes IdM's CA to the proxy (#998).
+          - >-
             Next: configure_idm_server.yml installs IdM on it. No schedule removes
             it; teardown_idm.yml -e idm_teardown_confirm=true is the only way.
