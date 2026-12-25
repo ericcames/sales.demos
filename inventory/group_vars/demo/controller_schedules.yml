@@ -98,6 +98,7 @@ controller_schedules_demo:
     extra_data:
       all_roles: true
       hypervisor: aws
+      keep_roles: [panos]
 
   - name: "Windows Day 1 - Nightly AWS teardown (6 PM)"
     unified_job_template: "Windows Day 1 - Teardown"
@@ -126,3 +127,13 @@ controller_schedules_demo:
     extra_data:
       all_roles: true
       hypervisor: azure
+
+  # THE PALO ALTO FIREWALL IS STOPPED, NOT DELETED (#1004). The AWS Linux
+  # teardown above keeps the panos role, so this has to stop it. Remove one and
+  # remove the other. Nothing starts it again but "Palo Alto Day 1 - Start".
+  # Five minutes past, so it does not start together with a teardown (#783).
+  - name: "Palo Alto Day 1 - Nightly stop (6 PM)"
+    unified_job_template: "Palo Alto Day 1 - Stop"
+    description: "Stop the firewall and its web server every day at 6:05 PM America/Phoenix. Does nothing if they are not built."
+    rrule: "DTSTART;TZID=America/Phoenix:20260810T180500 RRULE:FREQ=DAILY;INTERVAL=1"
+    enabled: true

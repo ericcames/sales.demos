@@ -1,0 +1,101 @@
+---
+# aws_power.yml — stop or start the servers of one AWS role, so an expensive
+# demo can be kept overnight without paying for it to run. Issue #1004.
+#
+# STOPPED IS NOT FREE, but close: the disks and the fixed (Elastic IP) addresses
+# are still billed. The addresses survive, so every URL stays the same. That is
+# true for the firewall demo only. A server without a fixed address gets a new
+# one when it starts, and AAP would then hold the old name.
+#
+#   power_role    the vm_role the servers were built with, e.g. panos
+#   power_state   stopped or running
+
+- name: Stop or start the servers of one AWS role
+  hosts: aap
+  gather_facts: false
+
+  tasks:
+    - name: Assert exactly one environment is targeted
+      ansible.builtin.include_tasks: tasks/assert_target_environment.yml
+
+    - name: Check the inputs
+      ansible.builtin.assert:
+        that:
+          - power_state | default('') in ['stopped', 'running']
+          # The roles whose servers have fixed addresses.
+          - power_role | default('') in ['panos']
+        fail_msg: "Pass power_state=stopped or running, and power_role=panos."
+        quiet: true
+
+    # `not-configured` is what the AWS credential holds in an environment that
+    # has no AWS. The nightly stop has nothing to do there.
+    - name: End here if this environment has no AWS
+      when: power_state == 'stopped' and lookup('ansible.builtin.env', 'AWS_ACCESS_KEY_ID') == 'not-configured'
+      ansible.builtin.meta: end_play
+
+    - name: Get the AWS keys
+      ansible.builtin.include_tasks: tasks/aws_keys.yml
+
+    # Looked up first, and then changed BY ID. Given a filter that matches
+    # nothing, ec2_instance can launch a new server.
+    - name: Find the servers
+      amazon.aws.ec2_instance_info:
+        access_key: "{{ aws_tf_env.AWS_ACCESS_KEY_ID }}"
+        secret_key: "{{ aws_tf_env.AWS_SECRET_ACCESS_KEY }}"
+        region: "{{ aws_region }}"
+        filters:
+          "tag:sales-demos:managed-by": terraform
+          "tag:sales-demos:environment": "{{ aap_env_name }}"
+          "tag:sales-demos:role": "{{ power_role }}"
+          instance-state-name: [pending, running, stopping, stopped]
+      register: power_found
+
+    # The nightly stop runs whether or not the demo is built.
+    - name: Say there is nothing to stop
+      when: power_found.instances | length == 0 and power_state == 'stopped'
+      ansible.builtin.debug:
+        msg: "No {{ power_role }} servers on AWS for {{ aap_env_name }}. Nothing to stop."
+
+    - name: Stop here if there is nothing to start
+      ansible.builtin.assert:
+        that: power_found.instances | length > 0 or power_state == 'stopped'
+        fail_msg: "No {{ power_role }} servers on AWS for {{ aap_env_name }}. Build them first."
+        quiet: true
+
+    - name: "Set the servers to {{ power_state }}"
+      when: power_found.instances | length > 0
+      amazon.aws.ec2_instance:
+        access_key: "{{ aws_tf_env.AWS_ACCESS_KEY_ID }}"
+        secret_key: "{{ aws_tf_env.AWS_SECRET_ACCESS_KEY }}"
+        region: "{{ aws_region }}"
+        instance_ids: "{{ power_found.instances | map(attribute='instance_id') | list }}"
+        state: "{{ power_state }}"
+        wait: true
+        wait_timeout: 900
+
+    - name: Say what is stopped
+      when: power_found.instances | length > 0 and power_state == 'stopped'
+      ansible.builtin.debug:
+        msg:
+          - "Stopped: {{ power_found.instances | map(attribute='tags') | map(attribute='Name') | sort | join(', ') }}."
+          - "Only their disks and fixed addresses are billed now."
+
+- name: Wait for the Palo Alto firewall
+  hosts: panos
+  gather_facts: false
+
+  tasks:
+    # It answers logins before it is ready to be changed.
+    - name: Wait until the firewall is ready
+      when: power_state == 'running' and power_role == 'panos'
+      paloaltonetworks.panos.panos_op:
+        provider: "{{ panos_provider }}"
+        cmd: show chassis-ready
+      register: power_ready
+      until: power_ready is succeeded and 'yes' in power_ready.stdout | default('')
+      retries: 80
+      delay: 15
+
+- name: Check the app through the firewall
+  ansible.builtin.import_playbook: panos_check.yml
+  when: power_state == 'running' and power_role == 'panos'

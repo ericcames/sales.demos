@@ -1,50 +1,17 @@
 ---
 # ===========================================================================
-# aws_terraform_init.yml — resolve the AWS keys and init terraform/aws against
+# aws_terraform_init.yml — get the AWS keys and init terraform/aws against
 # the state in the cluster. Issue #244.
 #
 # CALLERS: terraform_aws.yml and teardown_aws.yml, both inside a block whose
 # `always:` removes ocpvirt_kubeconfig.path. One file, so provision and
 # teardown cannot disagree about credentials or the state key.
 #
-# WHERE THE KEYS COME FROM. On a laptop, env_secrets.<env> in the vault. From
-# AAP, the "Sales Demos - AWS" credential, whose built-in type injects
-# AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY as environment variables.
-#
-# ~/.aws IS DELIBERATELY SHUT OUT. Without that, a laptop run with nothing in
-# the vault would build EC2 instances in whatever account ~/.aws names.
-#
-# Sets: aws_tf_env, and what cluster_state_init.yml sets.
+# Sets: what aws_keys.yml and cluster_state_init.yml set.
 # ===========================================================================
 
-- name: Resolve the AWS keys
-  no_log: true
-  vars:
-    _vault: "{{ (env_secrets | default({})).get(aap_env_name, {}) }}"
-  ansible.builtin.set_fact:
-    aws_tf_env:
-      AWS_ACCESS_KEY_ID: "{{ _vault.aws_access_key_id | default(lookup('ansible.builtin.env', 'AWS_ACCESS_KEY_ID'), true) }}"
-      AWS_SECRET_ACCESS_KEY: "{{ _vault.aws_secret_access_key | default(lookup('ansible.builtin.env', 'AWS_SECRET_ACCESS_KEY'), true) }}"
-      AWS_SESSION_TOKEN: ""
-      AWS_PROFILE: ""
-      AWS_SHARED_CREDENTIALS_FILE: /dev/null
-      AWS_CONFIG_FILE: /dev/null
-      TF_IN_AUTOMATION: "1"
-
-- name: Assert the AWS keys are real
-  # A shape check, because an environment without AWS carries a placeholder
-  # rather than nothing: see "Sales Demos - AWS" in controller_credentials.yml.
-  ansible.builtin.assert:
-    that:
-      - aws_tf_env.AWS_ACCESS_KEY_ID is match('^A[KS]IA[A-Z0-9]+$')
-      - aws_tf_env.AWS_SECRET_ACCESS_KEY | length >= 40
-    fail_msg: >-
-      No usable AWS keys for {{ aap_env_name }}. They come from the RHDP page of
-      an order that includes an AWS environment. Enter them with
-      `bash utilities/set-env-passwords.sh {{ aap_env_name }}`, then re-run
-      config.yml so the "Sales Demos - AWS" credential in AAP gets them. If
-      this worked before, the RHDP environment has probably expired.
-    quiet: true
+- name: Get the AWS keys
+  ansible.builtin.include_tasks: tasks/aws_keys.yml
 
 - name: Connect to the Terraform state in the cluster
   ansible.builtin.include_tasks: tasks/cluster_state_init.yml
