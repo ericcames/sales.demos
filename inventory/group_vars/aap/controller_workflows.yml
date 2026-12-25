@@ -1395,3 +1395,39 @@ controller_workflows_all:
             type: job_template
             organization:
               name: "IT Service Automation"
+
+  # -------------------------------------------------------------------
+  # IdM DAY 1 (#993). Build the server, then install IdM on it. Safe to re-run:
+  # both steps converge, and a re-run on a working server takes about a minute.
+  # There is deliberately no teardown node and no schedule (#996).
+  # -------------------------------------------------------------------
+  - name: "IdM Day 1 - 0 Workflow"
+    description: >-
+      Build the Red Hat IdM server and install IdM with its own CA and DNS.
+      About 20 minutes the first time. The server is infrastructure and stays
+      up: no schedule removes it.
+    organization: "IT Service Automation"
+    labels:
+      - idm
+      - day-1
+      - ocpvirt
+    destroy_current_nodes: true
+    inventory: "Sales Demo VMs"
+    related:
+      workflow_nodes:
+        - identifier: provision
+          unified_job_template:
+            name: "IdM Day 1 - 1 Provision"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: configure
+
+        - identifier: configure
+          unified_job_template:
+            name: "IdM Day 1 - 2 Configure"
+            type: job_template
+            organization:
+              name: "IT Service Automation"

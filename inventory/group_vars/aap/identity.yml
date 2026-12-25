@@ -25,3 +25,10 @@ idm_server_cidr: 10.98.1.10/24
 
 # medium (8 GiB): IdM with CA and DNS measured about 2.1 GiB in the #986 spike.
 idm_vm_size_tier: medium
+
+# The IdM passwords, for config.yml to fill the "Sales Demos - IdM" credential
+# (#993). The vault holds them; `not-configured` where it does not, so the
+# credential can still be created, and configure_idm_server.yml refuses that
+# value rather than installing IdM with it.
+idm_admin_password: "{{ env_secrets[aap_env_name].idm_admin_password | default('not-configured', true) }}"
+idm_dm_password: "{{ env_secrets[aap_env_name].idm_dm_password | default('not-configured', true) }}"

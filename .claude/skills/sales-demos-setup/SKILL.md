@@ -292,6 +292,7 @@ PY
 | `link_windows_image` | `true` | Set to `false` to skip the Windows golden image import (stage 5) |
 | `configure_monitoring` | `true` | Set to `false` to leave the cluster Prometheus on its stock node-local emptyDir (stage 2) |
 | `configure_node` | `true` | Set to `false` to skip the kubelet disk tuning (stage 1) — **and its node reboot** |
+| `install_idm` | `false` | Set to `true` to also build the Red Hat IdM server through AAP after stage 15, about 20 minutes. It stays up: no schedule removes it (#993, #996) |
 
 Credentials are included in env-urls by default (#565). setup.yml is always a
 laptop command with the vault available, so no extra-var is needed.
