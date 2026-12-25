@@ -1,0 +1,45 @@
+---
+# panos_compare.yml — what has changed on the firewall since the last backup?
+# Changes nothing. Issue #984.
+#
+#   expect  difference (default) fails when there is none, which stops the
+#           workflow before anyone is asked to approve
+#           none fails when there is one, to prove a restore worked
+
+- name: Palo Alto — compare the firewall with its backup
+  hosts: panos
+  gather_facts: false
+
+  tasks:
+    - name: Compare
+      ansible.builtin.include_tasks: tasks/panos_drift.yml
+
+    - name: Stop if this firewall has no backup
+      ansible.builtin.assert:
+        that: panos_has_backup | bool
+        fail_msg: "There is no backup of this firewall yet. Launch Palo Alto Day 2 - Backup first."
+        quiet: true
+
+    - name: Ask the firewall who committed last
+      paloaltonetworks.panos.panos_op:
+        provider: "{{ panos_provider }}"
+        cmd_is_xml: true
+        cmd: "<show><config><audit><info/></audit></config></show>"
+      register: panos_commits
+      changed_when: false
+
+    - name: Show what changed since the last backup
+      vars:
+        _last: "{{ panos_commits.stdout_xml | regex_search('<timestamp>([^<]*)</timestamp><admin>([^<]*)</admin>', '\\1', '\\2') | default(['unknown', 'unknown'], true) }}"
+      ansible.builtin.debug:
+        msg: >-
+          {{ panos_drift + ['Last commit: ' ~ _last[0] ~ ' (firewall time), by ' ~ _last[1]]
+             if panos_drift | length > 0 else ['Nothing. The firewall matches its backup.'] }}
+
+    - name: Stop if that is not what was expected
+      ansible.builtin.assert:
+        that: (panos_drift | length > 0) == (expect | default('difference', true) == 'difference')
+        fail_msg: >-
+          {{ 'Nothing to undo. The firewall matches its last backup.'
+             if panos_drift | length == 0 else 'The firewall still differs from its backup.' }}
+        quiet: true

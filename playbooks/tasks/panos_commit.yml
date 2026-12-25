@@ -7,6 +7,12 @@
 # meanwhile while the commit itself carries on (measured 2026-12-24). So ask
 # again: with nothing left to commit, a retry succeeds and changes nothing.
 # ============================================================================
+# Look first. A change somebody made by hand must not slip into the new backup
+# and start to look official (#984).
+- name: Look for changes made by hand
+  when: panos_backups_on | bool
+  ansible.builtin.include_tasks: tasks/panos_drift.yml
+
 - name: Commit
   paloaltonetworks.panos.panos_commit_firewall:
     provider: "{{ panos_provider }}"
@@ -15,3 +21,14 @@
   until: panos_commit is succeeded
   retries: 6
   delay: 30
+
+- name: Say so if the backup is being left alone
+  when: panos_backups_on | bool and panos_drift | length > 0
+  ansible.builtin.debug:
+    msg: "{{ ['No new backup was saved, because the firewall already differed from the last one:'] + panos_drift }}"
+
+- name: Save the new configuration
+  when: panos_backups_on | bool and panos_drift | length == 0
+  ansible.builtin.include_tasks: tasks/panos_backup.yml
+  vars:
+    panos_backup_why: "{{ panos_commit_why | capitalize }}"

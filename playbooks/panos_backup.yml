@@ -1,0 +1,24 @@
+---
+# panos_backup.yml — save the firewall's configuration to the private backup
+# repository. Issue #984. Every change AAP commits is saved without this; run it
+# to accept a change somebody made by hand.
+
+- name: Palo Alto — back up the firewall
+  hosts: panos
+  gather_facts: false
+
+  tasks:
+    - name: Check that there is somewhere to save it
+      ansible.builtin.assert:
+        that: panos_backups_on
+        fail_msg: "Set network_backups_deploy_key in the vault, then re-run config.yml."
+        quiet: true
+
+    - name: Back it up
+      ansible.builtin.include_tasks: tasks/panos_backup.yml
+      vars:
+        panos_backup_why: "{{ backup_reason | default('Backup on request', true) }}"
+
+    - name: Say what happened
+      ansible.builtin.debug:
+        msg: "{{ 'Saved a new backup.' if panos_saved_now is changed else 'Nothing has changed since the last backup.' }}"

@@ -111,7 +111,9 @@ mock_modules:
   - f5networks.f5_modules.bigip_wait
   # The Palo Alto demo (#980, playbooks/panos_*.yml).
   - paloaltonetworks.panos.panos_commit_firewall
+  - paloaltonetworks.panos.panos_export
   - paloaltonetworks.panos.panos_facts
+  - paloaltonetworks.panos.panos_import
   - paloaltonetworks.panos.panos_interface
   - paloaltonetworks.panos.panos_nat_rule2
   - paloaltonetworks.panos.panos_op
