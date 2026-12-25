@@ -3050,6 +3050,12 @@ controller_templates_all:
       - "Sales Demos - Env Secrets"
       - "Sales Demos - IdM"
     limit: idmservers
+    # Rendered by config.yml: the guest sees only its own inventory, and the
+    # CA publish step for the web UI proxy (#998) needs the cluster. The token
+    # comes from the Env Secrets credential.
+    extra_vars:
+      openshift_api_url: "{{ openshift_api_url }}"
+      identity_namespace: "{{ identity_namespace }}"
 
   - name: "IdM Day 1 - Teardown"
     description: "Remove the IdM server. Enrolled guests, AAP login and the AD trust depend on it. Needs the confirm answer set to yes. Never scheduled."

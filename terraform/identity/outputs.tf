@@ -44,3 +44,8 @@ output "ssh_commands" {
 output "memory_budget" {
   value = module.vm.memory_budget
 }
+
+output "idm_ui_url" {
+  description = "The IdM web UI through the proxy (#998), or null when there is no apps domain."
+  value       = local.ui_proxy ? "https://${local.ui_host}/ipa/ui/" : null
+}

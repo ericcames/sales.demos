@@ -29,3 +29,19 @@ idm_server_fqdn: "{{ vm_name | default(inventory_hostname_short) }}.{{ idm_domai
 # env_name host variable provision_vm.yml registers on every guest.
 idm_admin_password: "{{ env_secrets[env_name | default(aap_env_name)].idm_admin_password }}"
 idm_dm_password: "{{ env_secrets[env_name | default(aap_env_name)].idm_dm_password }}"
+
+# THE WEB UI PROXY (#998). configure_idm_server.yml copies the server's CA
+# into the idm-ca ConfigMap that terraform/identity creates beside the proxy,
+# so the proxy verifies IdM rather than trusting it. That needs the cluster.
+# From a job template, openshift_api_url arrives as an extra var rendered by
+# config.yml and openshift_api_token from the Env Secrets credential; on a
+# laptop, from K8S_AUTH_HOST and the vault. -e idm_publish_ca=false skips it.
+idm_publish_ca: true
+idm_identity_namespace: "{{ identity_namespace | default('sales-demos-identity-' ~ (env_name | default(aap_env_name))) }}"
+idm_k8s_api_url: "{{ openshift_api_url | default(lookup('ansible.builtin.env', 'K8S_AUTH_HOST'), true) }}"
+# An if/else, not default(): default()'s argument is evaluated even when the
+# extra var exists, and env_secrets does not exist inside a job template.
+idm_k8s_api_token: >-
+  {{ openshift_api_token if openshift_api_token is defined
+     else (env_secrets[env_name | default(aap_env_name)].openshift_api_token
+           | default(lookup('ansible.builtin.env', 'K8S_AUTH_API_KEY'), true)) }}

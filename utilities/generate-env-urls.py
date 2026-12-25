@@ -172,6 +172,10 @@ def build_yaml(
         lines.append(f"{env_name}:")
         for key, prefix in ROUTE_PREFIXES:
             lines.append(f'  {key}: "https://{prefix}.{domain}/"')
+        # The IdM web UI proxy's Route (#998). Its namespace carries the
+        # environment name, so it cannot be a fixed prefix above. Like ao and
+        # portal, it is listed whether or not that environment has one.
+        lines.append(f'  idm_ui: "https://idm-sales-demos-identity-{env_name}.{domain}/ipa/ui/"')
 
         if with_creds:
             env_usernames = (usernames or {}).get(env_name, {})
@@ -199,6 +203,9 @@ def build_yaml(
                     lines.append(f'    windows_admin_username: "{env_usernames["windows_admin_username"]}"')
                 if "windows_admin_password" in env_secrets:
                     lines.append(f'    windows_admin_password: "{env_secrets["windows_admin_password"]}"')
+                if "idm_admin_password" in env_secrets:
+                    lines.append('    idm_admin_username: "admin"')
+                    lines.append(f'    idm_admin_password: "{env_secrets["idm_admin_password"]}"')
 
     lines.append("")
     return "\n".join(lines)
@@ -274,7 +281,7 @@ def main() -> None:
         LEGACY_OUTPUT.unlink()
         print(f"Removed legacy {LEGACY_OUTPUT.relative_to(REPO_ROOT)} (#582)")
     for env_name in envs:
-        detail = f"{len(ROUTE_PREFIXES)} URLs"
+        detail = f"{len(ROUTE_PREFIXES) + 1} URLs"
         if args.with_creds:
             detail += " + credentials"
         print(f"  {env_name}: {detail}")

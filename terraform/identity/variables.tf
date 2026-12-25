@@ -123,7 +123,8 @@ variable "name_suffix" {
   }
 }
 
-# Accepted and unused: the module is always given "" (see main.tf).
+# The module is always given "" (see main.tf). This root uses it for the web
+# UI proxy's Route; empty means no proxy (#998).
 variable "openshift_apps_domain" {
   type    = string
   default = ""
@@ -145,4 +146,10 @@ variable "idm_domain" {
   description = "IdM DNS domain; the AAP host name is <vm>.<idm_domain>. Matches idm_domain in playbooks/group_vars/idmservers."
   type        = string
   default     = "idm.lab"
+}
+
+variable "idm_ui_proxy_image" {
+  description = "Apache for the IdM web UI proxy (#998). Pinned by digest, the ubi9/httpd-24 build measured on #998; bump deliberately."
+  type        = string
+  default     = "registry.access.redhat.com/ubi9/httpd-24@sha256:7f5ae23919c77fc9e5f33fe5e7a23fa083b7e5108c66d29a34217c63b6f3a5b0"
 }

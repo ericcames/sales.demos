@@ -24,6 +24,13 @@
 #
 # IDEMPOTENT. On a server that is already installed, the role detects it and
 # changes nothing.
+#
+# THEN THE WEB UI PROXY GETS THE CA (#998). terraform/identity puts a small
+# Apache in front of the UI, behind a Route, and it refuses to proxy until it
+# can verify IdM. The CA is read from this server, the one source that cannot
+# be impersonated on the way, and written to the idm-ca ConfigMap. The proxy
+# is restarted only when the CA changed, then asked for the UI through its
+# Route. No ConfigMap means no proxy (no apps domain), and that is reported.
 # ===========================================================================
 
 - name: Install Red Hat IdM
@@ -143,3 +150,112 @@
           output: {{ idm_check.stdout_lines | default([]) }}
           {{ idm_check.stderr_lines | default([]) }}
         success_msg: "{{ idm_check.stdout_lines }}"
+
+    - name: Read IdM's CA from the server, for the web UI proxy
+      when: idm_publish_ca | bool
+      ansible.builtin.slurp:
+        src: /etc/ipa/ca.crt
+      register: idm_ca_slurp
+
+    - name: Give the web UI proxy IdM's CA
+      when: idm_publish_ca | bool
+      become: false
+      delegate_to: localhost
+      run_once: true
+      vars:
+        ansible_python_interpreter: "{{ ansible_playbook_python }}"
+      # The same mechanism as tasks/ensure_shared_objects.yml.
+      environment:
+        K8S_AUTH_HOST: "{{ idm_k8s_api_url }}"
+        K8S_AUTH_API_KEY: "{{ idm_k8s_api_token | trim }}"
+        K8S_AUTH_VERIFY_SSL: "{{ openshift_validate_certs | default(false) | bool }}"
+      block:
+        - name: Assert the cluster connection is resolved
+          ansible.builtin.assert:
+            that:
+              - idm_k8s_api_url | length > 0
+              - idm_k8s_api_token | trim | length > 0
+            fail_msg: >-
+              Publishing IdM's CA to the web UI proxy needs the cluster:
+              openshift_api_url and openshift_api_token (the job template
+              passes both; on a laptop set K8S_AUTH_HOST, the token comes from
+              the vault). -e idm_publish_ca=false skips this step.
+            quiet: true
+
+        - name: Look for the proxy's CA ConfigMap
+          kubernetes.core.k8s_info:
+            api_version: v1
+            kind: ConfigMap
+            namespace: "{{ idm_identity_namespace }}"
+            name: idm-ca
+          register: idm_ca_cm
+
+        - name: Say there is no proxy to publish to
+          when: idm_ca_cm.resources | length == 0
+          ansible.builtin.debug:
+            msg: >-
+              No idm-ca ConfigMap in {{ idm_identity_namespace }}, so there is
+              no web UI proxy: provision_idm.yml creates it only when
+              openshift_apps_domain is set. Nothing to publish.
+
+        - name: Publish the CA and restart the proxy on a change
+          when: idm_ca_cm.resources | length > 0
+          block:
+            - name: Write the CA into the ConfigMap
+              kubernetes.core.k8s:
+                state: present
+                definition:
+                  apiVersion: v1
+                  kind: ConfigMap
+                  metadata:
+                    name: idm-ca
+                    namespace: "{{ idm_identity_namespace }}"
+                  data:
+                    ca.crt: "{{ idm_ca_slurp.content | b64decode }}"
+              register: idm_ca_write
+
+            - name: Find the proxy pods
+              kubernetes.core.k8s_info:
+                api_version: v1
+                kind: Pod
+                namespace: "{{ idm_identity_namespace }}"
+                label_selectors: [app=idm-ui-proxy]
+              register: idm_proxy_pods
+
+            # Apache reads <IfFile> once, at startup; the Deployment
+            # replaces each deleted pod with one that sees the CA.
+            - name: Restart the proxy so it reads the CA
+              when: idm_ca_write is changed
+              kubernetes.core.k8s:
+                state: absent
+                api_version: v1
+                kind: Pod
+                namespace: "{{ idm_identity_namespace }}"
+                name: "{{ item.metadata.name }}"
+              loop: "{{ idm_proxy_pods.resources }}"
+              loop_control:
+                label: "{{ item.metadata.name }}"
+
+            - name: Read the proxy's Route
+              kubernetes.core.k8s_info:
+                api_version: route.openshift.io/v1
+                kind: Route
+                namespace: "{{ idm_identity_namespace }}"
+                name: idm
+              register: idm_route
+
+            # Through the router, the proxy and a verified backend leg: the
+            # proxy answers 503 without the CA and 500 with a wrong one.
+            - name: Ask for the UI through the Route
+              ansible.builtin.uri:
+                url: "https://{{ idm_route.resources[0].spec.host }}/ipa/ui/"
+                validate_certs: false
+                status_code: 200
+              register: idm_ui_probe
+              retries: 18
+              delay: 10
+              until: idm_ui_probe.status == 200
+
+            - name: Say where the UI is
+              ansible.builtin.debug:
+                msg: "IdM web UI: https://{{ idm_route.resources[0].spec.host }}/ipa/ui/ (log in as admin)"
