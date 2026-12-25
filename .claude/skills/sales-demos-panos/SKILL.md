@@ -136,7 +136,9 @@ sandbox, 6 PM on demo). Working late? Turn off the 6 PM schedule in AAP. Stopped
 only the disks and the two fixed addresses are billed.
 
 Nothing starts it for you. Before a demo, launch `Palo Alto Day 1 - Start`. It
-finishes when the app answers, and every address is the same as before.
+finishes when the app answers, about three minutes later, and every address is the
+same as before. Rules survive a stop. Addresses blocked by the attacker story do
+not, so each demo starts with none blocked.
 
 ## Remove
 

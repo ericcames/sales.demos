@@ -7,6 +7,9 @@
 # true for the firewall demo only. A server without a fixed address gets a new
 # one when it starts, and AAP would then hold the old name.
 #
+# THE FIREWALL FORGETS BLOCKED ADDRESSES when it stops: they are tags, not
+# configuration (#983). Measured 2026-12-25. Its rules survive.
+#
 #   power_role    the vm_role the servers were built with, e.g. panos
 #   power_state   stopped or running
 

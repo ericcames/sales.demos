@@ -2973,7 +2973,7 @@ controller_templates_all:
           max: 15
 
   - name: "Palo Alto Day 1 - Stop"
-    description: "Stop the firewall and its web server, so only their disks and addresses are billed. Nothing is lost."
+    description: "Stop the firewall and its web server, so only their disks and addresses are billed. Rules stay; blocked attackers are forgotten."
     labels:
       - panos
       - day-1
