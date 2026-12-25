@@ -31,8 +31,9 @@ controller_execution_environments_all:
   - name: "Sales Demos - OCP Virt EE"
     description: |-
       {%- raw -%}
-      sales.demos EE v1.5.0 (base ee-supported-rhel9, AAP 2.7) — Terraform 1.15.8 · Helm 3.21.4
-      Collections: cloud.terraform · kubernetes.core · redhat.openshift_virtualization · infra.aap_configuration · community.postgresql · f5networks.f5_modules · paloaltonetworks.panos{%- endraw -%}
+      sales.demos EE v1.6.0 (base ee-supported-rhel9, AAP 2.7) — Terraform 1.15.8 · Helm 3.21.4
+      Collections: cloud.terraform · kubernetes.core · redhat.openshift_virtualization · infra.aap_configuration · community.postgresql
+      · f5networks.f5_modules · paloaltonetworks.panos · redhat.rhel_idm · microsoft.ad{%- endraw -%}
     organization: "IT Service Automation"
     # PULLED FROM THIS ENVIRONMENT'S OWN PRIVATE AUTOMATION HUB (#35), not from
     # quay.io directly. quay remains the published artifact and the source of
@@ -56,9 +57,11 @@ controller_execution_environments_all:
     #
     # Upstream audit trail — if the digest under the quay tag ever differs from
     # this, someone re-pushed:
+    #   sha256:ac50b40b6b58e13b2e8c8d06f36477623d680d3295528b30a721a014121f9822
+    #   skopeo inspect --no-creds docker://quay.io/zigfreed/sales-demos-ee:v1.6.0
+    # and for the previous ones:
     #   sha256:9ce9fab744890559cfb3a03c36a56b92f1362dc3553b71748992ea4ec6b6eaa6
     #   skopeo inspect --no-creds docker://quay.io/zigfreed/sales-demos-ee:v1.5.0
-    # and for the previous ones:
     #   sha256:6922e3b53e8fd50a70cb5b10fc9d78950e141fe8718b3f005dbbfc4f33d7db4c
     #   skopeo inspect --no-creds docker://quay.io/zigfreed/sales-demos-ee:v1.4.0
     #   sha256:64e95a36bde6dd0eb0822d3ee05b5a8e4d456d1f655a81d0dddb7800caebe172
@@ -66,7 +69,12 @@ controller_execution_environments_all:
     #   sha256:be41f1ffdfef21fdcd45bc134dd564cf91525c5ebd235f2ecfc03d88b632ff2b
     #   skopeo inspect --no-creds docker://quay.io/zigfreed/sales-demos-ee:v1.1.0
     #
-    # v1.5.0 SINCE #978: adds paloaltonetworks.panos 3.4.2 for the Palo Alto demo
+    # v1.6.0 SINCE #993: adds redhat.rhel_idm 1.18.0, which configure_idm_server.yml
+    # runs (its ipaserver role), and microsoft.ad 1.12.1 for the AD domain
+    # controller in IdM plan Phase 6, pinned now so the image is rebuilt once
+    # (#990). Same base, terraform and helm.
+    #
+    # v1.5.0 (#978) added paloaltonetworks.panos 3.4.2 for the Palo Alto demo
     # (#977), and the Python libraries it needs. Same base, terraform and helm.
     #
     # v1.4.0 (#952) added f5networks.f5_modules 1.46.0 for the F5 demo (#248),
@@ -91,7 +99,7 @@ controller_execution_environments_all:
     # its gate is both: the portal template completing, AND `Linux Day 1 - 0
     # Workflow` still green end to end on the new image. A helm binary should
     # not disturb terraform or kubernetes.core, but "should not" is not evidence.
-    image: "{{ aap_hostname }}/sales_demos_ee:v1.5.0"
+    image: "{{ aap_hostname }}/sales_demos_ee:v1.6.0"
     # PAH requires authentication for container pulls even when the repository
     # is not private, so this is required regardless of visibility.
     credential: "Sales Demos - PAH Registry"
