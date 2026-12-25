@@ -57,7 +57,9 @@
           $Ansible.Changed = $false
           $z = Get-DnsServerZone -Name $Zone -ErrorAction SilentlyContinue
           if (-not $z) {
-            Add-DnsServerConditionalForwarderZone -Name $Zone -MasterServers $Master -ReplicationScope Forest
+            # Kept on this server, not in AD: there is one controller, and a new
+            # forest creates its DNS partition some time after it answers.
+            Add-DnsServerConditionalForwarderZone -Name $Zone -MasterServers $Master
             $Ansible.Changed = $true
           } elseif ((@($z.MasterServers).ForEach({ "$_" }) -join ',') -ne $Master) {
             Set-DnsServerConditionalForwarderZone -Name $Zone -MasterServers $Master
