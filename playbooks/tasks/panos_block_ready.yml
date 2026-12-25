@@ -1,0 +1,29 @@
+---
+# ============================================================================
+# tasks/panos_block_ready.yml — the standing rule that drops blocked addresses
+# (#983). The caller commits.
+#
+# The group's members are whatever addresses carry the tag, so blocking one is
+# tagging it: no commit, and no configuration change for the backup to report.
+# First in the list, because the first rule that matches decides.
+# ============================================================================
+- name: Group every address with the tag
+  paloaltonetworks.panos.panos_address_group:
+    provider: "{{ panos_provider }}"
+    name: "{{ panos_blocked }}"
+    description: Addresses Ansible Automation Platform has blocked
+    dynamic_value: "'{{ panos_blocked }}'"
+
+- name: Drop everything from that group
+  paloaltonetworks.panos.panos_security_rule:
+    provider: "{{ panos_provider }}"
+    rule_name: "{{ panos_blocked }}"
+    description: Addresses Ansible Automation Platform has blocked
+    source_zone: ["{{ panos_outside_zone }}"]
+    destination_zone: ["any"]
+    source_ip: ["{{ panos_blocked }}"]
+    application: ["any"]
+    service: ["any"]
+    action: drop
+    log_end: true
+    location: top

@@ -1,0 +1,50 @@
+---
+# panos_raise_alert.yml — send the alert a security tool would send, naming an
+# address (#983). It touches nothing on the firewall: Event-Driven Ansible
+# decides what happens next.
+#
+#   attacker_ip, attack_reason  see panos_block_address.yml
+
+- name: Palo Alto — raise an attack alert
+  hosts: panos
+  gather_facts: false
+
+  tasks:
+    - name: Check that there is somewhere to send it
+      ansible.builtin.assert:
+        that:
+          - linux_configure_eda_event_stream_token | default('', true) not in ['', 'not-configured']
+          - lookup('ansible.builtin.env', 'CONTROLLER_HOST') | length > 0
+        fail_msg: "Set env_secrets.<env>.eda_event_stream_token, re-run config.yml, and launch this from AAP."
+        quiet: true
+
+    - name: Ask EDA for the event stream's address
+      ansible.builtin.uri:
+        url: >-
+          {{ lookup('ansible.builtin.env', 'CONTROLLER_HOST') | regex_replace('/+$', '')
+          }}/api/eda/v1/event-streams/?name={{ 'Sales Demos - Drift Reports' | urlencode }}
+        url_username: "{{ lookup('ansible.builtin.env', 'CONTROLLER_USERNAME') }}"
+        url_password: "{{ lookup('ansible.builtin.env', 'CONTROLLER_PASSWORD') }}"
+        force_basic_auth: true
+        validate_certs: false
+      register: panos_stream
+      failed_when: panos_stream is failed or panos_stream.json.results | default([]) | length != 1
+
+    - name: Send the alert
+      ansible.builtin.uri:
+        url: "{{ panos_stream.json.results[0].url }}"
+        method: POST
+        headers:
+          Authorization: "Bearer {{ linux_configure_eda_event_stream_token }}"
+        body_format: json
+        body:
+          alert: attack
+          source_ip: "{{ attacker_ip }}"
+          reason: "{{ attack_reason | default('No reason given', true) }}"
+        validate_certs: false
+      changed_when: true
+      no_log: true
+
+    - name: Say what to watch
+      ansible.builtin.debug:
+        msg: "Alert sent about {{ attacker_ip }}. Event-Driven Ansible should now launch Palo Alto Day 2 - Block an Attacker."

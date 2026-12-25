@@ -69,6 +69,26 @@ If one does, the first step names it and the workflow stops there, in red. Port
 
 To show it again, launch `Palo Alto Day 2 - Remove Access` with the same answers.
 
+## Block an attacker
+
+1. Launch `Palo Alto Day 2 - Raise an Attack Alert`. The survey asks for an
+   address. The default belongs to nobody; for a live effect, use a phone on
+   mobile data that has the app open, and its address from
+   <https://checkip.amazonaws.com>.
+2. Event-Driven Ansible launches `Palo Alto Day 2 - Block an Attacker`. The job
+   says which rule the firewall now applies to that address.
+3. `Palo Alto Day 2 - Unblock an Address` lets it in again.
+
+Blocking takes seconds because it only tags the address. A standing rule drops
+everything with the tag, so nothing is committed, and the backup story does not
+report it as a manual change.
+
+It refuses private addresses, ranges, AAP's address and the presenter's. The
+presenter's is the `firewall_admin_from` given at build time.
+
+This needs `env_secrets.<env>.eda_event_stream_token` in the vault, the same one
+the AWS drift demo uses.
+
 ## Undo a manual change
 
 Every change AAP commits is saved to the private repository

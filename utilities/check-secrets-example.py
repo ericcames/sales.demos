@@ -95,7 +95,8 @@ NOT_A_VAULT_KEY = {
         "above and read by the f5_*.yml plays (#956). Addresses and names, not credentials.",
     ),
     **dict.fromkeys(
-        ("outside_host", "outside_private", "outside_gateway", "inside_private", "server_private"),
+        ("outside_host", "outside_private", "outside_gateway", "inside_private", "server_private",
+         "protected_addresses"),
         "AAP HOST VARIABLES of the Palo Alto firewall, written by register_hosts.yml "
         "and read by the panos_*.yml plays (#980). Addresses and names, not credentials.",
     ),
@@ -103,6 +104,11 @@ NOT_A_VAULT_KEY = {
         ("access_from", "access_port"),
         "asked by the survey on `Palo Alto Day 2 - 0 Firewall Change Request` and "
         "checked in tasks/panos_access_match.yml (#982). Who and which port, not credentials.",
+    ),
+    **dict.fromkeys(
+        ("attacker_ip", "attack_reason"),
+        "asked by the survey on `Palo Alto Day 2 - Raise an Attack Alert`, or sent by "
+        "rulebooks/block_attacker.yml (#983). An address and a sentence, not credentials.",
     ),
     "env_name": (
         "an AAP HOST VARIABLE, written by register_hosts.yml like web_url above. The "

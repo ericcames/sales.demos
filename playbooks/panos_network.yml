@@ -87,6 +87,9 @@
       loop_control:
         label: "{{ item.name }}"
 
+    - name: Be ready to block an address
+      ansible.builtin.include_tasks: tasks/panos_block_ready.yml
+
     # Nothing above takes effect until this.
     - name: Commit
       ansible.builtin.include_tasks: tasks/panos_commit.yml

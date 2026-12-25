@@ -297,6 +297,9 @@
           outside_gateway: "{{ firewall_built.outside_gateway }}"
           inside_private: "{{ firewall_built.inside_private }}"
           server_private: "{{ firewall_built.server_private }}"
+          # Who may open the admin page: AAP, and the presenter if given. The
+          # attacker story refuses to block them (#983).
+          protected_addresses: "{{ aws_admin_cidrs | map('regex_replace', '/32$', '') | list }}"
           vm_role: "{{ provision_vm_role }}"
           vm_provider: "{{ provision_hypervisor }}"
           env_name: "{{ aap_env_name }}"
