@@ -97,7 +97,7 @@
     - name: Say that a public cloud server cannot join
       when: vm_provider | default('ocpvirt') != 'ocpvirt'
       ansible.builtin.debug:
-        msg: "{{ inventory_hostname }} is on {{ vm_provider }}, which cannot reach IdM's network, so it does not join."
+        msg: "{{ inventory_hostname }} is on {{ vm_provider | default('a public cloud') }}, which cannot reach IdM's network, so it does not join."
 
     - name: Leave the public cloud servers out
       when: vm_provider | default('ocpvirt') != 'ocpvirt'
