@@ -39,7 +39,7 @@
   # windemo is the group provision_vm.yml creates, carrying ansible_connection:
   # winrm, ansible_port: 5986, ansible_winrm_transport: ntlm and
   # ansible_winrm_server_cert_validation: ignore as group variables.
-  hosts: "{{ check_vm_group | default('windemo') }}"
+  hosts: "{{ build_hosts | default(check_vm_group | default('windemo'), true) }}"
   gather_facts: true
 
   tasks:

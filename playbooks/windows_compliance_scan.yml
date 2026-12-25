@@ -28,7 +28,7 @@
 # ===========================================================================
 
 - name: Verify the CIS Level 1 hardening
-  hosts: "{{ demo_group | default('windemo') }}"
+  hosts: "{{ build_hosts | default(demo_group | default('windemo'), true) }}"
   gather_facts: true
 
   roles:
