@@ -3120,6 +3120,30 @@ controller_templates_all:
     extra_vars:
       idm_user_ssh_keys: "{{ idm_user_ssh_keys }}"
 
+  - name: "IdM Day 2 - Link AAP Login"
+    description: "Let IdM users sign in to AAP: an LDAP authenticator, the Developers team, and IdM group maps (superuser, auditor, team). Rotates the bind password every run. Needs AAP to trust IdM's CA first (playbooks/idm_aap_trust.yml, laptop-only)."
+    labels:
+      - idm
+      - day-2
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Sales Demo VMs"
+    project: "Sales Demos"
+    playbook: playbooks/idm_link_aap.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    credentials:
+      - "Sales Demos - Linux Machine"
+      - "Sales Demos - Vault"
+      # aap_password, for the gateway calls.
+      - "Sales Demos - Env Secrets"
+      - "Sales Demos - IdM"
+    limit: "idmservers"
+    # Rendered by config.yml: the IdM host sees only its own inventory.
+    extra_vars:
+      aap_hostname: "{{ aap_hostname }}"
+      aap_username: "{{ aap_username }}"
+      identity_namespace: "{{ identity_namespace }}"
+
   - name: "IdM - Manage User"
     description: "Self-service: add, disable or remove an IdM user and choose their groups. Cannot grant admin, and leaves the users defined in git to the Apply Identity as Code job."
     labels:

@@ -37,6 +37,10 @@ mock_modules:
   # Platform gateway — token lifecycle and OAuth applications.
   - ansible.platform.token
   - ansible.platform.application
+  # IdM sign-in to AAP (#1010): playbooks/idm_link_aap.yml.
+  - ansible.platform.authenticator
+  - ansible.platform.authenticator_map
+  - ansible.platform.team
   # Raw Kubernetes objects — the CNV install (Phase 0, playbooks/install_cnv.yml)
   # creates the Subscription and HyperConverged CR with these.
   - kubernetes.core.k8s
@@ -165,6 +169,7 @@ mock_modules:
   - redhat.rhel_idm.ipapwpolicy
   - redhat.rhel_idm.ipasudocmd
   - redhat.rhel_idm.ipasudorule
+  - redhat.rhel_idm.ipasysaccount
   - redhat.rhel_idm.ipauser
 
 mock_roles:
