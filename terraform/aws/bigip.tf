@@ -5,7 +5,8 @@
 # with the web servers', and so turning it on never moves them to another zone.
 #
 # ONE NETWORK CARD, TWO ADDRESSES. BIG-IP serves its admin page on 8443 of the
-# first. The virtual server listens on the second, which has the Elastic IP.
+# first. The virtual server listens on the second. Each has its own Elastic IP,
+# and so does each web server, so a stop and start changes no address (#1028).
 # Both share one security group, so 80 and 443 open only once the admin page has
 # left 443: see bigip_admin_moved below.
 #
@@ -102,7 +103,7 @@ resource "terraform_data" "bigip_admin_moved" {
   provisioner "local-exec" {
     command = <<-EOT
       for i in $(seq 90); do
-        curl -sk -m 5 -o /dev/null "https://${aws_instance.bigip[0].public_ip}:8443/" && exit 0
+        curl -sk -m 5 -o /dev/null "https://${aws_eip.bigip_admin[0].public_ip}:8443/" && exit 0
         sleep 5
       done
       echo "The BIG-IP admin page never answered on 8443, so its web ports stay closed." >&2
@@ -168,6 +169,29 @@ resource "aws_instance" "bigip" {
   }
 
   depends_on = [aws_route_table_association.bigip]
+}
+
+# AWS gives a server a new public address each time it is stopped and started,
+# unless it has a fixed one. AAP's hosts and the pool members go by these names.
+# The BIG-IP still gets an ordinary public address at launch, so it can reach
+# F5's license server while it boots; this one replaces it seconds later.
+resource "aws_eip" "bigip_admin" {
+  count                     = local.bigip_count
+  domain                    = "vpc"
+  instance                  = aws_instance.bigip[0].id
+  associate_with_private_ip = local.bigip_private_ip
+  tags                      = { Name = "${local.bigip_name}-admin" }
+
+  depends_on = [aws_internet_gateway.demo]
+}
+
+resource "aws_eip" "bigip_web" {
+  count    = var.bigip_enabled ? var.vm_count : 0
+  domain   = "vpc"
+  instance = aws_instance.linux[count.index].id
+  tags     = { Name = "${local.prefix}-web-${count.index + 1}" }
+
+  depends_on = [aws_internet_gateway.demo]
 }
 
 resource "aws_eip" "bigip" {

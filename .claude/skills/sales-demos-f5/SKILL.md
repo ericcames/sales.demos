@@ -1,6 +1,6 @@
 ---
 name: sales-demos-f5
-description: "Build the F5 demo on AWS: two web servers behind an F5 BIG-IP, with the certificate, profiles, pool and virtual server created by Ansible. Launches F5 Day 1 - 0 Workflow in AAP, checks the app answers from both servers, patches the servers with the app staying up, and tears it down. TRIGGER when: the user wants the F5 demo, a BIG-IP, a load balancer, a VIP or a pool built, asks for rolling patching behind a load balancer, asks why the F5 workflow failed, or wants it removed. SKIP: if the user wants web servers with no load balancer — that is sales-demos-provision."
+description: "Build the F5 demo on AWS: two web servers behind an F5 BIG-IP, with the certificate, profiles, pool and virtual server created by Ansible. Launches F5 Day 1 - 0 Workflow in AAP, checks the app answers from both servers, patches the servers with the app staying up, stops and starts them, and tears it down. TRIGGER when: the user wants the F5 demo, a BIG-IP, a load balancer, a VIP or a pool built, asks for rolling patching behind a load balancer, asks why the F5 workflow failed, or wants it stopped, started or removed. SKIP: if the user wants web servers with no load balancer — that is sales-demos-provision."
 ---
 
 # sales-demos-f5
@@ -74,7 +74,22 @@ If a server is unhealthy afterwards, it stays out of the pool and the run stops.
 Fix the server, then launch **`F5 Day 2 - 1 Rolling Patch`** on its own. The
 workflow will not start, because its first check needs every server answering.
 
+## Keep it overnight
+
+The nightly teardown leaves the BIG-IP and its web servers alone. They are
+stopped instead, at 6:10 PM Phoenix time and on sandbox again at 10:10 PM, so
+do not start a demo just before that.
+
+- **`F5 Day 1 - Start`** before a demo. **Nothing starts them automatically.** It
+  finishes when every server is healthy and the app answers. The addresses do
+  not change.
+- **`F5 Day 1 - Stop`** when you are done. It saves the BIG-IP's configuration
+  first, so changes you made by hand survive.
+
+While stopped, the servers' disks and four fixed addresses are still billed, and
+the web servers are disabled in AAP so other Linux jobs skip them.
+
 ## Remove
 
-Launch `F5 Day 1 - Teardown`. On sandbox the nightly AWS teardown (6:30 PM and
-10:30 PM Phoenix time) removes it too, so do not start a demo just before it.
+Launch `F5 Day 1 - Teardown`. **Do this before the OpenShift cluster expires**: the
+Terraform state is in the cluster, and without it the servers stay on AWS, billed.

@@ -7,7 +7,11 @@
 
 locals {
   # Behind the firewall a server is reached at the firewall's outside address.
-  linux_hosts  = [for i in aws_instance.linux : var.firewall_enabled ? aws_eip.firewall["outside"].public_dns : i.public_dns]
+  # Beside a BIG-IP each server has a fixed address of its own (#1028).
+  linux_hosts = [for i, vm in aws_instance.linux :
+    var.firewall_enabled ? aws_eip.firewall["outside"].public_dns :
+    var.bigip_enabled ? aws_eip.bigip_web[i].public_dns : vm.public_dns
+  ]
   web_urls     = [for h in concat(local.linux_hosts, aws_instance.windows[*].public_dns) : "http://${h}"]
   ssh_commands = [for h in local.linux_hosts : "ssh ${var.linux_admin_username}@${h}"]
 }
@@ -80,8 +84,8 @@ output "ami_name" {
 output "bigip" {
   description = "The BIG-IP, or null. vip_private is what the virtual server listens on; vip_public is what a browser opens."
   value = var.bigip_enabled ? {
-    host          = aws_instance.bigip[0].public_dns
-    admin_url     = "https://${aws_instance.bigip[0].public_dns}:8443"
+    host          = aws_eip.bigip_admin[0].public_dns
+    admin_url     = "https://${aws_eip.bigip_admin[0].public_dns}:8443"
     private_ip    = local.bigip_private_ip
     vip_private   = local.bigip_vip
     vip_host      = aws_eip.bigip[0].public_dns
