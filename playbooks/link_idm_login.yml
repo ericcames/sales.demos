@@ -1,0 +1,51 @@
+---
+# ===========================================================================
+# link_idm_login.yml — let IdM users sign in to AAP, end to end (#1035).
+#
+#   1. idm_aap_trust.yml            AAP trusts IdM's CA. RESTARTS AAP the first
+#                                   time, so it is laptop-only.
+#   2. "IdM Day 2 - Link AAP Login"  the authenticator and its group maps.
+#   3. Signs in as an IdM superuser to prove it.
+#
+# setup.yml runs this on every bootstrap, before anyone is using AAP. Skipped
+# with `-e link_idm_login=false`. On an environment already linked, nothing
+# restarts.
+#
+#   ./utilities/run-playbook.sh playbooks/link_idm_login.yml \
+#     --limit sandbox -e target_env=sandbox
+# ===========================================================================
+
+- name: Make AAP trust IdM's CA
+  ansible.builtin.import_playbook: idm_aap_trust.yml
+
+- name: Link AAP sign-in to IdM
+  hosts: aap
+  gather_facts: false
+
+  tasks:
+    - name: Link the login
+      ansible.builtin.include_tasks: tasks/launch_and_wait.yml
+      vars:
+        launch_name: "IdM Day 2 - Link AAP Login"
+        launch_kind: job
+        launch_timeout_s: 900
+
+    - name: Sign in to AAP as an IdM superuser
+      ansible.builtin.uri:
+        url: "https://{{ aap_hostname }}/api/gateway/v1/me/"
+        url_username: "{{ idm_login_user | default('eames') }}"
+        url_password: "{{ env_secrets[aap_env_name].idm_user_password }}"
+        force_basic_auth: true
+        validate_certs: "{{ aap_validate_certs | default(false) | bool }}"
+      register: link_login
+      retries: 6
+      delay: 10
+      until: link_login.status == 200
+      no_log: true
+
+    - name: Fail unless IdM made them a superuser
+      ansible.builtin.assert:
+        that:
+          - link_login.json.results[0].is_superuser | default(false)
+        fail_msg: "{{ idm_login_user | default('eames') }} signed in through IdM but is not an AAP superuser."
+        success_msg: "{{ link_login.json.results[0].username }} signed in to AAP through IdM, as a superuser."

@@ -1,0 +1,46 @@
+---
+# ===========================================================================
+# install_ad.yml — build the Active Directory domain controller through AAP,
+# and wait (#1035). The twin of install_idm.yml, which must run first: the
+# workflow's last step makes IdM trust this domain.
+#
+# Launches "AD Day 1 - 0 Workflow". About 20 minutes the first time; a re-run
+# converges. Needs the Windows golden image (link_windows_image.yml).
+#
+#   ./utilities/run-playbook.sh playbooks/install_ad.yml \
+#     --limit sandbox -e target_env=sandbox
+# ===========================================================================
+
+- name: Build the Active Directory domain controller through AAP
+  hosts: aap
+  gather_facts: false
+
+  vars:
+    install_ad_workflow: "AD Day 1 - 0 Workflow"
+    install_ad_timeout_s: 3600
+
+  tasks:
+    - name: Assert exactly one environment is targeted
+      ansible.builtin.include_tasks: tasks/assert_target_environment.yml
+
+    - name: Assert the AAP connection details resolved
+      ansible.builtin.assert:
+        that:
+          - aap_hostname | default('') | length > 0
+          - aap_username | default('') | length > 0
+          - aap_password | default('') | length > 0
+        fail_msg: >-
+          aap_hostname and aap_username come from this environment's
+          connection.yml, aap_password from the vault. One of them is empty.
+        quiet: true
+
+    - name: Build AD
+      ansible.builtin.include_tasks: tasks/launch_and_wait.yml
+      vars:
+        launch_name: "{{ install_ad_workflow }}"
+        launch_kind: workflow
+        launch_timeout_s: "{{ install_ad_timeout_s }}"
+        launch_success: >-
+          The domain controller is ad-win-1 for ad.lab, in
+          {{ identity_namespace | default('sales-demos-identity-' ~ aap_env_name) }},
+          and IdM trusts it. No schedule removes it.

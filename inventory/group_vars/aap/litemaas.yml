@@ -17,7 +17,7 @@
 # 1.1 s. qwen3-14b was rejected: Qwen3's thinking mode put <think> text into the
 # answers and spent 190-204 of decide_remediation.yml's 256-token cap.
 #
-# Consumed by playbooks/publish_inference.yml (setup stage 11/15) and by
+# Consumed by playbooks/publish_inference.yml (setup stage 11/16) and by
 # controller_credentials.yml's "Sales Demos - Inference Endpoint". Override in
 # group_vars/<env>/local.yml; set litemaas_url: "" there to opt an environment
 # out entirely.
