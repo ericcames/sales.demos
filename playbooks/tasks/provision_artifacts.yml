@@ -18,13 +18,19 @@
 # it instead of the whole linuxweb or windemo group, so building one server no
 # longer reconfigures every other one. Launched on their own they get no
 # build_hosts and use the group, as before.
+#
+# PUBLISHED TWICE, because up to three of these run side by side (#1034) and AAP
+# merges their artifacts by name, keeping one. build_hosts_<hypervisor> cannot
+# collide; provision_summary.yml joins them into the final build_hosts. A
+# workflow with a single Provision (F5, Palo Alto) uses build_hosts directly.
 # ===========================================================================
 
 - name: Publish what was built to the rest of the workflow
   when: vm_inventory | default([]) | length > 0
   ansible.builtin.set_stats:
-    data:
-      build_hosts: "{{ vm_inventory | map(attribute='aap_host_name') | list }}"
+    data: "{{ {'build_hosts': _built, 'build_hosts_' ~ provision_hypervisor: _built} }}"
+  vars:
+    _built: "{{ vm_inventory | map(attribute='aap_host_name') | list }}"
 
 - name: Summarize
   ansible.builtin.debug:

@@ -1,0 +1,75 @@
+---
+# ===========================================================================
+# provision_summary.yml — what one launch built, and where (#1034). Run as
+# "Linux Day 1 - 1 Provision Summary" and "Windows Day 1 - 1 Provision Summary",
+# after the three Provision nodes that run side by side.
+#
+# TWO JOBS. It joins the three lists of new servers into one build_hosts, which
+# every later step runs on. And it says plainly which hypervisors failed.
+#
+# ONE HYPERVISOR FAILING DOES NOT STOP THE OTHERS. This node starts when any
+# Provision succeeded, so the servers that were built get finished. AAP still
+# marks the whole workflow failed, because nothing handles the failed node, so
+# the failure cannot be missed.
+#
+# A Provision whose hypervisor was not picked succeeds without building. So
+# this can start with nothing built at all, and must stop the chain: an empty
+# build_hosts would send the later steps to EVERY server in the group.
+# ===========================================================================
+
+- name: Summarize what was provisioned
+  hosts: aap
+  gather_facts: false
+
+  vars:
+    summary_picked: >-
+      {{ (hypervisors | default([], true)) if hypervisors | default([], true) is not string
+         else (hypervisors | replace(',', ' ') | split) }}
+    summary_names:
+      ocpvirt: OpenShift Virtualization
+      aws: AWS
+      azure: Azure
+    summary_built:
+      ocpvirt: "{{ build_hosts_ocpvirt | default([]) }}"
+      aws: "{{ build_hosts_aws | default([]) }}"
+      azure: "{{ build_hosts_azure | default([]) }}"
+    summary_hosts: "{{ summary_built.ocpvirt + summary_built.aws + summary_built.azure }}"
+    summary_failed: >-
+      {%- set ns = namespace(failed=[]) -%}
+      {%- for h in summary_picked if not summary_built[h] -%}
+      {%- set ns.failed = ns.failed + [summary_names[h]] -%}
+      {%- endfor -%}
+      {{ ns.failed }}
+
+  tasks:
+    - name: Assert exactly one environment is targeted
+      ansible.builtin.include_tasks: tasks/assert_target_environment.yml
+
+    - name: Show what was built
+      ansible.builtin.debug:
+        msg: >-
+          {{ summary_names[item] }}: {{ summary_built[item] | join(', ')
+             if summary_built[item] else 'FAILED, nothing was built. Open its Provision job in this workflow for the reason.' }}
+      loop: "{{ summary_picked }}"
+
+    - name: Stop when nothing was built
+      ansible.builtin.assert:
+        that:
+          - summary_hosts | length > 0
+        fail_msg: >-
+          Nothing was built on {{ summary_failed | join(' or ') | default('any hypervisor', true) }},
+          so there is nothing to configure.
+        quiet: true
+
+    - name: Hand the new servers to the rest of the workflow
+      ansible.builtin.set_stats:
+        data:
+          build_hosts: "{{ summary_hosts }}"
+
+    - name: Say how the workflow will end
+      when: summary_failed | length > 0
+      ansible.builtin.debug:
+        msg: >-
+          {{ summary_failed | join(' and ') }} failed. The other servers will be
+          finished, and the workflow will then end as failed. Fix the cause and
+          launch it again with only {{ summary_failed | join(' and ') }} picked.

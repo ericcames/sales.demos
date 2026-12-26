@@ -381,7 +381,7 @@ controller_workflows_all:
     survey_enabled: true
     survey_spec:
       name: ""
-      description: "Pick a hypervisor, VM size tier, workload role and farm size"
+      description: "Pick the hypervisors, VM size tier, workload role and farm size"
       spec:
         # ASKED HERE BECAUSE A TRIGGER CANNOT PASS WHAT THE SURVEY DOES NOT ASK
         # (#242). A launcher, EDA rulebook or GitHub Action hands extra_vars to
@@ -391,11 +391,10 @@ controller_workflows_all:
         # `400 Variables ... are not allowed on launch` unless
         # ask_variables_on_launch is set. dc1.azure found that live (AB#91).
         #
-        # So this question is what lets `Self-Service - Request Linux Server`
-        # pass a hypervisor through at all. The Provision template below has
-        # had it since #238; the workflow survey overrides its nodes', so
-        # without it here the workflow silently fell back to the ocpvirt
-        # default and the choice was unreachable from every entry point.
+        # `hypervisors`, PLURAL, AND NOT `hypervisor` (#1034). A workflow's own
+        # answers outrank its nodes' extra_data, so a `hypervisor` asked here
+        # would override the one each Provision node pins below, and all three
+        # would build on the same hypervisor.
         #
         # ONLY WHAT provision_vm.yml ACCEPTS IS LISTED.
         #
@@ -404,13 +403,13 @@ controller_workflows_all:
         # ansible_eda are the known ones. Turning it on early would open both
         # workflows to arbitrary extra_vars from any caller, which is the
         # opposite of the #300 safety posture.
-        - question_name: Hypervisor
+        - question_name: Hypervisors
           question_description: >-
-            Where to build it. ocpvirt is this cluster; aws and azure use
-            the cloud environment that came with this RHDP order, and need its
-            keys in the vault (#244, #246).
-          variable: hypervisor
-          type: multiplechoice
+            Where to build. Pick one, two or all three; each gets its own
+            servers, built at the same time. ocpvirt is this cluster. aws and
+            azure are billed while the servers exist.
+          variable: hypervisors
+          type: multiselect
           required: true
           default: ocpvirt
           choices:
@@ -452,7 +451,7 @@ controller_workflows_all:
             - app
         - question_name: How many VMs
           question_description: >-
-            Size of the farm, 1 or 2. On OpenShift the free memory is measured
+            Servers on each hypervisor, 1 or 2. On OpenShift the free memory is measured
             first, and a build that does not fit is refused. One large Linux
             and one large Windows fit beside the identity servers; for two of
             each, pick medium. Cluster Day 0 - Probe Capacity shows the room.
@@ -465,9 +464,9 @@ controller_workflows_all:
         - question_name: Join IdM
           question_description: >-
             Join the VMs to Red Hat IdM, so IdM users sign in with their own
-            accounts under the HBAC and sudo rules kept in git. Needs the
-            IdM server (IdM Day 1 - 0 Workflow), OpenShift, and a web, db or
-            app role. Decided at build time: yes gives each VM a fixed
+            accounts under the HBAC and sudo rules kept in git. Applies to the
+            OpenShift servers only. Needs the IdM server
+            (IdM Day 1 - 0 Workflow) and a web, db or app role. Decided at build time: yes gives each VM a fixed
             address on the identity network.
           variable: idm_enroll
           type: multiplechoice
@@ -479,12 +478,50 @@ controller_workflows_all:
 
     related:
       workflow_nodes:
-        # 1. Terraform creates the VM and registers it as a managed host.
-        #    Note this returns BEFORE the guest's sshd is up — the next node
-        #    handles that, see below.
-        - identifier: provision
+        # 1. Three Provisions side by side, one per hypervisor. The ones not
+        #    picked end in seconds. Each registers its servers and returns
+        #    BEFORE they answer; the register step waits for them.
+        - identifier: provision_ocpvirt
+          extra_data:
+            hypervisor: ocpvirt
           unified_job_template:
             name: "Linux Day 1 - 1 Provision"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: summary
+
+        - identifier: provision_aws
+          extra_data:
+            hypervisor: aws
+          unified_job_template:
+            name: "Linux Day 1 - 1 Provision"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: summary
+
+        - identifier: provision_azure
+          extra_data:
+            hypervisor: azure
+          unified_job_template:
+            name: "Linux Day 1 - 1 Provision"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: summary
+
+        # Starts once all three have ended, if ANY succeeded, so one cloud
+        # failing does not stop the others. No all_parents_must_converge here.
+        - identifier: summary
+          unified_job_template:
+            name: "Linux Day 1 - 1 Provision Summary"
             type: job_template
             organization:
               name: "IT Service Automation"
@@ -604,7 +641,7 @@ controller_workflows_all:
     survey_enabled: true
     survey_spec:
       name: ""
-      description: "Pick a hypervisor, VM size tier, workload role and farm size"
+      description: "Pick the hypervisors, VM size tier, workload role and farm size"
       spec:
         # ASKED HERE BECAUSE A TRIGGER CANNOT PASS WHAT THE SURVEY DOES NOT ASK
         # (#242). A launcher, EDA rulebook or GitHub Action hands extra_vars to
@@ -614,24 +651,23 @@ controller_workflows_all:
         # `400 Variables ... are not allowed on launch` unless
         # ask_variables_on_launch is set. dc1.azure found that live (AB#91).
         #
-        # So this question is what lets `Self-Service - Request Linux Server`
-        # pass a hypervisor through at all. The Provision template below has
-        # had it since #238; the workflow survey overrides its nodes', so
-        # without it here the workflow silently fell back to the ocpvirt
-        # default and the choice was unreachable from every entry point.
+        # `hypervisors`, PLURAL, AND NOT `hypervisor` (#1034). A workflow's own
+        # answers outrank its nodes' extra_data, so a `hypervisor` asked here
+        # would override the one each Provision node pins below, and all three
+        # would build on the same hypervisor.
         #
         # ask_variables_on_launch STAYS OFF until something needs a variable
         # that is not a question here -- #243's ticket_number / ticket_sys_id /
         # ansible_eda are the known ones. Turning it on early would open both
         # workflows to arbitrary extra_vars from any caller, which is the
         # opposite of the #300 safety posture.
-        - question_name: Hypervisor
+        - question_name: Hypervisors
           question_description: >-
-            Where to build it. ocpvirt is this cluster; aws and azure use
-            the cloud environment that came with this RHDP order, and need its
-            keys in the vault (#244, #246).
-          variable: hypervisor
-          type: multiplechoice
+            Where to build. Pick one, two or all three; each gets its own
+            servers, built at the same time. ocpvirt is this cluster. aws and
+            azure are billed while the servers exist.
+          variable: hypervisors
+          type: multiselect
           required: true
           default: ocpvirt
           choices:
@@ -674,7 +710,7 @@ controller_workflows_all:
             - app
         - question_name: How many VMs
           question_description: >-
-            Size of the farm, 1 or 2. On OpenShift the free memory is measured
+            Servers on each hypervisor, 1 or 2. On OpenShift the free memory is measured
             first, and a build that does not fit is refused. One large Linux
             and one large Windows fit beside the identity servers; for two of
             each, pick medium. Cluster Day 0 - Probe Capacity shows the room.
@@ -697,12 +733,50 @@ controller_workflows_all:
 
     related:
       workflow_nodes:
-        # 1. Terraform creates the VM and registers it as a managed host.
-        #    Returns BEFORE the guest is reachable — the next node handles
-        #    that, see below.
-        - identifier: provision
+        # 1. Three Provisions side by side, one per hypervisor. The ones not
+        #    picked end in seconds. Each registers its servers and returns
+        #    BEFORE they answer; the patch step waits for them.
+        - identifier: provision_ocpvirt
+          extra_data:
+            hypervisor: ocpvirt
           unified_job_template:
             name: "Windows Day 1 - 1 Provision"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: summary
+
+        - identifier: provision_aws
+          extra_data:
+            hypervisor: aws
+          unified_job_template:
+            name: "Windows Day 1 - 1 Provision"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: summary
+
+        - identifier: provision_azure
+          extra_data:
+            hypervisor: azure
+          unified_job_template:
+            name: "Windows Day 1 - 1 Provision"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: summary
+
+        # Starts once all three have ended, if ANY succeeded, so one cloud
+        # failing does not stop the others. No all_parents_must_converge here.
+        - identifier: summary
+          unified_job_template:
+            name: "Windows Day 1 - 1 Provision Summary"
             type: job_template
             organization:
               name: "IT Service Automation"
