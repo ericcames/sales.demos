@@ -1,0 +1,43 @@
+---
+# ===========================================================================
+# check_build_room.yml — is there room on OpenShift for the Linux AND the
+# Windows servers of one "Build Everything" launch? (#1036). Changes nothing.
+#
+# Each Provision measures the free memory for itself (#1033), but here two run
+# at the same moment: both can see the same free 20 GiB and both decide they
+# fit. The loser's VM would then sit Pending. This asks for the two together,
+# before either starts.
+#
+# Skipped when OpenShift is not among the hypervisors picked.
+# ===========================================================================
+
+- name: Check there is room for both builds
+  hosts: aap
+  gather_facts: false
+
+  vars:
+    room_hypervisors: >-
+      {{ (hypervisors | default(['ocpvirt'], true)) if hypervisors | default([], true) is not string
+         else (hypervisors | replace(',', ' ') | split) }}
+    room_per_os: "{{ vm_count | default(1) | int }}"
+    room_vm_names: >-
+      {%- set ns = namespace(names=[]) -%}
+      {%- for os in ['lnx', 'win'] -%}
+      {%- for i in range(1, room_per_os | int + 1) -%}
+      {%- set ns.names = ns.names + [vm_role | default('web') ~ '-' ~ os ~ '-' ~ i] -%}
+      {%- endfor -%}
+      {%- endfor -%}
+      {{ ns.names }}
+
+  tasks:
+    - name: Assert exactly one environment is targeted
+      ansible.builtin.include_tasks: tasks/assert_target_environment.yml
+
+    - name: Check the room on OpenShift
+      when: "'ocpvirt' in room_hypervisors"
+      ansible.builtin.include_tasks: tasks/assert_memory_room.yml
+      vars:
+        room_tier: "{{ vm_size_tier | default('large') }}"
+        room_count: "{{ room_per_os | int * 2 }}"
+        room_names: "{{ room_vm_names }}"
+        room_what: "{{ room_vm_names | join(' and ') }}"

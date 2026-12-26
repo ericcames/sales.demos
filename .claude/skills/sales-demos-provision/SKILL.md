@@ -59,6 +59,9 @@ picked. **How many VMs** is per hypervisor. **Join IdM** applies to the OpenShif
 servers. By API, `hypervisors` is a list: `{"hypervisors": ["ocpvirt", "aws"]}`.
 From a laptop, `provision_vm.yml` builds on one `hypervisor` at a time.
 
+**Linux and Windows together (#1036):** launch `Build Everything - Linux and Windows`.
+It checks OpenShift has room for both, then runs the two workflows side by side.
+
 **`hypervisor=aws` builds on EC2 (#244).** It needs the environment's AWS keys in
 the vault (`bash utilities/set-env-passwords.sh <env>`) and, for AAP, a
 `config.yml` run afterwards. Each role gets its own VPC and its own state,
