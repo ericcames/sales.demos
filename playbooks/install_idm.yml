@@ -3,8 +3,8 @@
 # install_idm.yml — build the Red Hat IdM server through AAP, and wait (#993).
 # ===========================================================================
 # Launches "IdM Day 1 - 0 Workflow" and waits for it to finish, failing if it
-# does not succeed. setup.yml runs it as an optional stage
-# (`-e install_idm=true`); it is also runnable on its own.
+# does not succeed. setup.yml runs it on every bootstrap (#1035), skipped with
+# `-e install_idm=false`; it is also runnable on its own.
 #
 # WHY THROUGH AAP, NOT BY IMPORTING THE PLAYBOOKS. Installing IdM means SSH to
 # the server's in-cluster name, idm-lnx-1.sales-demos-identity-<env>.svc,
@@ -44,30 +44,13 @@
           connection.yml, aap_password from the vault. One of them is empty.
         quiet: true
 
-    - name: "Launch the IdM workflow and wait: {{ install_idm_workflow }}"
-      ansible.controller.workflow_launch:
-        workflow_template: "{{ install_idm_workflow }}"
-        organization: "{{ aap_organization_name | default('IT Service Automation') }}"
-        controller_host: "https://{{ aap_hostname }}"
-        controller_username: "{{ aap_username }}"
-        controller_password: "{{ aap_password }}"
-        validate_certs: "{{ aap_validate_certs | default(false) }}"
-        wait: true
-        timeout: "{{ install_idm_timeout_s }}"
-      register: install_idm_job
-      # Failure is reported by the task below, with the job URL in it.
-      failed_when: false
-
-    - name: Fail unless the workflow succeeded
-      ansible.builtin.assert:
-        that:
-          - install_idm_job.status | default('') == 'successful'
-        fail_msg: >-
-          {{ install_idm_workflow }} ended {{ install_idm_job.status | default('without a status') }}
-          {{ install_idm_job.msg | default('') }}. See
-          https://{{ aap_hostname }}/execution/workflow-jobs/{{ install_idm_job.id | default('') }}/output
-        success_msg: >-
-          {{ install_idm_workflow }} succeeded: workflow job
-          {{ install_idm_job.id }}. The IdM server is idm-lnx-1.idm.lab in
+    - name: Build IdM
+      ansible.builtin.include_tasks: tasks/launch_and_wait.yml
+      vars:
+        launch_name: "{{ install_idm_workflow }}"
+        launch_kind: workflow
+        launch_timeout_s: "{{ install_idm_timeout_s }}"
+        launch_success: >-
+          The IdM server is idm-lnx-1.idm.lab in
           {{ identity_namespace | default('sales-demos-identity-' ~ aap_env_name) }},
           in the AAP group idmservers. No schedule removes it.

@@ -7,7 +7,7 @@
 #     -e target_env=sandbox \
 #     --vault-id sales.demos@~/secrets/.vault_pass_sales_demos
 #
-# Fifteen stages, in this order:
+# Sixteen stages, in this order:
 #
 #   1. configure_node.yml          Tune kubelet's image GC thresholds and cap
 #                                  container logs, so GC acts in a band BELOW
@@ -78,31 +78,30 @@
 #  12. portal.yml                  Deploy the self-service portal — Helm chart,
 #                                  OAuth app, org sync. Default on, skipped with
 #                                  `-e install_portal=false` (#547).
-#  13. generate_env_urls.yml       Regenerate the environment URL reference file
+#  13. install_idm.yml             Build the identity servers through AAP (#1035):
+#      install_ad.yml              the Red Hat IdM server, then an Active
+#      link_idm_login.yml          Directory domain controller IdM trusts, then
+#                                  AAP sign-in through IdM. The last one restarts
+#                                  AAP, which is why it is here and not later:
+#                                  nobody is using it yet. BEFORE the probe, so
+#                                  the room it reports is what is really left.
+#                                  Skippable: `-e install_idm=false` skips all
+#                                  three; `-e install_ad=false` and
+#                                  `-e link_idm_login=false` skip one each.
+#  14. generate_env_urls.yml       Regenerate the environment URL reference file
 #                                  with credentials (laptop-only). Runs
 #                                  automatically since the vault is always
 #                                  available during setup.
-#  14. probe_env.yml               Measure the cluster now that everything is
+#  15. probe_env.yml               Measure the cluster now that everything is
 #                                  installed — CPU, memory, storage, and
 #                                  how many more VMs fit. Strictly
 #                                  read-only (#100).
 #      prime_ee.yml                Then run that probe once THROUGH AAP, so AAP
 #                                  pulls the EE, and pin it with the keeper
-#                                  stage 15 asserts on (#834).
-#  15. prepare_env.yml             Prove it. Checks the boot source, the storage
+#                                  stage 16 asserts on (#834).
+#  16. prepare_env.yml             Prove it. Checks the boot source, the storage
 #                                  clone strategy and ingress, then builds one
 #                                  real VM, times it, and destroys it.
-#
-#  OPTIONAL, AND OFF BY DEFAULT, so the fifteen above and their timings are
-#  unchanged unless asked for:
-#
-#      install_idm.yml             Build the Red Hat IdM server through AAP
-#                                  (`-e install_idm=true`, #993). After stage 15
-#                                  because it launches "IdM Day 1 - 0 Workflow",
-#                                  which needs stage 7's templates and the EE.
-#                                  About 20 minutes, ending with the permanent
-#                                  users applied (#1006). The server is identity
-#                                  infrastructure and no schedule removes it.
 #
 # WHY THE AAP HALF IS CONFIG-AS-CODE RATHER THAN A BOOTSTRAP STEP. #1 originally
 # described porting a bootstrap path from aap.as.code, and flagged the cost
@@ -162,15 +161,9 @@
 # probe_env.yml to see how many VMs fit after adding or removing
 # workloads, prepare_env.yml to re-check an environment that has been idle.
 #
-# EXPECT ROUGHLY 30-35 MINUTES: about 2 for the monitoring storage switch,
-# about 4 for CNV, 1-2 for the RHEL 9 golden image import, about 7-10 for the
-# Windows golden image import, a few for shared objects, several for the AAP
-# objects and the first Hub image mirror,
-# about 1 for the MCP server, about 5 for Automation Orchestrator and its
-# database, about 2 to configure AO, 1-6 to publish LiteMaaS and
-# enable Lightspeed (the first enable waits out its rollout), about 5-10 for the self-service portal
-# (Helm + operator), about 1 for env URLs, about 1 for the probe, and about 1
-# to verify. That is on top of RHDP provisioning the environment itself.
+# EXPECT ABOUT TWO HOURS. Stages 1-12 and 14-16 measured 70 minutes together on
+# 2026-12-24. Stage 13 adds roughly 45: about 20 for IdM, 20 for AD, and a few
+# for AAP to restart. That is on top of RHDP provisioning the environment.
 # Pass `-e install_ao=false` to skip both AO stages.
 # Pass `-e publish_inference=false` to skip LiteMaaS and Lightspeed.
 # Pass `-e install_portal=false` to skip the portal.
@@ -178,9 +171,38 @@
 # Pass `-e link_windows_image=false` to skip the Windows golden image import.
 # Pass `-e configure_monitoring=false` to leave the cluster Prometheus on its
 # stock node-local emptyDir.
-# Pass `-e install_idm=true` to also build the Red Hat IdM server.
+# Pass `-e install_idm=false` to skip the identity servers and their AAP login.
 # A timing summary is printed at the end showing per-stage elapsed times.
 # ===========================================================================
+
+# BEFORE ANYTHING IS TOUCHED. These are read an hour in, and a missing one should
+# cost a second rather than the hour.
+- name: Check the identity servers' passwords
+  hosts: aap
+  gather_facts: false
+  tasks:
+    - name: Assert exactly one environment is targeted
+      ansible.builtin.include_tasks: tasks/assert_target_environment.yml
+
+    - name: Assert the identity passwords are in the vault
+      vars:
+        _want: >-
+          {{ (['idm_admin_password', 'idm_dm_password', 'idm_user_password'] if install_idm | default(true) | bool else [])
+             + (['windows_admin_password'] if install_ad | default(install_idm | default(true)) | bool else []) }}
+        _missing: >-
+          {%- set ns = namespace(names=[]) -%}
+          {%- for k in _want if (env_secrets[aap_env_name][k] | default('CHANGEME', true) | string) is search('CHANGEME') -%}
+          {%- set ns.names = ns.names + [k] -%}
+          {%- endfor -%}
+          {{ ns.names }}
+      ansible.builtin.assert:
+        that:
+          - _missing | length == 0
+        fail_msg: >-
+          Not in the vault for {{ aap_env_name }}: {{ _missing | join(', ') }}. Add them under
+          env_secrets.{{ aap_env_name }} (secrets.yml.example shows the shape), or skip the
+          identity servers with -e install_idm=false, or only AD with -e install_ad=false.
+        quiet: true
 
 - name: "Timer: setup start"
   hosts: aap
@@ -190,7 +212,7 @@
       ansible.builtin.set_fact:
         setup_t_start: "{{ now(utc=true).strftime('%s') | int }}"
 
-- name: Phase 0 (1/15) — tune kubelet disk management
+- name: Phase 0 (1/16) — tune kubelet disk management
   # REBOOTS THE NODE (up to ~15 min on a single-node cluster). First for exactly
   # that reason: on a bare environment there is nothing running to disturb.
   # Skipped with `-e configure_node=false` -- which is the right flag on any
@@ -206,7 +228,7 @@
       ansible.builtin.set_fact:
         setup_t_node_tuning: "{{ now(utc=true).strftime('%s') | int }}"
 
-- name: Phase 0 (2/15) — persist the cluster monitoring storage
+- name: Phase 0 (2/16) — persist the cluster monitoring storage
   # DEFAULT ON, AND SKIPPABLE. Stock OpenShift puts the Prometheus TSDB on an
   # emptyDir with 15 days of retention and no size cap, which on a single-node
   # cluster with one ~107 GB disk grows into ~10 GB of the same filesystem the
@@ -226,7 +248,7 @@
       ansible.builtin.set_fact:
         setup_t_monitoring: "{{ now(utc=true).strftime('%s') | int }}"
 
-- name: Phase 0 (3/15) — install OpenShift Virtualization
+- name: Phase 0 (3/16) — install OpenShift Virtualization
   ansible.builtin.import_playbook: install_cnv.yml
 
 - name: "Timer: after CNV"
@@ -237,7 +259,7 @@
       ansible.builtin.set_fact:
         setup_t_cnv: "{{ now(utc=true).strftime('%s') | int }}"
 
-- name: Phase 0 (4/15) — link the RHEL 9 CIS L1 golden image
+- name: Phase 0 (4/16) — link the RHEL 9 CIS L1 golden image
   # DEFAULT ON, AND SKIPPABLE. Needs the HyperConverged CR from stage 3 and the
   # quay credentials in the vault. `-e link_rhel9_image=false` skips it for
   # environments where the quay creds are not configured yet; the stock rhel9
@@ -253,7 +275,7 @@
       ansible.builtin.set_fact:
         setup_t_rhel9: "{{ now(utc=true).strftime('%s') | int }}"
 
-- name: Phase 0 (5/15) — link the Windows golden image
+- name: Phase 0 (5/16) — link the Windows golden image
   # DEFAULT ON, AND SKIPPABLE. Same pattern as RHEL 9, but needs the quay
   # credentials too (the Windows image is in a private repository).
   # `-e link_windows_image=false` skips it for environments where the quay
@@ -270,7 +292,7 @@
       ansible.builtin.set_fact:
         setup_t_windows: "{{ now(utc=true).strftime('%s') | int }}"
 
-- name: Phase 0 (6/15) — ensure shared cluster objects
+- name: Phase 0 (6/16) — ensure shared cluster objects
   # VM namespace, Terraform state namespace, sd1.* instance type catalog.
   # Without this, the nightly teardown schedules fail on a new cluster (#530).
   ansible.builtin.import_playbook: ensure_shared_objects.yml
@@ -283,7 +305,7 @@
       ansible.builtin.set_fact:
         setup_t_shared: "{{ now(utc=true).strftime('%s') | int }}"
 
-- name: Phase 0 (7/15) — apply the AAP configuration
+- name: Phase 0 (7/16) — apply the AAP configuration
   ansible.builtin.import_playbook: config.yml
 
 - name: "Timer: after AAP config"
@@ -294,7 +316,7 @@
       ansible.builtin.set_fact:
         setup_t_config: "{{ now(utc=true).strftime('%s') | int }}"
 
-- name: Phase 0 (8/15) — deploy the AAP MCP server
+- name: Phase 0 (8/16) — deploy the AAP MCP server
   ansible.builtin.import_playbook: mcp_server.yml
 
 - name: "Timer: after MCP server"
@@ -305,7 +327,7 @@
       ansible.builtin.set_fact:
         setup_t_mcp: "{{ now(utc=true).strftime('%s') | int }}"
 
-- name: Phase 0 (9/15) — install Automation Orchestrator and its database
+- name: Phase 0 (9/16) — install Automation Orchestrator and its database
   # DEFAULT ON, AND SKIPPABLE. #141 wants AO in every build, so the default is
   # true rather than an opt-in nobody remembers. The flag exists because this
   # stage installs two operators and a database and is the longest-running
@@ -323,7 +345,7 @@
       ansible.builtin.set_fact:
         setup_t_ao_install: "{{ now(utc=true).strftime('%s') | int }}"
 
-- name: Phase 0 (10/15) — configure Automation Orchestrator
+- name: Phase 0 (10/16) — configure Automation Orchestrator
   # Gated on the same flag as install. If AO was not installed, there is nothing
   # to configure — and configure_ao.yml asserts the Route exists, so it would
   # fail cleanly anyway. A separate `configure_ao` flag is not needed unless
@@ -331,7 +353,7 @@
   ansible.builtin.import_playbook: configure_ao.yml
   when: install_ao | default(true) | bool
 
-- name: Phase 0 (10/15) — connect Automation Orchestrator to the AAP MCP server
+- name: Phase 0 (10/16) — connect Automation Orchestrator to the AAP MCP server
   # Without it, ao_workflows.yml stops at the first workflow with an MCP node on
   # every fresh environment (#966). Part of stage 10, not a stage of its own: it
   # is the rest of connecting AO to AAP. Its AAP token is held only in AO, and
@@ -349,7 +371,7 @@
       ansible.builtin.set_fact:
         setup_t_ao_config: "{{ now(utc=true).strftime('%s') | int }}"
 
-- name: Phase 0 (11/15) — publish the model endpoint and enable Lightspeed
+- name: Phase 0 (11/16) — publish the model endpoint and enable Lightspeed
   # DEFAULT ON WHEREVER LITEMAAS IS CONFIGURED (#829). litemaas_url and
   # litemaas_model are committed in group_vars/aap/litemaas.yml, and the key is
   # each SE's own never-expiring portal key in the vault (#825). After
@@ -370,7 +392,7 @@
       ansible.builtin.set_fact:
         setup_t_inference: "{{ now(utc=true).strftime('%s') | int }}"
 
-- name: Phase 0 (12/15) — deploy the self-service portal
+- name: Phase 0 (12/16) — deploy the self-service portal
   # DEFAULT ON, AND SKIPPABLE. Same pattern as install_ao: the user always wants
   # it, but `-e install_portal=false` skips it when a hung Helm deploy must not
   # block a build that is otherwise fine. portal.yml stays runnable on its own
@@ -387,7 +409,31 @@
       ansible.builtin.set_fact:
         setup_t_portal: "{{ now(utc=true).strftime('%s') | int }}"
 
-- name: Phase 0 (13/15) — generate the environment URL reference
+- name: Phase 0 (13/16) — build the Red Hat IdM server
+  # ON EVERY BOOTSTRAP (#1035). Identity is infrastructure: the demos assume it,
+  # and it holds about 17 GiB with AD for the environment's life. After
+  # config.yml, whose templates these launch. An AAP job builds the servers,
+  # because their addresses resolve only inside the cluster.
+  ansible.builtin.import_playbook: install_idm.yml
+  when: install_idm | default(true) | bool
+
+- name: Phase 0 (13/16) — build the Active Directory domain controller
+  ansible.builtin.import_playbook: install_ad.yml
+  when: install_ad | default(install_idm | default(true)) | bool
+
+- name: Phase 0 (13/16) — let IdM users sign in to AAP
+  ansible.builtin.import_playbook: link_idm_login.yml
+  when: link_idm_login | default(install_idm | default(true)) | bool
+
+- name: "Timer: after identity"
+  hosts: aap
+  gather_facts: false
+  tasks:
+    - name: Record time after the identity servers
+      ansible.builtin.set_fact:
+        setup_t_identity: "{{ now(utc=true).strftime('%s') | int }}"
+
+- name: Phase 0 (14/16) — generate the environment URL reference
   # Credentials are included by default (#565). setup.yml is always a laptop
   # command and the vault is always available.
   ansible.builtin.import_playbook: generate_env_urls.yml
@@ -400,15 +446,15 @@
       ansible.builtin.set_fact:
         setup_t_env_urls: "{{ now(utc=true).strftime('%s') | int }}"
 
-- name: Phase 0 (14/15) — probe the environment
+- name: Phase 0 (15/16) — probe the environment
   # STRICTLY READ-ONLY. Measures CPU, memory and storage now that everything is
   # installed (AO, portal, MCP server all running). The number of VMs that fit
   # reflects the cluster's real capacity under full load,
   # not an optimistic pre-install measurement (#100).
   ansible.builtin.import_playbook: probe_env.yml
 
-- name: Phase 0 (14/15) — run one job through AAP and pin the execution environment
-  # Part of stage 14, and timed with it. Stage 15 asserts the EE keeper is Ready,
+- name: Phase 0 (15/16) — run one job through AAP and pin the execution environment
+  # Part of stage 15, and timed with it. Stage 16 asserts the EE keeper is Ready,
   # and nothing before this point can have created it on a fresh cluster (#834).
   ansible.builtin.import_playbook: prime_ee.yml
 
@@ -420,7 +466,7 @@
       ansible.builtin.set_fact:
         setup_t_probe: "{{ now(utc=true).strftime('%s') | int }}"
 
-- name: Phase 0 (15/15) — prove the environment is demo-ready
+- name: Phase 0 (16/16) — prove the environment is demo-ready
   ansible.builtin.import_playbook: prepare_env.yml
 
 - name: "Timer: after verify"
@@ -430,21 +476,6 @@
     - name: Record time after environment verification
       ansible.builtin.set_fact:
         setup_t_verify: "{{ now(utc=true).strftime('%s') | int }}"
-
-- name: Phase 0 (optional) — build the Red Hat IdM server
-  # OFF BY DEFAULT, unlike AO and the portal: it costs about 20 minutes and
-  # 8 GiB of the node for the whole life of the environment, and only the IdM
-  # demos need it. install_idm.yml stays runnable on its own afterwards.
-  ansible.builtin.import_playbook: install_idm.yml
-  when: install_idm | default(false) | bool
-
-- name: "Timer: after IdM"
-  hosts: aap
-  gather_facts: false
-  tasks:
-    - name: Record time after the IdM server
-      ansible.builtin.set_fact:
-        setup_t_idm: "{{ now(utc=true).strftime('%s') | int }}"
 
 - name: "Phase 0 — timing summary"
   hosts: aap
@@ -465,11 +496,11 @@
           ao_configure: "{{ (setup_t_ao_config | int) - (setup_t_ao_install | int) }}"
           inference: "{{ (setup_t_inference | int) - (setup_t_ao_config | int) }}"
           portal: "{{ (setup_t_portal | int) - (setup_t_inference | int) }}"
-          env_urls: "{{ (setup_t_env_urls | int) - (setup_t_portal | int) }}"
+          identity: "{{ (setup_t_identity | int) - (setup_t_portal | int) }}"
+          env_urls: "{{ (setup_t_env_urls | int) - (setup_t_identity | int) }}"
           probe: "{{ (setup_t_probe | int) - (setup_t_env_urls | int) }}"
           verify: "{{ (setup_t_verify | int) - (setup_t_probe | int) }}"
-          idm: "{{ (setup_t_idm | int) - (setup_t_verify | int) }}"
-          total: "{{ (setup_t_idm | int) - (setup_t_start | int) }}"
+          total: "{{ (setup_t_verify | int) - (setup_t_start | int) }}"
 
     - name: Print the timing summary
       ansible.builtin.debug:
@@ -488,10 +519,10 @@
           - "  Configure AO:             {{ setup_elapsed.ao_configure }}s{{ ' (skipped)' if not (install_ao | default(true) | bool) else '' }}"
           - "  LiteMaaS + Lightspeed:    {{ setup_elapsed.inference }}s{{ ' (skipped)' if not ((publish_inference | default(true) | bool) and (litemaas_url | default('') | length > 0)) else '' }}"
           - "  Self-service portal:      {{ setup_elapsed.portal }}s{{ ' (skipped)' if not (install_portal | default(true) | bool) else '' }}"
+          - "  Identity (IdM, AD, login): {{ setup_elapsed.identity }}s{{ ' (skipped)' if not (install_idm | default(true) | bool) else '' }}"
           - "  Generate env URLs:        {{ setup_elapsed.env_urls }}s"
           - "  Probe environment:        {{ setup_elapsed.probe }}s"
           - "  Verify environment:       {{ setup_elapsed.verify }}s"
-          - "  IdM server (optional):    {{ setup_elapsed.idm }}s{{ ' (skipped)' if not (install_idm | default(false) | bool) else '' }}"
           - "  -----------------------------------"
           - "  TOTAL:                    {{ setup_elapsed.total }}s ({{ ((setup_elapsed.total | int) / 60) | round(1) }} min)"
           - "====================================="

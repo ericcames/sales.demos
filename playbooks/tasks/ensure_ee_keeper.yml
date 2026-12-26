@@ -140,7 +140,7 @@
 # jobs against the registry. On a fresh cluster setup.yml reaches this at
 # stage 6, before config.yml (stage 7) has mirrored the EE into PAH or run any
 # job, so neither the secret nor the image exists yet. Failing here stopped
-# every fresh bootstrap. Skip instead: prime_ee.yml (end of setup stage 14, #834)
+# every fresh bootstrap. Skip instead: prime_ee.yml (end of setup stage 15, #834)
 # runs one job through AAP and then re-runs this file, and so does every
 # provision (terraform_ocpvirt.yml -> ensure_shared_objects.yml). Setup's final
 # stage does NOT: its smoke-test VM goes straight to the Kubernetes API.

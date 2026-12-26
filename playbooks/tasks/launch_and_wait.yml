@@ -1,0 +1,54 @@
+---
+# ===========================================================================
+# tasks/launch_and_wait.yml — run something in AAP from the laptop, wait for
+# it, and fail with its URL if it does not succeed.
+#
+#   launch_name       the workflow or job template
+#   launch_kind       workflow | job
+#   launch_timeout_s  how long to wait
+#   launch_success    what to say when it works
+# ===========================================================================
+
+- name: "Launch the workflow and wait: {{ launch_name }}"
+  when: launch_kind == 'workflow'
+  ansible.controller.workflow_launch:
+    workflow_template: "{{ launch_name }}"
+    organization: "{{ aap_organization_name | default('IT Service Automation') }}"
+    controller_host: "https://{{ aap_hostname }}"
+    controller_username: "{{ aap_username }}"
+    controller_password: "{{ aap_password }}"
+    validate_certs: "{{ aap_validate_certs | default(false) }}"
+    request_timeout: "{{ aap_request_timeout | default(30) }}"
+    wait: true
+    timeout: "{{ launch_timeout_s }}"
+  register: _launch_workflow
+  # Reported below, with the URL in it.
+  failed_when: false
+
+- name: "Launch the job and wait: {{ launch_name }}"
+  when: launch_kind == 'job'
+  ansible.controller.job_launch:
+    job_template: "{{ launch_name }}"
+    organization: "{{ aap_organization_name | default('IT Service Automation') }}"
+    controller_host: "https://{{ aap_hostname }}"
+    controller_username: "{{ aap_username }}"
+    controller_password: "{{ aap_password }}"
+    validate_certs: "{{ aap_validate_certs | default(false) }}"
+    request_timeout: "{{ aap_request_timeout | default(30) }}"
+    wait: true
+    timeout: "{{ launch_timeout_s }}"
+  register: _launch_job
+  failed_when: false
+
+- name: "Fail unless it succeeded: {{ launch_name }}"
+  vars:
+    _launched: "{{ _launch_workflow if launch_kind == 'workflow' else _launch_job }}"
+  ansible.builtin.assert:
+    that:
+      - _launched.status | default('') == 'successful'
+    fail_msg: >-
+      {{ launch_name }} ended {{ _launched.status | default('without a status') }}.
+      {{ _launched.msg | default('') }} See
+      https://{{ aap_hostname }}/execution/jobs/{{ launch_kind if launch_kind == 'workflow' else 'playbook'
+      }}/{{ _launched.id | default('') }}/output
+    success_msg: "{{ launch_name }} succeeded ({{ launch_kind }} job {{ _launched.id | default('') }}). {{ launch_success | default('') }}"

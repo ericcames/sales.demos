@@ -163,6 +163,30 @@
             == (trust_gw_deploy.resources[0].status.replicas | default(-1))
         and (trust_gw_deploy.resources[0].status.unavailableReplicas | default(0)) == 0
 
+    # The operators roll each component in its own time, and the controller can
+    # go after the gateway is back. A job launched in that gap dies with it, and
+    # link_idm_login.yml launches one next (#1035).
+    - name: Wait for the controller to mount the bundle and roll out
+      when: trust_secret is changed or trust_patch is changed
+      kubernetes.core.k8s_info:
+        api_version: apps/v1
+        kind: Deployment
+        namespace: "{{ _ns }}"
+        name: "{{ item }}"
+      loop: [aap-controller-web, aap-controller-task]
+      register: trust_ctl_deploy
+      retries: 60
+      delay: 20
+      until: >-
+        trust_ctl_deploy.resources | length == 1
+        and (trust_ctl_deploy.resources[0].spec.template.spec.volumes | default([])
+             | selectattr('secret', 'defined') | map(attribute='secret.secretName') | list) is contains(_secret)
+        and (trust_ctl_deploy.resources[0].status.observedGeneration | default(0))
+            == trust_ctl_deploy.resources[0].metadata.generation
+        and (trust_ctl_deploy.resources[0].status.updatedReplicas | default(0))
+            == (trust_ctl_deploy.resources[0].status.replicas | default(-1))
+        and (trust_ctl_deploy.resources[0].status.unavailableReplicas | default(0)) == 0
+
     - name: Wait for the gateway to answer
       ansible.builtin.uri:
         url: "{{ _gw }}/api/gateway/v1/ping/"

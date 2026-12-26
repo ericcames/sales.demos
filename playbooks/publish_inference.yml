@@ -2,7 +2,7 @@
 # ===========================================================================
 # publish_inference.yml — publish the LiteMaaS model endpoint to everything
 # that consumes a model (#818, #829). LiteMaaS is RHDP's model-as-a-service,
-# and it is this repo's only LLM path (#825). Setup stage 11/15 runs this; it
+# and it is this repo's only LLM path (#825). Setup stage 11/16 runs this; it
 # also runs on its own:
 #
 #   ./utilities/run-playbook.sh playbooks/publish_inference.yml \
