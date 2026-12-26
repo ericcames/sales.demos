@@ -918,6 +918,27 @@ controller_templates_all:
     extra_vars:
       target_env: "{{ aap_env_name }}"
 
+  - name: "Build Everything - Check Room"
+    description: "Check OpenShift has the memory for both the Linux and the Windows servers of one launch. Part of Build Everything - Linux and Windows. Changes nothing."
+    labels:
+      - linux
+      - windows
+      - day-1
+      - ocpvirt
+      - read-only
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Sales Demo VMs"
+    project: "Sales Demos"
+    playbook: playbooks/check_build_room.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    credentials:
+      - "Sales Demos - Vault"
+      - "Sales Demos - Env Secrets"
+    limit: "{{ aap_env_name }}"
+    extra_vars:
+      target_env: "{{ aap_env_name }}"
+
   # UNNUMBERED, because it is not part of the chain -- same rule as Repair and
   # Teardown. It is read-only and runs at any time, including mid-demo, which
   # is what the `read-only` label exists to say.
