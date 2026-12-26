@@ -1230,6 +1230,17 @@ controller_templates_all:
           default: 1
           min: 1
           max: 2
+        - question_name: Join IdM
+          question_description: >-
+            Join the servers to Red Hat IdM, so people sign in with their IdM
+            accounts. Needs the IdM server and ocpvirt.
+          variable: idm_enroll
+          type: multiplechoice
+          required: true
+          default: "no"
+          choices:
+            - "no"
+            - "yes"
 
   - name: "Self-Service - Request Windows Server"
     description: "Request a Windows demo server. Fires Windows Day 1 - 0 Workflow — the same workflow an SE runs from the Templates page."
