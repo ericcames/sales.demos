@@ -177,7 +177,13 @@
         #
         # So: if you add a key below, add it INSIDE the braces. A new
         # `key: "{{ ... }}"` line underneath would quietly be a string again.
-        extra_vars: "{{ {'hypervisor': launch_hypervisor, 'vm_size_tier': launch_size_tier, 'vm_role': launch_vm_role, 'vm_count': launch_vm_count | int} }}"
+        #
+        # Join IdM goes to the Linux workflow only (#1041). There it is a
+        # required question; the Windows one does not ask it and would refuse it.
+        extra_vars: >-
+          {{ {'hypervisor': launch_hypervisor, 'vm_size_tier': launch_size_tier, 'vm_role': launch_vm_role, 'vm_count': launch_vm_count | int}
+             | combine({'idm_enroll': 'yes' if idm_enroll | default('no') | bool else 'no'}
+                       if launch_workflow_name is match('Linux') else {}) }}
         wait: false
       register: launch_result
 
