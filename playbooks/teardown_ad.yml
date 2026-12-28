@@ -26,6 +26,8 @@
     provision_vm_count: 1
     provision_name_suffix: ""
     provision_size_tier: "{{ ad_vm_size_tier | default('medium', true) }}"
+    provision_secondary_network: "{{ identity_network | default('idm-net', true) }}"
+    provision_secondary_ips: ["{{ ad_server_cidr | default('10.98.1.20/24', true) }}"]
 
     ocpvirt_terraform_dir: "{{ playbook_dir }}/../terraform/identity"
     ocpvirt_state_key: "{{ aap_env_name }}-identity-ad"
