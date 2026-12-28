@@ -219,6 +219,14 @@
             name: "{{ trust_domain | upper }}_id_range"
             state: absent
 
+        # IdM's trust helper reuses its Kerberos tickets for 10 hours. The new
+        # domain controller cannot read the old one's, and "Trust the forest"
+        # fails with "Fetching domains from trusted forest failed" (#1056).
+        - name: Remove its Kerberos tickets
+          ansible.builtin.file:
+            path: /run/ipa/krb5cc_oddjob_trusts_fetch
+            state: absent
+
     - name: Trust the forest
       redhat.rhel_idm.ipatrust:
         ipaadmin_password: "{{ idm_admin_password }}"
