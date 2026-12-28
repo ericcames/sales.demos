@@ -356,6 +356,10 @@
           - "-var=linux_admin_username={{ linux_admin_username | default('cloud-user') }}"
           - "-var=windows_admin_username={{ windows_admin_username | default('demoadmin') }}"
           - "-var=openshift_apps_domain={{ openshift_apps_domain | default('') }}"
+          # terraform/identity requires both, even to destroy (#1054). Empty for a
+          # demo VM, as in terraform_ocpvirt.yml.
+          - "-var=secondary_network={{ provision_secondary_network | default('') }}"
+          - "-var=secondary_ips={{ provision_secondary_ips | default([]) | to_json }}"
         chdir: "{{ ocpvirt_terraform_dir }}"
       environment:
         TF_VAR_openshift_api_url: "{{ ocpvirt_api_url }}"
