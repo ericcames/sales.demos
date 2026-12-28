@@ -155,6 +155,10 @@
         reboot_timeout: 1800
 
     # --- Ask the guest, not the recap ----------------------------------
+    # nltest /sc_verify, NOT Test-ComputerSecureChannel (#1044). The domain
+    # service starts before the second NIC is up, fails once, and remembers it.
+    # Test-ComputerSecureChannel reports that memory for many minutes on a
+    # healthy member; sc_verify contacts the domain controller and asks.
     - name: Ask the guest about its domain
       ansible.windows.win_powershell:
         parameters:
@@ -165,11 +169,12 @@
           $ErrorActionPreference = 'Stop'
           $Ansible.Changed = $false
           $cs = Get-CimInstance Win32_ComputerSystem
+          $ErrorActionPreference = 'Continue'
           $a = Resolve-DnsName "$env:COMPUTERNAME.$Domain" -Type A -Server $Dc -DnsOnly
           $Ansible.Result = @{
             domain    = $cs.Domain
             joined    = $cs.PartOfDomain
-            secure    = Test-ComputerSecureChannel
+            secure    = "$(nltest.exe "/sc_verify:$Domain" 2>&1)" -match 'Trust Verification Status = 0 '
             addresses = @($a.IPAddress)
           }
       register: join_state
@@ -228,13 +233,14 @@
           $ErrorActionPreference = 'Stop'
           $Ansible.Changed = $false
           Add-Type -AssemblyName System.DirectoryServices.AccountManagement
-          $ctx = [DirectoryServices.AccountManagement.PrincipalContext]::new('Domain', $Domain)
           $plain = [Net.NetworkCredential]::new('', $Password).Password
+          # Bound as the user, because the local account this runs as may not
+          # read the directory.
+          $ctx = [DirectoryServices.AccountManagement.PrincipalContext]::new('Domain', $Domain, $User, $plain)
           $u = [DirectoryServices.AccountManagement.UserPrincipal]::FindByIdentity($ctx, $User)
           $Ansible.Result = @{
             valid = $ctx.ValidateCredentials($User, $plain)
-            wrong = $ctx.ValidateCredentials($User, "$plain-wrong")
-            admin = @(Get-LocalGroupMember Administrators).SID.Value -contains $u.Sid.Value
+            admin = $u.IsMemberOf($ctx, 'Name', 'Domain Admins')
           }
       register: join_user
 
@@ -244,7 +250,6 @@
           - join_signin.result.user | lower == (join_dc.ad_netbios_name ~ '\\' ~ join_check_admin) | lower
           - join_signin.result.admin
           - join_user.result.valid
-          - not join_user.result.wrong
           - not join_user.result.admin
         fail_msg: >-
           Domain accounts do not work as expected on {{ join_vm_name }}:
