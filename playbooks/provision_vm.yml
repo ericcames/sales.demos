@@ -68,14 +68,23 @@
     provision_idm_enroll: >-
       {{ idm_enroll | default(false) | bool
          and (provision_hypervisor == 'ocpvirt' or 'ocpvirt' not in provision_hypervisors) }}
+    # JOIN AD (#1044) is the same for Windows: its own address table, and
+    # Windows Day 1 - 6 Join AD joins the guests to the domain.
+    provision_ad_join: >-
+      {{ ad_join | default(false) | bool
+         and (provision_hypervisor == 'ocpvirt' or 'ocpvirt' not in provision_hypervisors) }}
+    provision_identity_join: "{{ provision_idm_enroll | bool or provision_ad_join | bool }}"
+    provision_address_base: >-
+      {{ ad_guest_address_base | default({}) if provision_ad_join | bool
+         else idm_guest_address_base | default({}) }}
     provision_secondary_network: >-
-      {{ (identity_network | default('idm-net', true)) if provision_idm_enroll | bool
+      {{ (identity_network | default('idm-net', true)) if provision_identity_join | bool
          else (secondary_network | default('', true) | trim) }}
     provision_secondary_ips: >-
-      {%- if provision_idm_enroll | bool -%}
+      {%- if provision_identity_join | bool -%}
       {%- set cidr = (idm_server_cidr | default('10.98.1.10/24', true)).split('/') -%}
       {%- set net = cidr[0].split('.')[:3] | join('.') -%}
-      {%- set base = (idm_guest_address_base | default({})).get(provision_vm_role) -%}
+      {%- set base = provision_address_base.get(provision_vm_role) -%}
       {%- set ns = namespace(ips=[]) -%}
       {%- if base is not none -%}
       {%- for i in range(1, (provision_vm_count | int) + 1) -%}
@@ -242,10 +251,32 @@
           - secondary_ips | default([], true) | length == 0
         fail_msg: >-
           Join IdM needs hypervisor=ocpvirt (only OpenShift guests reach
-          {{ provision_secondary_network }}), os_type=linux (Windows joins with
-          AD in a later phase), no name_suffix (a second farm would take the
+          {{ provision_secondary_network }}), os_type=linux (Windows has
+          Join AD instead), no name_suffix (a second farm would take the
           same addresses), a vm_role listed in idm_guest_address_base
           ({{ (idm_guest_address_base | default({})).keys() | join(', ') }}),
+          and no secondary_network or secondary_ips of its own.
+          Got hypervisor={{ provision_hypervisor }}, os_type={{ provision_os_type }},
+          name_suffix='{{ provision_name_suffix }}', vm_role={{ provision_vm_role }}.
+        quiet: true
+
+    - name: Assert this build can join AD
+      # The same early refusal as Join IdM above (#1044).
+      when: provision_ad_join | bool
+      ansible.builtin.assert:
+        that:
+          - provision_hypervisor == 'ocpvirt'
+          - provision_os_type == 'windows'
+          - provision_name_suffix | length == 0
+          - provision_vm_role in (ad_guest_address_base | default({}))
+          - secondary_network | default('', true) | length == 0
+          - secondary_ips | default([], true) | length == 0
+        fail_msg: >-
+          Join AD needs hypervisor=ocpvirt (only OpenShift guests reach
+          {{ provision_secondary_network }}), os_type=windows (Linux has Join
+          IdM instead), no name_suffix (a second farm would take the same
+          addresses), a vm_role listed in ad_guest_address_base
+          ({{ (ad_guest_address_base | default({})).keys() | join(', ') }}),
           and no secondary_network or secondary_ips of its own.
           Got hypervisor={{ provision_hypervisor }}, os_type={{ provision_os_type }},
           name_suffix='{{ provision_name_suffix }}', vm_role={{ provision_vm_role }}.

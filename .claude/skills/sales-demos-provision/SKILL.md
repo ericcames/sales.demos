@@ -55,8 +55,8 @@ wrong:
 pick end in seconds. `1 Provision Summary` then lists what was built where, and
 the later steps run on those servers only. If one hypervisor fails, the others are
 finished and the workflow ends as failed; launch it again with only the failed one
-picked. **How many VMs** is per hypervisor. **Join IdM** applies to the OpenShift
-servers. By API, `hypervisors` is a list: `{"hypervisors": ["ocpvirt", "aws"]}`.
+picked. **How many VMs** is per hypervisor. **Join IdM** (Linux) and
+**Join AD** (Windows, #1044) apply to the OpenShift servers. By API, `hypervisors` is a list: `{"hypervisors": ["ocpvirt", "aws"]}`.
 From a laptop, `provision_vm.yml` builds on one `hypervisor` at a time.
 
 **Linux and Windows together (#1036):** launch `Build Everything - Linux and Windows`.

@@ -1336,6 +1336,17 @@ controller_templates_all:
           default: 1
           min: 1
           max: 2
+        - question_name: Join AD
+          question_description: >-
+            Join the servers to Active Directory, so people sign in with their
+            domain accounts. Needs the domain controller and ocpvirt.
+          variable: ad_join
+          type: multiplechoice
+          required: true
+          default: "no"
+          choices:
+            - "no"
+            - "yes"
 
   # ---------------------------------------------------------------------
   # WINDOWS DAY 1 (#301, completed by #340). The full eight-object family,
@@ -1738,6 +1749,32 @@ controller_templates_all:
           choices:
             - "false"
             - "true"
+
+  # Node 6 of the Windows Day 1 workflow (#1044). Joins the guests to Active
+  # Directory when the workflow's "Join AD" answer is yes, and ends at once when
+  # it is no. ad_join defaults to true here so a by-hand launch joins; the
+  # workflow's survey answer overrides it. The domain controller is read through
+  # its host variables, so the limit stays windemo.
+  - name: "Windows Day 1 - 6 Join AD"
+    description: "Join the Windows demo VMs to Active Directory, then sign in to each one with a domain account. Needs a VM built with Join AD."
+    labels:
+      - windows
+      - day-1
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Sales Demo VMs"
+    project: "Sales Demos"
+    playbook: playbooks/ad_join_windows_vm.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    credentials:
+      - "Sales Demos - Windows Machine"
+      - "Sales Demos - Vault"
+      - "Sales Demos - Env Secrets"
+      - "Sales Demos - IdM Users"
+    limit: windemo
+    ask_limit_on_launch: true
+    extra_vars:
+      ad_join: true
 
   # ---------------------------------------------------------------------
   # Off-chain. For a Windows VM that ALREADY EXISTS — a page tweak, a re-run

@@ -165,6 +165,8 @@ mock_modules:
   # Certified, so not installed in CI, the same as the ipaserver role below.
   - microsoft.ad.domain
   - microsoft.ad.group
+  # Joins a Windows guest to AD (#1044, playbooks/ad_join_windows_vm.yml).
+  - microsoft.ad.membership
   - microsoft.ad.user
   - redhat.rhel_idm.ipadnsforwardzone
   - redhat.rhel_idm.ipagroup

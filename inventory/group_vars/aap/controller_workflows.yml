@@ -720,6 +720,20 @@ controller_workflows_all:
           default: 1
           min: 1
           max: 2
+        - question_name: Join AD
+          question_description: >-
+            Join the Windows servers to Active Directory (ad.lab), so people
+            sign in with their domain accounts. Applies to the OpenShift servers
+            only. Needs the domain controller (AD Day 1 - 0 Workflow) and a web,
+            db or app role. Decided at build time: yes gives each VM a fixed
+            address on the identity network.
+          variable: ad_join
+          type: multiplechoice
+          required: true
+          default: "no"
+          choices:
+            - "no"
+            - "yes"
         - question_name: Remote Desktop from (AWS and Azure only)
           question_description: >-
             Your internet address, to open Remote Desktop to it alone. Find it
@@ -841,6 +855,20 @@ controller_workflows_all:
         - identifier: check
           unified_job_template:
             name: "Windows Day 1 - 5 Check and Gather Facts"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: join_ad
+
+        # 6. Join Active Directory (#1044). Always in the chain, because a
+        #    workflow cannot skip a node on a survey answer; with Join AD = no
+        #    it ends in seconds. Last, so a failed join leaves a working web
+        #    server.
+        - identifier: join_ad
+          unified_job_template:
+            name: "Windows Day 1 - 6 Join AD"
             type: job_template
             organization:
               name: "IT Service Automation"
@@ -1605,7 +1633,7 @@ controller_workflows_all:
   # names one not created yet fails config.yml.
   #
   # Its answers reach both workflows, which each take the questions they have:
-  # the Windows one has no Join IdM and ignores it.
+  # Join IdM goes to the Linux one and Join AD to the Windows one.
   # -------------------------------------------------------------------
   - name: "Build Everything - Linux and Windows"
     description: >-
@@ -1691,6 +1719,20 @@ controller_workflows_all:
             (IdM Day 1 - 0 Workflow) and a web, db or app role. Decided at build time: yes gives each VM a fixed
             address on the identity network.
           variable: idm_enroll
+          type: multiplechoice
+          required: true
+          default: "no"
+          choices:
+            - "no"
+            - "yes"
+        - question_name: Join AD
+          question_description: >-
+            Join the Windows servers to Active Directory (ad.lab), so people
+            sign in with their domain accounts. Applies to the OpenShift servers
+            only. Needs the domain controller (AD Day 1 - 0 Workflow) and a web,
+            db or app role. Decided at build time: yes gives each VM a fixed
+            address on the identity network.
+          variable: ad_join
           type: multiplechoice
           required: true
           default: "no"

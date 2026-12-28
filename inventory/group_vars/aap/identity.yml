@@ -35,6 +35,14 @@ idm_guest_address_base:
   db: 110
   app: 120
 
+# WINDOWS GUESTS THAT JOIN AD (#1044), on the same rule: <role>-win-N gets
+# <network>.(base + N). Clear of the Linux ranges above, because one launch can
+# build both.
+ad_guest_address_base:
+  web: 130
+  db: 140
+  app: 150
+
 # medium (8 GiB): IdM with CA and DNS measured about 2.1 GiB in the #986 spike.
 idm_vm_size_tier: medium
 
