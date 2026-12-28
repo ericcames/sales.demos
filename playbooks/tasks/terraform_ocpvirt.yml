@@ -316,6 +316,32 @@
           its configure step publishes the CA.
         quiet: true
 
+    # The same early refusal for Join AD (#1044): without a domain controller
+    # the VM would be built, patched and configured before the join failed.
+    - name: Look for the domain controller
+      when: provision_ad_join | default(false) | bool
+      kubernetes.core.k8s_info:
+        api_version: kubevirt.io/v1
+        kind: VirtualMachineInstance
+        namespace: "{{ identity_namespace | default('sales-demos-identity-' ~ aap_env_name, true) }}"
+        label_selectors:
+          - sales-demos/role=ad
+      environment:
+        K8S_AUTH_HOST: "{{ ocpvirt_api_url }}"
+        K8S_AUTH_API_KEY: "{{ ocpvirt_api_token }}"
+        K8S_AUTH_VERIFY_SSL: "{{ openshift_validate_certs | default(false) | bool }}"
+      register: ocpvirt_ad_dc
+
+    - name: Assert the domain controller is running
+      when: provision_ad_join | default(false) | bool
+      ansible.builtin.assert:
+        that: ocpvirt_ad_dc.resources | selectattr('status.phase', 'equalto', 'Running') | list | length > 0
+        fail_msg: >-
+          Join AD needs a running domain controller in
+          {{ identity_namespace | default('sales-demos-identity-' ~ aap_env_name, true) }},
+          and there is none. Build it with "AD Day 1 - 0 Workflow" first.
+        quiet: true
+
     - name: Apply Terraform (create or converge the VMs)
       ansible.builtin.command:
         argv:

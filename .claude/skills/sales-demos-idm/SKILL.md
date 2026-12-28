@@ -41,9 +41,10 @@ Launch these in AAP, in order. Each is safe to run again.
 | 3 | `AD Day 1 - 0 Workflow`, about 20 minutes | A Windows domain controller for `ad.lab`, and IdM's trust in it |
 | 4 | `playbooks/idm_aap_trust.yml`, once per environment, **from the laptop** | AAP trusts IdM's CA. **It restarts AAP, so ask first** |
 | 5 | `IdM Day 2 - Link AAP Login` | IdM users sign in to AAP |
+| 6 | `Windows Day 1 - 0 Workflow`, **Join AD** = `yes`, after step 3 | A Windows server in the `ad.lab` domain; AD users sign in to it |
 
-Steps 3 to 5 are optional. **Join IdM is decided when the server is built**: one
-built without it has to be rebuilt.
+Steps 3 to 6 are optional. **Join IdM and Join AD are decided when the server is
+built**: one built without it has to be rebuilt.
 
 If a server joins after the trust was made, run `AD Day 1 - 3 Trust` again to
 check AD users on it. They work without that.
@@ -102,6 +103,8 @@ is in `env-urls.yml` as `idm_ui`.
 |---|---|
 | The IdM web UI answers 503 | IdM's CA is not published yet. Run `IdM Day 1 - 2 Configure` |
 | `cannot join IdM`, no address on the identity network | The server was built without Join IdM. Rebuild it |
+| `cannot join Active Directory`, no address on the identity network | The server was built without Join AD. Rebuild it |
+| A joined Windows server fails after AD was rebuilt | It belongs to the old domain. Rebuild the server |
 | AD users unknown on one server | Run `AD Day 1 - 3 Trust`. It refreshes that server's cache and checks it |
 | Trust fails after AD was rebuilt | Run `AD Day 1 - 3 Trust`. It replaces the trust with the old forest |
 | AAP refuses an IdM password it took before | Run `IdM Day 2 - Link AAP Login`. It sets a new bind password on both sides |

@@ -1,0 +1,255 @@
+---
+# ===========================================================================
+# ad_join_windows_vm.yml — join Windows demo VMs to Active Directory (#1044).
+# Run as "Windows Day 1 - 6 Join AD", the last node of the Windows Day 1
+# workflow. The Windows counterpart of idm_enroll_linux_vm.yml.
+#
+#   ansible-playbook playbooks/ad_join_windows_vm.yml -i <inventory with
+#     windemo and adservers> -e ad_join=true
+#
+# THE VM MUST HAVE BEEN BUILT FOR IT. Joining needs the second NIC on the
+# identity network, and that is decided at build time: the workflow's "Join AD"
+# question makes provision_vm.yml give each VM a fixed address from
+# ad_guest_address_base. A VM built without it is refused here.
+#
+# WHEN THE ANSWER IS "no" THIS ENDS AT ONCE. The node is always in the
+# workflow, because AAP workflows cannot skip a node on a survey answer.
+#
+# DNS FIRST, AND BOTH HALVES MATTER. The guest finds the domain through DNS, so
+# it asks the domain controller, which forwards everything else to the
+# cluster's DNS. And every VM here has the same pod address, 10.0.2.2, so the
+# guest must not register that one in ad.lab.
+#
+# A REBUILD REUSES THE OLD COMPUTER ACCOUNT. Teardown leaves it in AD. Windows
+# lets a join take over an account that a domain administrator created, which is
+# who joins here.
+#
+# CERTIFIED CONTENT: microsoft.ad and ansible.windows. IDEMPOTENT: a second run
+# changes nothing.
+# ===========================================================================
+
+- name: Join the Windows demo VMs to Active Directory
+  hosts: "{{ build_hosts | default(demo_group | default('windemo'), true) }}"
+  gather_facts: false
+
+  vars:
+    # On by default, so a by-hand launch of the job template joins. The
+    # workflow's survey always sends an answer, and that overrides this.
+    join_requested: "{{ ad_join | default(true) | bool }}"
+    join_dc_host: "{{ groups[ad_group | default('adservers')] | default([]) | first | default('') }}"
+    # The domain and its people come from group_vars/adservers, through the
+    # domain controller's own host variables.
+    join_dc: "{{ hostvars[join_dc_host] | default({}) }}"
+    join_dc_ip: "{{ join_dc.secondary_ip | default('', true) }}"
+    join_domain: "{{ join_dc.ad_domain | default('') }}"
+    join_ip: "{{ secondary_ip | default('', true) }}"
+    # Never vm_name: a workflow artifact can override it on every host (#1016).
+    join_vm_name: "{{ ansible_host | default(inventory_hostname) | regex_replace('[.].*$', '') }}"
+    # Who the checks sign in as: a domain administrator, and someone who is not.
+    join_check_admin: ad-admin
+    join_check_user: ad-user
+
+  tasks:
+    - name: Skip, because this build did not ask to join AD
+      when: not join_requested | bool
+      ansible.builtin.debug:
+        msg: >-
+          ad_join is false: this build did not ask to join Active Directory, so
+          there is nothing to do. Rebuild with "Join AD" set to yes to join it.
+
+    - name: End here when joining was not asked for
+      when: not join_requested | bool
+      ansible.builtin.meta: end_play
+
+    # One launch can build on several hypervisors (#1034), and only OpenShift
+    # guests are on the identity network.
+    - name: Say that a public cloud server cannot join
+      when: vm_provider | default('ocpvirt') != 'ocpvirt'
+      ansible.builtin.debug:
+        msg: "{{ inventory_hostname }} is on {{ vm_provider | default('a public cloud') }}, which cannot reach the domain controller's network, so it does not join."
+
+    - name: Leave the public cloud servers out
+      when: vm_provider | default('ocpvirt') != 'ocpvirt'
+      ansible.builtin.meta: end_host
+
+    - name: Assert there is a domain controller and this VM can reach it
+      ansible.builtin.assert:
+        that:
+          - join_dc_host | length > 0
+          - join_domain | length > 0
+          - join_dc_ip is match('^[0-9]{1,3}([.][0-9]{1,3}){3}$')
+          - join_ip is match('^[0-9]{1,3}([.][0-9]{1,3}){3}$')
+          - join_ip.split('.')[:3] == join_dc_ip.split('.')[:3]
+        fail_msg: >-
+          {{ inventory_hostname }} cannot join Active Directory.
+          {% if not join_dc_host %}There is no host in the
+          {{ ad_group | default('adservers') }} group: build the domain
+          controller first with "AD Day 1 - 0 Workflow".
+          {% elif not join_ip %}It has no address on the identity network, so it
+          was built without "Join AD". Tear it down and rebuild it with Join AD
+          set to yes; the second NIC is decided when the VM is built.
+          {% else %}Its address {{ join_ip }} is not on the domain controller's
+          network ({{ join_dc_ip | default('none', true) }}).{% endif %}
+        quiet: true
+
+    - name: Assert the passwords are present
+      ansible.builtin.assert:
+        that:
+          - join_dc.windows_admin_password | default('') | length >= 14
+          - join_dc.idm_user_password | default('') | length >= 8
+          - join_dc.idm_user_password != 'not-configured'
+        fail_msg: >-
+          Joining needs windows_admin_password (the domain administrator's too)
+          and idm_user_password (the AD users'). In AAP they come from the
+          "Sales Demos - Env Secrets" and "Sales Demos - IdM Users" credentials,
+          on a laptop from env_secrets.<env>.
+        quiet: true
+
+    - name: Wait for the guest to accept WinRM
+      ansible.builtin.wait_for_connection:
+        timeout: "{{ join_winrm_timeout | default(1200) }}"
+        delay: 0
+        sleep: 15
+
+    - name: Ask the domain controller for DNS, and register only the fixed address
+      ansible.windows.win_powershell:
+        parameters:
+          Ip: "{{ join_ip }}"
+          Dc: "{{ join_dc_ip }}"
+        script: |
+          param([string]$Ip, [string]$Dc)
+          $ErrorActionPreference = 'Stop'
+          $Ansible.Changed = $false
+          $did = [System.Collections.Generic.List[string]]::new()
+          $all = @(Get-NetIPAddress -AddressFamily IPv4).Where({ $_.IPAddress -ne '127.0.0.1' })
+          $sec = $all.Where({ $_.IPAddress -eq $Ip })[0]
+          if (-not $sec) { throw "No adapter has the identity address $Ip yet" }
+          foreach ($a in $all) {
+            $i = $a.InterfaceIndex
+            $want = $i -eq $sec.InterfaceIndex
+            if ((Get-DnsClient -InterfaceIndex $i).RegisterThisConnectionsAddress -ne $want) {
+              Set-DnsClient -InterfaceIndex $i -RegisterThisConnectionsAddress $want
+              $did.Add("registration of $($a.IPAddress): $want")
+            }
+            $now = (Get-DnsClientServerAddress -InterfaceIndex $i -AddressFamily IPv4).ServerAddresses
+            if (($now -join ',') -ne $Dc) {
+              Set-DnsClientServerAddress -InterfaceIndex $i -ServerAddresses $Dc
+              $did.Add("DNS server for $($a.IPAddress)")
+            }
+          }
+          if ($did.Count) { Clear-DnsClientCache; $Ansible.Changed = $true }
+          $did
+      register: join_dns
+      # The identity address is set at the end of Windows setup.
+      until: join_dns is succeeded
+      retries: 20
+      delay: 15
+
+    - name: Join the domain, and reboot into it
+      microsoft.ad.membership:
+        dns_domain_name: "{{ join_domain }}"
+        domain_admin_user: "{{ join_dc.ad_admin_user }}@{{ join_domain }}"
+        domain_admin_password: "{{ join_dc.windows_admin_password }}"
+        state: domain
+        reboot: true
+        reboot_timeout: 1800
+
+    # --- Ask the guest, not the recap ----------------------------------
+    - name: Ask the guest about its domain
+      ansible.windows.win_powershell:
+        parameters:
+          Dc: "{{ join_dc_ip }}"
+          Domain: "{{ join_domain }}"
+        script: |
+          param([string]$Dc, [string]$Domain)
+          $ErrorActionPreference = 'Stop'
+          $Ansible.Changed = $false
+          $cs = Get-CimInstance Win32_ComputerSystem
+          $a = Resolve-DnsName "$env:COMPUTERNAME.$Domain" -Type A -Server $Dc -DnsOnly
+          $Ansible.Result = @{
+            domain    = $cs.Domain
+            joined    = $cs.PartOfDomain
+            secure    = Test-ComputerSecureChannel
+            addresses = @($a.IPAddress)
+          }
+      register: join_state
+      # Windows registers its own name a little after the reboot.
+      until:
+        - join_state is succeeded
+        - join_state.result.secure | default(false)
+        - join_state.result.addresses | default([]) | list == [join_ip]
+      retries: 20
+      delay: 15
+      failed_when: false
+
+    - name: Fail unless it is a working member of the domain
+      ansible.builtin.assert:
+        that:
+          - join_state.result.joined | default(false)
+          - join_state.result.domain | default('') == join_domain
+          - join_state.result.secure | default(false)
+          - join_state.result.addresses | default([]) | list == [join_ip]
+        fail_msg: >-
+          {{ join_vm_name }} is not a working member of {{ join_domain }}. It
+          must have a good secure channel and be published at {{ join_ip }} only.
+          If the domain controller was rebuilt since this server joined, rebuild
+          this server too. Got {{ join_state.result | default(join_state.msg | default('no answer')) }}
+        quiet: true
+
+    # A real sign-in on this guest with a domain account, not a lookup. The
+    # administrator check is the one that matters: Domain Admins became local
+    # administrators through the join, with no local account made for them.
+    - name: Sign in to the guest as a domain administrator
+      ansible.windows.win_powershell:
+        script: |
+          $Ansible.Changed = $false
+          $id = [Security.Principal.WindowsIdentity]::GetCurrent()
+          $Ansible.Result = @{
+            user  = $id.Name
+            admin = ([Security.Principal.WindowsPrincipal]$id).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+          }
+      become: true
+      become_method: ansible.builtin.runas
+      vars:
+        ansible_become_user: "{{ join_check_admin }}@{{ join_domain }}"
+        ansible_become_password: "{{ join_dc.idm_user_password }}"
+      register: join_signin
+
+    - name: Check an ordinary domain user's password from the guest
+      ansible.windows.win_powershell:
+        parameters:
+          Domain: "{{ join_domain }}"
+          User: "{{ join_check_user }}"
+        sensitive_parameters:
+          - name: Password
+            value: "{{ join_dc.idm_user_password }}"
+        script: |
+          param([string]$Domain, [string]$User, [securestring]$Password)
+          $ErrorActionPreference = 'Stop'
+          $Ansible.Changed = $false
+          Add-Type -AssemblyName System.DirectoryServices.AccountManagement
+          $ctx = [DirectoryServices.AccountManagement.PrincipalContext]::new('Domain', $Domain)
+          $plain = [Net.NetworkCredential]::new('', $Password).Password
+          $u = [DirectoryServices.AccountManagement.UserPrincipal]::FindByIdentity($ctx, $User)
+          $Ansible.Result = @{
+            valid = $ctx.ValidateCredentials($User, $plain)
+            wrong = $ctx.ValidateCredentials($User, "$plain-wrong")
+            admin = @(Get-LocalGroupMember Administrators).SID.Value -contains $u.Sid.Value
+          }
+      register: join_user
+
+    - name: Fail unless domain accounts work on it
+      ansible.builtin.assert:
+        that:
+          - join_signin.result.user | lower == (join_dc.ad_netbios_name ~ '\\' ~ join_check_admin) | lower
+          - join_signin.result.admin
+          - join_user.result.valid
+          - not join_user.result.wrong
+          - not join_user.result.admin
+        fail_msg: >-
+          Domain accounts do not work as expected on {{ join_vm_name }}:
+          {{ join_signin.result }} {{ join_user.result }}
+        success_msg: >-
+          {{ join_vm_name }} joined {{ join_domain }} at {{ join_ip }}.
+          {{ join_check_admin }} signs in as an administrator;
+          {{ join_check_user }} is a valid user and is not one.
