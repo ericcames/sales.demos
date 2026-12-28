@@ -127,3 +127,12 @@ collections:
   # both IdM collections rather than twice.
   - name: microsoft.ad
     version: "1.12.1"
+
+  # Red Hat Satellite (#1046): redhat.satellite configures it (manifest,
+  # repositories, content views, activation keys) and redhat.satellite_operations
+  # carries the installer role. Certified content, from Automation Hub. 6.0.0
+  # drops only Katello older than 4.15, so it covers Satellite 6.19.
+  - name: redhat.satellite
+    version: "6.0.0"
+  - name: redhat.satellite_operations
+    version: "4.0.0"

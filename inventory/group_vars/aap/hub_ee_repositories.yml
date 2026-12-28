@@ -47,7 +47,8 @@ hub_ee_repositories_all:
     # create a second, moving copy of an image the whole design treats as
     # immutable (see utilities/build-ee.sh — never re-push a tag).
     include_tags:
-      # ALL SEVEN, and that is the additive rule (#122). v1.6.0 adds
+      # ALL EIGHT, and that is the additive rule (#122). v1.7.0 adds the two
+      # Satellite collections (#1046) and v1.6.0 stays as its rollback; v1.6.0 adds
       # redhat.rhel_idm and microsoft.ad (#993) and v1.5.0 stays as its rollback;
       # v1.5.0 adds
       # paloaltonetworks.panos (#978) and v1.4.0 stays as its rollback; v1.4.0 adds
@@ -65,6 +66,7 @@ hub_ee_repositories_all:
       - v1.4.0
       - v1.5.0
       - v1.6.0
+      - v1.7.0
     # ROLE GATE, and the one place the flag's VALUE is read (#831). Dispatch
     # only checks that hub_ee_repository_sync is defined, so `-e
     # hub_ee_repository_sync=false` used to change nothing. Deriving the role
