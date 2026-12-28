@@ -237,14 +237,41 @@
         state: restarted
       when: trust_component is changed or trust_made is changed
 
-    - name: Wait until IdM can look an AD user up
+    # A rebuilt domain has new SIDs, and SSSD answers with the old ones from its
+    # cache, even after a restart (#1056).
+    - name: Ask SSSD for an AD user's SID
+      ansible.builtin.command: &ask_sid
+        argv:
+          - python3
+          - -c
+          - |
+            import sys, pysss_nss_idmap
+            found = pysss_nss_idmap.getsidbyname(sys.argv[1])
+            print("".join(entry["sid"] for entry in found.values()))
+          - "{{ trust_ad_vars.ad_check_allowed | first }}@{{ trust_domain }}"
+      register: trust_cached_sid
+      changed_when: false
+
+    - name: Clear SSSD's cache if it answers for a domain that no longer exists
+      when:
+        - trust_cached_sid.stdout | length > 0
+        - not trust_cached_sid.stdout.startswith(trust_ad_vars.trust_ad.result.sid ~ '-')
+      ansible.builtin.include_tasks: tasks/sssd_clear_cache.yml
+
+    - name: Wait until IdM gives an AD user the right SID
+      ansible.builtin.command: *ask_sid
+      register: trust_sid
+      changed_when: false
+      until: trust_sid.stdout.startswith(trust_ad_vars.trust_ad.result.sid ~ '-')
+      retries: 20
+      delay: 10
+
+    # The enrolled servers are compared with this below.
+    - name: Read that user's ID number
       ansible.builtin.command:
         argv: [getent, passwd, "{{ trust_ad_vars.ad_check_allowed | first }}@{{ trust_domain }}"]
       register: trust_lookup
       changed_when: false
-      until: trust_lookup.rc == 0
-      retries: 20
-      delay: 10
 
     - name: Create an external group for each AD group
       redhat.rhel_idm.ipagroup:
@@ -299,6 +326,8 @@
     trust_ad_vars: "{{ hostvars[trust_ad_host] | default({}) }}"
     trust_domain: "{{ trust_ad_vars.ad_domain | default('') }}"
     trust_users: "{{ trust_ad_vars.ad_check_allowed + trust_ad_vars.ad_check_denied }}"
+    trust_idm_host: "{{ groups[idm_group | default('idmservers')] | default([]) | first | default('') }}"
+    trust_uid: "{{ hostvars[trust_idm_host].trust_lookup.stdout.split(':')[2] }}"
 
   tasks:
     # By address first: a server built without Join IdM is never contacted.
@@ -329,6 +358,14 @@
         state: restarted
       when: trust_first_look.rc != 0
 
+    # Same stale cache as on the IdM server (#1056). The ID number is made from the
+    # domain's SID, so a different number means the old domain.
+    - name: Clear SSSD's cache if it answers for a domain that no longer exists
+      when:
+        - trust_first_look.rc == 0
+        - trust_first_look.stdout.split(':')[2] != trust_uid
+      ansible.builtin.include_tasks: tasks/sssd_clear_cache.yml
+
     - name: Resolve every AD user the checks use
       ansible.builtin.command:
         argv: [getent, passwd, "{{ item }}@{{ trust_domain }}"]
@@ -338,6 +375,14 @@
       until: trust_resolve.rc == 0
       retries: 18
       delay: 10
+
+    - name: Fail unless this server and IdM agree on who the AD user is
+      ansible.builtin.assert:
+        that: (trust_resolve.results | first).stdout.split(':')[2] == trust_uid
+        fail_msg: >-
+          {{ trust_users | first }}@{{ trust_domain }} is
+          {{ (trust_resolve.results | first).stdout }} here, but {{ trust_uid }} on IdM.
+        quiet: true
 
     # From the server itself to the domain controller, with the real password.
     - name: Sign in to AD with a password, from this server

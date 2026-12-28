@@ -1,0 +1,27 @@
+---
+# Empty SSSD's cache on this host (#1056). A restart keeps the cache, and so does
+# `sss_cache -E`, which only marks entries as expired. SSSD builds it again from
+# IdM and AD. Local accounts do not depend on it.
+- name: Stop SSSD
+  ansible.builtin.systemd_service:
+    name: sssd
+    state: stopped
+
+- name: Find SSSD's cache files
+  ansible.builtin.find:
+    paths: /var/lib/sss/db
+    patterns: "*.ldb"
+  register: sssd_cache_files
+
+- name: Remove them
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ sssd_cache_files.files }}"
+  loop_control:
+    label: "{{ item.path | basename }}"
+
+- name: Start SSSD
+  ansible.builtin.systemd_service:
+    name: sssd
+    state: started
