@@ -156,7 +156,12 @@
           }
           if ($restart) {
             Restart-Service DNS
-            Restart-Service Netlogon
+            # Netlogon withdraws what it registered before it was told to stop,
+            # 15 minutes later, taking the records added below with it (#1052).
+            # Without its cache it does not remember registering them.
+            Stop-Service Netlogon
+            Remove-Item "$env:SystemRoot\System32\config\netlogon.dnb" -ErrorAction SilentlyContinue
+            Start-Service Netlogon
             Start-Sleep -Seconds 10
           }
 
@@ -176,8 +181,9 @@
             @{ Zone = "_msdcs.$Domain"; Name = 'gc' }
           )
           foreach ($w in $want) {
-            $have = @(Get-DnsServerResourceRecord -ZoneName $w.Zone -Name $w.Name -RRType A -ErrorAction SilentlyContinue)
-            if (-not $have.Where({ "$($_.RecordData.IPv4Address)" -eq $Ip })) {
+            # Not -Name: for '@' it returns every A record in the zone (#1052).
+            $have = @(Get-DnsServerResourceRecord -ZoneName $w.Zone -RRType A)
+            if (-not $have.Where({ $_.HostName -eq $w.Name -and "$($_.RecordData.IPv4Address)" -eq $Ip })) {
               Add-DnsServerResourceRecordA -ZoneName $w.Zone -Name $w.Name -IPv4Address $Ip
               $did.Add("added $($w.Name) in $($w.Zone)")
             }
@@ -230,14 +236,16 @@
           $ErrorActionPreference = 'Stop'
           $Ansible.Changed = $false
           $srv = @(Resolve-DnsName "_ldap._tcp.dc._msdcs.$Domain" -Type SRV -Server $Ip -DnsOnly).Where({ $_.Type -eq 'SRV' })
-          $a = foreach ($n in $Domain, $srv[0].NameTarget) {
-            @(Resolve-DnsName $n -Type A -Server $Ip -DnsOnly).Where({ $_.Type -eq 'A' }).IPAddress
+          # Kept apart, so one missing name cannot hide behind the other.
+          $apex, $server = foreach ($n in $Domain, $srv[0].NameTarget) {
+            , @(@(Resolve-DnsName $n -Type A -Server $Ip -DnsOnly).Where({ $_.Type -eq 'A' }).IPAddress | Sort-Object -Unique)
           }
           $Ansible.Result = @{
             forest    = (Get-ADForest).Name
             sid       = (Get-ADDomain).DomainSID.Value
             srv       = @($srv.NameTarget)
-            addresses = @($a | Sort-Object -Unique)
+            apex      = @($apex)
+            addresses = @($server)
             enabled   = @($Users.Where({ (Get-ADUser $_).Enabled }))
           }
       register: ad_state
@@ -249,6 +257,7 @@
       ansible.builtin.assert:
         that:
           - ad_state.result.forest == ad_domain
+          - ad_state.result.apex == [ad_ip]
           - ad_state.result.addresses == [ad_ip]
           - ad_state.result.enabled | length == ad_users | length
         fail_msg: >-
