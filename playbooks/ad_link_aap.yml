@@ -85,17 +85,24 @@
     - name: Issue the certificate
       when: adlink_ad.adlink_request.result.csr | length > 0
       block:
+        # Not the ipahost module: it also looks the name up in IdM's own DNS, and
+        # fails because ad.lab is forwarded from there. The password is on stdin.
         - name: Give both names a host entry in IdM
-          redhat.rhel_idm.ipahost:
-            ipaadmin_password: "{{ idm_admin_password }}"
-            name: "{{ item }}"
-            description: "The AD domain controller's LDAPS certificate (#1045). Not enrolled."
-            force: true
-            state: present
-          loop:
-            - "{{ adlink_ad.ad_server_fqdn }}"
-            - "ad-ldap.{{ idm_identity_namespace }}.svc.cluster.local"
-          no_log: "{{ aap_configuration_secure_logging | default(true) }}"
+          ansible.builtin.shell: |
+            set -eo pipefail
+            kinit admin >/dev/null
+            for name in {{ adlink_ad.ad_server_fqdn }} ad-ldap.{{ idm_identity_namespace }}.svc.cluster.local; do
+              if ! ipa host-show "$name" >/dev/null 2>&1; then
+                ipa host-add "$name" --force --desc="AD domain controller LDAPS certificate (#1045). Not enrolled." >/dev/null
+                echo "CHANGED $name"
+              fi
+            done
+            kdestroy
+          args:
+            stdin: "{{ idm_admin_password }}"
+            executable: /bin/bash
+          register: adlink_hosts
+          changed_when: "'CHANGED' in adlink_hosts.stdout"
 
         - name: Sign the domain controller's request
           redhat.rhel_idm.ipacert:
