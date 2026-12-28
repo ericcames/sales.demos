@@ -87,27 +87,18 @@ _continue_ = "dns=$Alias&"
         return
     }
 
-    $reload = $false
+    # AD watches this store and picks up a change by itself, without a restart.
     if (-not (Test-Path $ntds)) { [void](New-Item -Path $ntds -Force) }
     if (-not (Test-Path "$ntds\$($good.Thumbprint)")) {
         Copy-Item -Path "$mine\$($good.Thumbprint)" -Destination $ntds -Recurse
-        $reload = $true
+        $Ansible.Changed = $true
     }
     foreach ($key in @(Get-ChildItem $ntds | Where-Object { $_.PSChildName -ne $good.Thumbprint })) {
         Remove-Item -Path $key.PSPath -Recurse
-        $reload = $true
+        $Ansible.Changed = $true
     }
     foreach ($old in @($ours | Where-Object { $_.Thumbprint -ne $good.Thumbprint })) {
         Remove-Item -Path $old.PSPath
-        $Ansible.Changed = $true
-    }
-
-    # Microsoft's way to make AD pick up a certificate without a restart.
-    if ($reload) {
-        "dn:`r`nchangetype: modify`r`nadd: renewServerCertificate`r`nrenewServerCertificate: 1`r`n-`r`n" |
-            Set-Content -Path "$work\renew.ldf" -Encoding Ascii
-        $out = ldifde.exe -i -f "$work\renew.ldf" -j $work 2>&1
-        if ($LASTEXITCODE -ne 0) { throw "ldifde failed: $out" }
         $Ansible.Changed = $true
     }
 
