@@ -175,6 +175,13 @@
         skip_overlap_check: true
         state: present
 
+    # IdM remembers "no such record" for an hour, so a domain controller that was
+    # just repaired or rebuilt would look missing until then (#1052).
+    - name: Forget what IdM's DNS remembers about AD
+      ansible.builtin.command:
+        argv: [rndc, flushtree, "{{ trust_domain }}"]
+      changed_when: false
+
     - name: Ask IdM's DNS where AD is
       ansible.builtin.command:
         argv: [dig, +short, "@{{ trust_idm_ip }}", "{{ trust_domain }}", A]
