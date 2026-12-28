@@ -81,12 +81,13 @@
 #  13. install_idm.yml             Build the identity servers through AAP (#1035):
 #      install_ad.yml              the Red Hat IdM server, then an Active
 #      link_idm_login.yml          Directory domain controller IdM trusts, then
-#                                  AAP sign-in through IdM. The last one restarts
+#      check_ad_login.yml          AAP sign-in through IdM, then a check of the
+#                                  sign-in through AD (#1045). The IdM one restarts
 #                                  AAP, which is why it is here and not later:
 #                                  nobody is using it yet. BEFORE the probe, so
 #                                  the room it reports is what is really left.
-#                                  Skippable: `-e install_idm=false` skips all
-#                                  three; `-e install_ad=false` and
+#                                  Skippable: `-e install_idm=false` skips them
+#                                  all; `-e install_ad=false` and
 #                                  `-e link_idm_login=false` skip one each.
 #  14. generate_env_urls.yml       Regenerate the environment URL reference file
 #                                  with credentials (laptop-only). Runs
@@ -424,6 +425,13 @@
 - name: Phase 0 (13/16) — let IdM users sign in to AAP
   ansible.builtin.import_playbook: link_idm_login.yml
   when: link_idm_login | default(install_idm | default(true)) | bool
+
+- name: Phase 0 (13/16) — check that AD users can sign in to AAP
+  # The AD workflow linked them (#1045); the stage above made AAP trust the CA.
+  ansible.builtin.import_playbook: check_ad_login.yml
+  when:
+    - install_ad | default(install_idm | default(true)) | bool
+    - link_idm_login | default(install_idm | default(true)) | bool
 
 - name: "Timer: after identity"
   hosts: aap

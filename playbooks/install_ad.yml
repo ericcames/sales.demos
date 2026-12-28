@@ -2,7 +2,7 @@
 # ===========================================================================
 # install_ad.yml — build the Active Directory domain controller through AAP,
 # and wait (#1035). The twin of install_idm.yml, which must run first: the
-# workflow's last step makes IdM trust this domain.
+# workflow makes IdM trust this domain, then links AAP sign-in to it (#1045).
 #
 # Launches "AD Day 1 - 0 Workflow". About 20 minutes the first time; a re-run
 # converges. Needs the Windows golden image (link_windows_image.yml).
@@ -43,4 +43,4 @@
         launch_success: >-
           The domain controller is ad-win-1 for ad.lab, in
           {{ identity_namespace | default('sales-demos-identity-' ~ aap_env_name) }},
-          and IdM trusts it. No schedule removes it.
+          IdM trusts it, and AAP sign-in is linked to it. No schedule removes it.

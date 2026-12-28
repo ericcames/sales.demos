@@ -208,9 +208,10 @@
       delay: 20
       until: trust_eda_after.status == 200 and (_was | difference(_now) | length == 0)
 
+    # By name: on a new environment the AD one, also LDAP, exists first (#1045).
     - name: Look for the IdM authenticator
       ansible.builtin.uri:
-        url: "{{ _gw }}/api/gateway/v1/authenticators/?type__icontains=ldap"
+        url: "{{ _gw }}/api/gateway/v1/authenticators/?type__icontains=ldap&name__startswith=IdM"
         <<: *api_auth
       register: trust_authn
 

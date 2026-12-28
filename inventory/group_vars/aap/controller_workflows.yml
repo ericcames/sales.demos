@@ -1586,8 +1586,8 @@ controller_workflows_all:
   - name: "AD Day 1 - 0 Workflow"
     description: >-
       Build an Active Directory domain controller, create the ad.lab forest,
-      and make Red Hat IdM trust it, so AD users sign in to the joined Linux
-      servers. Needs the IdM server. Infrastructure: no schedule removes it.
+      make Red Hat IdM trust it, and link AAP sign-in to it, so AD users sign
+      in to the joined Linux servers and to AAP. Needs the IdM server. Infrastructure: no schedule removes it.
     organization: "IT Service Automation"
     labels:
       - idm
@@ -1621,6 +1621,16 @@ controller_workflows_all:
         - identifier: trust
           unified_job_template:
             name: "AD Day 1 - 3 Trust"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: link_aap
+
+        - identifier: link_aap
+          unified_job_template:
+            name: "AD Day 1 - 4 Link AAP Login"
             type: job_template
             organization:
               name: "IT Service Automation"

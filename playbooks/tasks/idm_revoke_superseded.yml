@@ -25,9 +25,12 @@
 #   revoke_realm           the IdM realm, e.g. IDM.LAB
 #   revoke_idm_host        the inventory name of the IdM server
 #   revoke_admin_password  the IdM admin password
+#   revoke_keep_serials    optional: the hex serials in service, for a host
+#                          without certmonger, such as Windows (#1045)
 # ===========================================================================
 
 - name: Read the serials certmonger tracks on {{ revoke_fqdn }}
+  when: revoke_keep_serials is not defined
   ansible.builtin.shell: |
     set -o pipefail
     grep -h '^cert_serial=' /var/lib/certmonger/requests/* 2>/dev/null | cut -d= -f2 || true
@@ -42,7 +45,7 @@
 - name: Normalise the tracked serials
   ansible.builtin.set_fact:
     revoke_keep: >-
-      {{ revoke_tracked.stdout_lines | map('trim') | select
+      {{ (revoke_keep_serials if revoke_keep_serials is defined else revoke_tracked.stdout_lines) | map('trim') | select
          | map('upper') | map('regex_replace', '^0+(?=.)', '') | list }}
 
 - name: Revoke the superseded certificates for {{ revoke_fqdn }}

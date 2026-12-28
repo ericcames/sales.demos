@@ -768,6 +768,35 @@ resource "kubernetes_service" "idm_ldap" {
 }
 
 # ---------------------------------------------------------------------------
+# AD LDAP Service (#1045) — how AAP reaches the domain controller. The same
+# reasons as idm-ldap above, and the same fixed name in the certificate
+# (playbooks/ad_link_aap.yml). 636 only: AAP never signs in unencrypted.
+# ---------------------------------------------------------------------------
+
+resource "kubernetes_service" "ad_ldap" {
+  count = local.create_windows && var.vm_role == "ad" ? 1 : 0
+
+  metadata {
+    name      = "ad-ldap"
+    namespace = var.namespace
+    labels    = local.common_labels
+  }
+
+  spec {
+    type = "ClusterIP"
+    selector = {
+      "sales-demos/vm" = local.vm_names[0]
+    }
+
+    port {
+      name        = "ldaps"
+      port        = 636
+      target_port = 636
+    }
+  }
+}
+
+# ---------------------------------------------------------------------------
 # Web Service and Route — HTTP access to the Linux VM.
 #
 # The headless Service above cannot back a Route (no ClusterIP to proxy to).

@@ -221,7 +221,7 @@
         - name: Ensure the Developers team (#247)
           ansible.platform.team:
             name: "{{ _idm.idm_aap_developers_team }}"
-            description: "Developers who launch, not edit (#247). Membership comes from IdM."
+            description: "{{ _idm.idm_aap_developers_team_description }}"
             organization: "{{ _idm.idm_aap_organization }}"
             state: present
             aap_hostname: "{{ _gw.aap_hostname }}"

@@ -143,12 +143,12 @@ Helm chart, gateway OAuth app, org sync. Default on, skipped with
 `-e install_portal=false`. Needs AAP configured first (stage 7), does not depend
 on AO.
 
-**13. Build the identity servers** (`install_idm.yml`, `install_ad.yml`, `link_idm_login.yml`)
+**13. Build the identity servers** (`install_idm.yml`, `install_ad.yml`, `link_idm_login.yml`, `check_ad_login.yml`)
 
 The Red Hat IdM server, an Active Directory domain controller it trusts, and AAP
-sign-in through IdM (#1035). All built by AAP jobs. **The last part restarts AAP
+sign-in through both (#1035, #1045). All built by AAP jobs. **Linking IdM sign-in restarts AAP
 for a few minutes**, the first time only. The two servers stay up for the life of
-the environment and hold about 17 GiB. `-e install_idm=false` skips all three;
+the environment and hold about 17 GiB. `-e install_idm=false` skips them all;
 `-e install_ad=false` and `-e link_idm_login=false` skip one each. AD needs the
 Windows golden image (stage 5).
 
@@ -197,7 +197,7 @@ times and a total.
 - `configure_ao.yml` — only AO needs reconfiguring
 - `ao_mcp_integration.yml` — only AO's connection to the AAP MCP server
 - `portal.yml` — only the portal needs redeploying
-- `install_idm.yml`, `install_ad.yml`, `link_idm_login.yml` — only that identity piece
+- `install_idm.yml`, `install_ad.yml`, `link_idm_login.yml`, `check_ad_login.yml` — only that identity piece
 - `generate_env_urls.yml` — only the URL reference needs refreshing
 - `probe_env.yml` — see how many VMs fit after workload changes
 - `prepare_env.yml` — re-check an environment that has been sitting idle
@@ -304,8 +304,8 @@ PY
 | `configure_monitoring` | `true` | Set to `false` to leave the cluster Prometheus on its stock node-local emptyDir (stage 2) |
 | `configure_node` | `true` | Set to `false` to skip the kubelet disk tuning (stage 1) — **and its node reboot** |
 | `install_idm` | `true` | Set to `false` to skip stage 13: IdM, AD and the AAP login |
-| `install_ad` | same as `install_idm` | Set to `false` to skip only the AD domain controller |
-| `link_idm_login` | same as `install_idm` | Set to `false` to skip only AAP sign-in through IdM, and its restart |
+| `install_ad` | same as `install_idm` | Set to `false` to skip only the AD domain controller and its AAP sign-in |
+| `link_idm_login` | same as `install_idm` | Set to `false` to skip AAP sign-in through IdM and its restart. AD sign-in needs it too, so its check is skipped |
 
 Credentials are included in env-urls by default (#565). setup.yml is always a
 laptop command with the vault available, so no extra-var is needed.
