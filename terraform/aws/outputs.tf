@@ -7,10 +7,11 @@
 
 locals {
   # Behind the firewall a server is reached at the firewall's outside address.
-  # Beside a BIG-IP each server has a fixed address of its own (#1028).
+  # Beside a BIG-IP or an Infoblox each server has a fixed address of its own (#1028).
   linux_hosts = [for i, vm in aws_instance.linux :
     var.firewall_enabled ? aws_eip.firewall["outside"].public_dns :
-    var.bigip_enabled ? aws_eip.bigip_web[i].public_dns : vm.public_dns
+    var.bigip_enabled ? aws_eip.bigip_web[i].public_dns :
+    var.infoblox_enabled ? aws_eip.infoblox_web[i].public_dns : vm.public_dns
   ]
   web_urls     = [for h in concat(local.linux_hosts, aws_instance.windows[*].public_dns) : "http://${h}"]
   ssh_commands = [for h in local.linux_hosts : "ssh ${var.linux_admin_username}@${h}"]
@@ -109,4 +110,24 @@ output "firewall" {
     instance_type   = aws_instance.firewall[0].instance_type
     image           = data.aws_ami.firewall[0].name
   } : null
+}
+
+output "infoblox" {
+  description = "The Infoblox appliance, or null."
+  value = var.infoblox_enabled ? {
+    host          = aws_eip.infoblox[0].public_dns
+    admin_url     = "https://${aws_eip.infoblox[0].public_dns}"
+    public_ip     = aws_eip.infoblox[0].public_ip
+    private_ip    = local.ib_ips.lan1
+    instance_type = aws_instance.infoblox[0].instance_type
+    model         = var.infoblox_model
+    image         = data.aws_ami.infoblox[0].name
+  } : null
+}
+
+# "terraform output -json" prints this in the clear, so read it under no_log.
+output "infoblox_first_password" {
+  description = "The admin password the appliance starts with, or null. Replaced during the build, so useless afterwards."
+  value       = local.ib_first_pass
+  sensitive   = true
 }

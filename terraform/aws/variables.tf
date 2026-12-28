@@ -178,3 +178,43 @@ variable "firewall_admin_cidrs" {
     error_message = "firewall_admin_cidrs takes single addresses (/32) only."
   }
 }
+
+variable "infoblox_enabled" {
+  description = "Build an Infoblox NIOS appliance beside the web servers. Linux only."
+  type        = bool
+  default     = false
+}
+
+variable "infoblox_image" {
+  description = "Marketplace image name pattern. The ID at the end is the bring-your-own-license product, which can start on a temporary license; the pay-as-you-go one cannot. The AWS account must have accepted the terms of that exact product."
+  type        = string
+  default     = "Infoblox NIOS-9.2*-3d6f2259-6756-484c-ac5e-f2d9330afe95"
+}
+
+variable "infoblox_instance_type" {
+  description = "EC2 type for the appliance. It must suit infoblox_model."
+  type        = string
+  default     = "m6i.2xlarge"
+}
+
+variable "infoblox_model" {
+  description = "Appliance model named in the temporary license. Infoblox pairs IB-V926 with m6i.2xlarge."
+  type        = string
+  default     = "IB-V926"
+
+  validation {
+    condition     = can(regex("^IB-V[0-9]+$", var.infoblox_model))
+    error_message = "infoblox_model must look like IB-V926."
+  }
+}
+
+variable "infoblox_admin_cidrs" {
+  description = "Addresses allowed to reach the appliance's admin page, API, SSH and DNS: AAP, and the presenter."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for c in var.infoblox_admin_cidrs : endswith(c, "/32")])
+    error_message = "infoblox_admin_cidrs takes single addresses (/32) only."
+  }
+}
