@@ -1,0 +1,56 @@
+---
+# ===========================================================================
+# check_ad_login.yml — prove AD users can sign in to AAP, and get what their
+# group gives them (#1045). Changes nothing except that AAP records the users.
+#
+# "AD Day 1 - 4 Link AAP Login" sets it up. AAP must also trust IdM's CA, which
+# link_idm_login.yml does, so setup.yml runs this after both.
+#
+#   ./utilities/run-playbook.sh playbooks/check_ad_login.yml \
+#     --limit sandbox -e target_env=sandbox
+# ===========================================================================
+
+- name: Check AAP sign-in through Active Directory
+  hosts: aap
+  gather_facts: false
+
+  tasks:
+    - name: Assert exactly one environment is targeted
+      ansible.builtin.include_tasks: tasks/assert_target_environment.yml
+
+    - name: Sign in to AAP as an AD admin, and as an AD user in no mapped group
+      ansible.builtin.uri:
+        url: "https://{{ aap_hostname }}/api/gateway/v1/me/"
+        url_username: "{{ item }}"
+        url_password: "{{ env_secrets[aap_env_name].idm_user_password }}"
+        force_basic_auth: true
+        validate_certs: "{{ aap_validate_certs | default(false) | bool }}"
+      loop: [ad-admin, ad-user]
+      register: adlogin_me
+      retries: 6
+      delay: 10
+      until: adlogin_me.status == 200
+      no_log: true
+
+    - name: Ask AAP which roles the ungrouped user has
+      ansible.builtin.uri:
+        url: "https://{{ aap_hostname }}/api/gateway/v1/role_user_assignments/?user={{ adlogin_me.results[1].json.results[0].id }}"
+        url_username: "{{ aap_username }}"
+        url_password: "{{ aap_password }}"
+        force_basic_auth: true
+        validate_certs: "{{ aap_validate_certs | default(false) | bool }}"
+      register: adlogin_roles
+      no_log: true
+
+    - name: Fail unless AD groups decided both answers
+      ansible.builtin.assert:
+        that:
+          - adlogin_me.results[0].json.results[0].is_superuser
+          - not adlogin_me.results[1].json.results[0].is_superuser
+          - adlogin_roles.json.count == 0
+        fail_msg: >-
+          Both signed in, but with the wrong access: ad-admin superuser is
+          {{ adlogin_me.results[0].json.results[0].is_superuser }} (want True), ad-user
+          superuser is {{ adlogin_me.results[1].json.results[0].is_superuser }} (want
+          False) with {{ adlogin_roles.json.count }} roles (want 0).
+        success_msg: "ad-admin signed in to AAP through AD as a superuser; ad-user signed in with no role."

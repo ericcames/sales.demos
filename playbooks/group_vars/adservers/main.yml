@@ -13,6 +13,8 @@
 # it on the identity network, and IdM forwards ad.lab there.
 ad_domain: ad.lab
 ad_netbios_name: AD
+ad_base_dn: "{{ ad_domain.split('.') | map('regex_replace', '^', 'DC=') | join(',') }}"
+ad_server_fqdn: "{{ vm_name | default(inventory_hostname_short) }}.{{ ad_domain }}"
 
 # THE CONNECTION PASSWORD IS A VARIABLE, NOT A MACHINE CREDENTIAL.
 # idm_ad_trust.yml reaches this host over WinRM and the Linux servers over SSH
@@ -33,13 +35,23 @@ idm_user_password: "{{ env_secrets[env_name | default(aap_env_name)].idm_user_pa
 ad_groups:
   - name: Web Operators
     description: "Mapped to IdM's web-operators: SSH to the web servers, and httpd only."
+  # What each gives in AAP is ad_aap_maps, below (#1045).
+  - name: AAP Admins
+    description: "AAP superuser."
+  - name: AAP Auditors
+    description: "Read-only in AAP."
+  - name: AAP Dev Leads
+    description: "Admin of the AAP team Sales Demos - Developers."
+  - name: AAP Developers
+    description: "Member of the AAP team Sales Demos - Developers: launch, not edit."
 
-# One user per answer the demo needs: everything, httpd only, and denied.
+# One user per answer the demo needs. On Linux: everything, httpd only, and
+# denied. In AAP: one per group above, and ad-user, who gets nothing in either.
 ad_users:
   - name: ad-admin
     first: AD
     last: Admin
-    groups: [Domain Admins]
+    groups: [Domain Admins, AAP Admins]
   - name: ad-webops
     first: AD
     last: Operator
@@ -48,6 +60,18 @@ ad_users:
     first: AD
     last: User
     groups: []
+  - name: ad-auditor
+    first: AD
+    last: Auditor
+    groups: [AAP Auditors]
+  - name: ad-dev-lead
+    first: AD
+    last: Dev Lead
+    groups: [AAP Dev Leads, AAP Developers]
+  - name: ad-jr-dev
+    first: AD
+    last: Junior Developer
+    groups: [AAP Developers]
 
 # --- Who they are in IdM ----------------------------------------------------
 # IdM's rules (idm_objects.yml) name IdM groups only. An AD group enters one
@@ -65,3 +89,31 @@ ad_idm_group_map:
 ad_check_allowed: [ad-admin, ad-webops]
 ad_check_denied: [ad-user]
 ad_check_httpd_only: ad-webops
+
+# --- Who they are in AAP (#1045) --------------------------------------------
+# AAP asks AD directly; IdM is not involved. Read by playbooks/ad_link_aap.yml.
+# The same four kinds of access the IdM groups give (idm_link_aap.yml).
+ad_aap_bind_account: aap-gateway
+ad_aap_authenticator_name: "Active Directory ({{ ad_domain }})"
+ad_aap_maps:
+  - group: AAP Admins
+    gives: superuser
+    map_type: is_superuser
+    order: 10
+  - group: AAP Auditors
+    gives: Platform Auditor
+    map_type: role
+    role: Platform Auditor
+    order: 20
+  - group: AAP Dev Leads
+    gives: Developers team admin
+    map_type: role
+    role: Team Admin
+    developers_team: true
+    order: 30
+  - group: AAP Developers
+    gives: Developers team member
+    map_type: team
+    role: Team Member
+    developers_team: true
+    order: 40

@@ -8,6 +8,8 @@
 #
 # IdM KEEPS ITS SIDE OF THE TRUST. AD users stop resolving at once. A rebuilt
 # forest has a new SID; idm_ad_trust.yml notices, and replaces the old trust.
+# AAP keeps its AD authenticator, which stops working until AD is rebuilt; the
+# AD workflow links it again (#1045). IdM and local sign-in are not affected.
 #
 #   ./utilities/run-playbook.sh playbooks/teardown_ad.yml \
 #     --limit sandbox -e target_env=sandbox -e ad_teardown_confirm=true

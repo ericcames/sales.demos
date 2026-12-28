@@ -1,0 +1,349 @@
+---
+# ===========================================================================
+# ad_link_aap.yml — sign in to AAP with an Active Directory account (#1045).
+# Run as "AD Day 1 - 4 Link AAP Login", the last step of the AD workflow.
+#
+# AAP asks AD DIRECTLY, as it would at a customer: IdM and the trust are not
+# in the path. The IdM sign-in (idm_link_aap.yml), the local authenticator and
+# the local admin are not touched. AD groups decide what a user gets, through
+# ad_aap_maps in playbooks/group_vars/adservers/main.yml.
+#
+# THE CERTIFICATE COMES FROM IdM. AD answers on 636 only once it has one, and
+# AAP already trusts IdM's CA (idm_aap_trust.yml), so nothing restarts. Most
+# customers use Microsoft's certificate service instead. It names two things:
+#   - the controller's own name, which AD requires;
+#   - the ad-ldap Service (terraform/ocpvirt), the only name AAP can reach.
+# IdM only signs names it has a host entry for, so both get one. HOST entries,
+# NEVER ldap/ or cifs/ SERVICES: IdM looks those up in AD across the trust, and
+# a local one of the same name would answer instead.
+#
+# RENEWAL IS A RERUN. certmonger does not run on Windows. A certificate with
+# under 30 days left, or from an IdM that was since rebuilt, is replaced.
+#
+# NO STORED BIND PASSWORD, as in idm_link_aap.yml: every run mints one, sets it
+# on the AD account and writes it into the authenticator.
+#
+# IT DOES NOT SIGN IN. On a new environment this runs before AAP trusts the CA.
+# check_ad_login.yml signs in, and setup.yml runs it once AAP does.
+#
+# JOB ONLY: the last play reaches the Service by its in-cluster name.
+# ===========================================================================
+
+- name: Read the certificate authority from IdM
+  hosts: "{{ idm_group | default('idmservers') }}"
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Assert the inputs are present
+      ansible.builtin.assert:
+        that:
+          - groups[ad_group | default('adservers')] | default([]) | length == 1
+          - idm_admin_password | length >= 8
+          - idm_admin_password != 'not-configured'
+          - idm_identity_namespace is match('^sales-demos-identity-[a-z0-9-]+$')
+          - aap_hostname | default('') | length > 0
+          - aap_password | default('') | length > 0
+        fail_msg: >-
+          Needs one domain controller in {{ ad_group | default('adservers') }}
+          ("AD Day 1 - 0 Workflow" builds it), idm_admin_password (the "Sales
+          Demos - IdM" credential), aap_password (Env Secrets), and aap_hostname
+          and identity_namespace, which the job template passes.
+        quiet: true
+
+    - name: Read IdM's CA certificate
+      ansible.builtin.slurp:
+        src: /etc/ipa/ca.crt
+      register: adlink_ca
+
+- name: Prepare the domain controller
+  hosts: "{{ ad_group | default('adservers') }}"
+  gather_facts: false
+
+  vars:
+    adlink_idm: "{{ hostvars[groups[idm_group | default('idmservers')][0]] }}"
+
+  tasks:
+    - name: Trust IdM's CA, and ask for a certificate if one is needed
+      ansible.windows.win_powershell:
+        script: "{{ lookup('ansible.builtin.file', 'ad_ldaps_certificate.ps1') }}"
+        parameters:
+          CaPem: "{{ adlink_idm.adlink_ca.content | b64decode }}"
+          Fqdn: "{{ ad_server_fqdn }}"
+          Alias: "ad-ldap.{{ adlink_idm.idm_identity_namespace }}.svc.cluster.local"
+      register: adlink_request
+
+- name: Sign the certificate in IdM
+  hosts: "{{ idm_group | default('idmservers') }}"
+  become: true
+  gather_facts: false
+
+  vars:
+    adlink_ad: "{{ hostvars[groups[ad_group | default('adservers')][0]] }}"
+
+  tasks:
+    - name: Issue the certificate
+      when: adlink_ad.adlink_request.result.csr | length > 0
+      block:
+        # Not the ipahost module: it also looks the name up in IdM's own DNS, and
+        # fails because ad.lab is forwarded from there. The password is on stdin.
+        - name: Give both names a host entry in IdM
+          ansible.builtin.shell: |
+            set -eo pipefail
+            kinit admin >/dev/null
+            for name in {{ adlink_ad.ad_server_fqdn }} ad-ldap.{{ idm_identity_namespace }}.svc.cluster.local; do
+              if ! ipa host-show "$name" >/dev/null 2>&1; then
+                ipa host-add "$name" --force --desc="AD domain controller LDAPS certificate (#1045). Not enrolled." >/dev/null
+                echo "CHANGED $name"
+              fi
+            done
+            kdestroy
+          args:
+            stdin: "{{ idm_admin_password }}"
+            executable: /bin/bash
+          register: adlink_hosts
+          changed_when: "'CHANGED' in adlink_hosts.stdout"
+
+        - name: Sign the domain controller's request
+          redhat.rhel_idm.ipacert:
+            ipaadmin_password: "{{ idm_admin_password }}"
+            csr: "{{ adlink_ad.adlink_request.result.csr }}"
+            principal: "host/{{ adlink_ad.ad_server_fqdn }}"
+            certificate_out: /root/ad-ldaps.crt
+            state: requested
+          no_log: "{{ aap_configuration_secure_logging | default(true) }}"
+
+        - name: Read the signed certificate
+          ansible.builtin.slurp:
+            src: /root/ad-ldaps.crt
+          register: adlink_signed
+
+- name: Turn on encrypted LDAP and create the account AAP reads with
+  hosts: "{{ ad_group | default('adservers') }}"
+  gather_facts: false
+
+  vars:
+    adlink_idm: "{{ hostvars[groups[idm_group | default('idmservers')][0]] }}"
+    adlink_alias: "ad-ldap.{{ adlink_idm.idm_identity_namespace }}.svc.cluster.local"
+
+  tasks:
+    - name: Install the signed certificate
+      when: adlink_request.result.csr | length > 0
+      ansible.windows.win_powershell:
+        script: "{{ lookup('ansible.builtin.file', 'ad_ldaps_certificate.ps1') }}"
+        parameters:
+          CaPem: "{{ adlink_idm.adlink_ca.content | b64decode }}"
+          Fqdn: "{{ ad_server_fqdn }}"
+          Alias: "{{ adlink_alias }}"
+          Certificate: "{{ adlink_idm.adlink_signed.content | b64decode }}"
+      register: adlink_install
+
+    - name: Note which certificate should be in service
+      ansible.builtin.set_fact:
+        adlink_cert: "{{ adlink_request.result if adlink_request.result.csr | length == 0 else adlink_install.result }}"
+
+    # Validated by Windows itself: the name, the dates and the chain to IdM.
+    - name: Ask AD for the certificate it serves
+      ansible.windows.win_powershell:
+        parameters:
+          Name: "{{ adlink_alias }}"
+        script: |
+          param([string]$Name)
+          $ErrorActionPreference = 'Stop'
+          $Ansible.Changed = $false
+          $tcp = New-Object Net.Sockets.TcpClient '127.0.0.1', 636
+          try {
+            $ssl = New-Object Net.Security.SslStream $tcp.GetStream()
+            $ssl.AuthenticateAsClient($Name)
+            $cert = New-Object Security.Cryptography.X509Certificates.X509Certificate2 $ssl.RemoteCertificate
+            $Ansible.Result = @{ thumbprint = $cert.Thumbprint }
+          } finally { $tcp.Close() }
+      register: adlink_served
+      until: adlink_served is succeeded and adlink_served.result.thumbprint == adlink_cert.thumbprint
+      retries: 12
+      delay: 10
+
+    # The suffix makes sure of AD's complexity rule: upper, lower and a digit.
+    - name: Mint this run's bind password
+      ansible.builtin.set_fact:
+        adlink_bind_password: >-
+          {{ lookup('ansible.builtin.password', '/dev/null', chars=['ascii_letters', 'digits'], length=32) }}aA1
+      no_log: true
+
+    # An ordinary user in no group but Domain Users: AD lets that read users
+    # and groups, and change neither.
+    - name: Ensure the account AAP looks users up with
+      microsoft.ad.user:
+        name: "{{ ad_aap_bind_account }}"
+        sam_account_name: "{{ ad_aap_bind_account }}"
+        upn: "{{ ad_aap_bind_account }}@{{ ad_domain }}"
+        description: "AAP platform gateway: reads users and groups for sign-in (#1045)."
+        path: "CN=Users,{{ ad_base_dn }}"
+        password: "{{ adlink_bind_password }}"
+        update_password: always
+        password_never_expires: true
+        user_cannot_change_password: true
+        enabled: true
+        state: present
+      no_log: true
+
+    - name: Read the mapped groups as that account, over encrypted LDAP
+      ansible.windows.win_powershell:
+        parameters:
+          Server: "{{ ad_server_fqdn }}"
+          BaseDn: "{{ ad_base_dn }}"
+          User: "{{ ad_aap_bind_account }}@{{ ad_domain }}"
+          Groups: "{{ ad_aap_maps | map(attribute='group') | list }}"
+        sensitive_parameters:
+          - name: Password
+            value: "{{ adlink_bind_password }}"
+        script: |
+          param([string]$Server, [string]$BaseDn, [string]$User, [string[]]$Groups, [securestring]$Password)
+          $ErrorActionPreference = 'Stop'
+          $Ansible.Changed = $false
+          $plain = (New-Object Management.Automation.PSCredential $User, $Password).GetNetworkCredential().Password
+          $entry = New-Object DirectoryServices.DirectoryEntry "LDAP://${Server}:636/$BaseDn", $User, $plain, 'SecureSocketsLayer'
+          $seen = @{}
+          foreach ($g in $Groups) {
+            $find = New-Object DirectoryServices.DirectorySearcher $entry, "(&(objectClass=group)(cn=$g))"
+            $hit = $find.FindOne()
+            if (-not $hit) { throw "$User cannot see the group $g" }
+            $seen[$g] = $hit.Properties['member'].Count
+          }
+          $Ansible.Result = $seen
+      register: adlink_read
+      until: adlink_read is succeeded
+      retries: 3
+      delay: 10
+
+    - name: Say what AD serves
+      ansible.builtin.debug:
+        msg: >-
+          {{ ad_server_fqdn }} answers on 636 with an IdM certificate valid to
+          {{ adlink_cert.expires }}. {{ ad_aap_bind_account }} can read:
+          {{ adlink_read.result }}.
+
+- name: Configure the AAP gateway to sign in through AD
+  # On the IdM host with each task delegated to the EE, as in idm_link_aap.yml.
+  hosts: "{{ idm_group | default('idmservers') }}"
+  gather_facts: false
+  become: false
+
+  vars:
+    adlink_ad: "{{ hostvars[groups[ad_group | default('adservers')][0]] }}"
+    adlink_alias: "ad-ldap.{{ idm_identity_namespace }}.svc.cluster.local"
+
+  tasks:
+    # Only now that the new one is proven in service (#1020).
+    - name: Revoke the domain controller's superseded certificates
+      ansible.builtin.include_tasks: tasks/idm_revoke_superseded.yml
+      vars:
+        revoke_fqdn: "{{ adlink_ad.ad_server_fqdn }}"
+        revoke_realm: "{{ idm_realm }}"
+        revoke_idm_host: "{{ inventory_hostname }}"
+        revoke_admin_password: "{{ idm_admin_password }}"
+        revoke_keep_serials: ["{{ adlink_ad.adlink_cert.serial }}"]
+
+    - name: Talk to the gateway from the execution environment
+      delegate_to: localhost
+      run_once: true
+      vars:
+        ansible_python_interpreter: "{{ ansible_playbook_python }}"
+      block:
+        # The path the gateway takes: a pod, the Service, IdM's CA only, and
+        # the name checked.
+        - name: Reach AD through its Service and check its certificate
+          ansible.builtin.command:
+            argv:
+              - "{{ ansible_playbook_python }}"
+              - -c
+              - |
+                import socket, ssl, sys
+                name = sys.argv[1]
+                trust = ssl.create_default_context(cadata=sys.stdin.read())
+                with trust.wrap_socket(socket.create_connection((name, 636), 15), server_hostname=name) as s:
+                    print(s.version())
+              - "{{ adlink_alias }}"
+            stdin: "{{ adlink_ca.content | b64decode }}"
+          register: adlink_reach
+          changed_when: false
+          until: adlink_reach is succeeded
+          retries: 6
+          delay: 10
+
+        - name: Ensure the AD authenticator
+          ansible.platform.authenticator:
+            <<: &gateway
+              aap_hostname: "https://{{ aap_hostname }}"
+              aap_username: "{{ aap_username | default('admin') }}"
+              aap_password: "{{ aap_password }}"
+              aap_validate_certs: "{{ aap_validate_certs | default(false) | bool }}"
+            name: "{{ adlink_ad.ad_aap_authenticator_name }}"
+            type: ansible_base.authentication.authenticator_plugins.ldap
+            enabled: true
+            create_objects: true
+            remove_users: false
+            # After the local authenticator (1) and IdM (10).
+            order: 20
+            configuration:
+              SERVER_URI: ["ldaps://{{ adlink_alias }}:636"]
+              BIND_DN: "CN={{ adlink_ad.ad_aap_bind_account }},CN=Users,{{ adlink_ad.ad_base_dn }}"
+              BIND_PASSWORD: "{{ adlink_ad.adlink_bind_password }}"
+              START_TLS: false
+              # AD names an account's entry after the person, not the login, so
+              # the user is searched for rather than built from a template.
+              USER_SEARCH:
+                - "{{ adlink_ad.ad_base_dn }}"
+                - SCOPE_SUBTREE
+                - "(&(objectCategory=person)(sAMAccountName=%(user)s))"
+              USER_ATTR_MAP:
+                first_name: givenName
+                last_name: sn
+                email: mail
+              GROUP_TYPE: MemberDNGroupType
+              GROUP_TYPE_PARAMS:
+                name_attr: cn
+                member_attr: member
+              GROUP_SEARCH:
+                - "{{ adlink_ad.ad_base_dn }}"
+                - SCOPE_SUBTREE
+                - "(objectClass=group)"
+            state: present
+          no_log: true
+
+        # The same team idm_link_aap.yml makes. On a new environment this runs first.
+        - name: Ensure the Developers team (#247)
+          ansible.platform.team:
+            <<: *gateway
+            name: "{{ idm_aap_developers_team }}"
+            description: "{{ idm_aap_developers_team_description }}"
+            organization: "{{ idm_aap_organization }}"
+            state: present
+
+        # revoke: true, so leaving the AD group takes the access away at the
+        # next sign-in.
+        - name: Map AD groups to AAP access
+          ansible.platform.authenticator_map:
+            <<: *gateway
+            name: "AD {{ item.group }} - {{ item.gives }}"
+            authenticator: "{{ adlink_ad.ad_aap_authenticator_name }}"
+            map_type: "{{ item.map_type }}"
+            role: "{{ item.role | default(omit) }}"
+            team: "{{ idm_aap_developers_team if item.developers_team | default(false) else omit }}"
+            organization: "{{ idm_aap_organization if item.developers_team | default(false) else omit }}"
+            revoke: true
+            order: "{{ item.order }}"
+            triggers:
+              groups:
+                has_or:
+                  - "CN={{ item.group }},CN=Users,{{ adlink_ad.ad_base_dn }}"
+            state: present
+          loop: "{{ adlink_ad.ad_aap_maps }}"
+          loop_control:
+            label: "{{ item.group }}: {{ item.gives }}"
+
+        - name: Say what was linked
+          ansible.builtin.debug:
+            msg:
+              - "AAP sign-in through AD: authenticator '{{ adlink_ad.ad_aap_authenticator_name }}' over {{ adlink_reach.stdout }}, bind password rotated."
+              - "The IdM and local sign-ins are unchanged. AAP must trust IdM's CA (idm_aap_trust.yml); check_ad_login.yml proves it."

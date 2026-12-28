@@ -3542,6 +3542,30 @@ controller_templates_all:
       - "Sales Demos - IdM Users"
     limit: "adservers:idmservers:linuxweb"
 
+  - name: "AD Day 1 - 4 Link AAP Login"
+    description: "Let AD users sign in to AAP: an encrypted LDAP certificate from IdM, a read-only lookup account, an authenticator, and AD group maps. Rotates the lookup password every run."
+    labels:
+      - idm
+      - windows
+      - day-1
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Sales Demo VMs"
+    project: "Sales Demos"
+    playbook: playbooks/ad_link_aap.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    credentials:
+      - "Sales Demos - Linux Machine"
+      - "Sales Demos - Vault"
+      - "Sales Demos - Env Secrets"
+      - "Sales Demos - IdM"
+    limit: "adservers:idmservers"
+    # Rendered by config.yml: these hosts see only their own inventory.
+    extra_vars:
+      aap_hostname: "{{ aap_hostname }}"
+      aap_username: "{{ aap_username }}"
+      identity_namespace: "{{ identity_namespace }}"
+
   - name: "AD Day 1 - Teardown"
     description: "Remove the Active Directory domain controller and every AD user. Needs the confirm answer set to yes. Never scheduled."
     labels:

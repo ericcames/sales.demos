@@ -168,6 +168,8 @@ mock_modules:
   # Joins a Windows guest to AD (#1044, playbooks/ad_join_windows_vm.yml).
   - microsoft.ad.membership
   - microsoft.ad.user
+  # The domain controller's LDAPS certificate (#1045, playbooks/ad_link_aap.yml).
+  - redhat.rhel_idm.ipacert
   - redhat.rhel_idm.ipadnsforwardzone
   - redhat.rhel_idm.ipagroup
   - redhat.rhel_idm.ipahbacrule

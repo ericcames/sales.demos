@@ -1,6 +1,6 @@
 ---
 name: sales-demos-idm
-description: "Build and check the Red Hat IdM demo: the IdM server, users, groups, HBAC and sudo as code, Linux servers joined to it, AAP sign-in through IdM, IdM-issued certificates, and an Active Directory domain controller that IdM trusts. Launches IdM Day 1 - 0 Workflow and AD Day 1 - 0 Workflow in AAP, then asks IdM, AD and a joined server directly. TRIGGER when: the user wants the IdM, identity, FreeIPA, Kerberos, HBAC, central sudo, AD trust or Active Directory demo, asks why an IdM or AD job failed, wants people added to IdM, or asks to sign in to AAP with an IdM account. SKIP: if the user wants a plain Linux or Windows demo server — that is sales-demos-provision — or AAP's own teams and roles without IdM."
+description: "Build and check the Red Hat IdM demo: the IdM server, users, groups, HBAC and sudo as code, Linux servers joined to it, AAP sign-in through IdM or Active Directory, IdM-issued certificates, and an Active Directory domain controller that IdM trusts. Launches IdM Day 1 - 0 Workflow and AD Day 1 - 0 Workflow in AAP, then asks IdM, AD and a joined server directly. TRIGGER when: the user wants the IdM, identity, FreeIPA, Kerberos, HBAC, central sudo, AD trust or Active Directory demo, asks why an IdM or AD job failed, wants people added to IdM, or asks to sign in to AAP with an IdM or AD account. SKIP: if the user wants a plain Linux or Windows demo server — that is sales-demos-provision — or AAP's own teams and roles without IdM."
 ---
 
 # sales-demos-idm
@@ -38,7 +38,7 @@ Launch these in AAP, in order. Each is safe to run again.
 |---|---|---|
 | 1 | `IdM Day 1 - 0 Workflow`, about 20 minutes | The IdM server, then the users, groups and rules in git |
 | 2 | `Linux Day 1 - 0 Workflow`, **Join IdM** = `yes` | A web server that takes its users, sudo and certificate from IdM |
-| 3 | `AD Day 1 - 0 Workflow`, about 20 minutes | A Windows domain controller for `ad.lab`, and IdM's trust in it |
+| 3 | `AD Day 1 - 0 Workflow`, about 20 minutes | A Windows domain controller for `ad.lab`, IdM's trust in it, and AAP sign-in for AD users. The sign-in works once step 4 is done |
 | 4 | `playbooks/idm_aap_trust.yml`, once per environment, **from the laptop** | AAP trusts IdM's CA. **It restarts AAP, so ask first** |
 | 5 | `IdM Day 2 - Link AAP Login` | IdM users sign in to AAP |
 | 6 | `Windows Day 1 - 0 Workflow`, **Join AD** = `yes`, after step 3 | A Windows server in the `ad.lab` domain; AD users sign in to it |
@@ -65,9 +65,15 @@ Every account below has the environment's `idm_user_password`. They are defined 
 | `jr-dev` | Refused | Member of the Developers team |
 | `dev-lead` | Refused | Admin of the Developers team |
 | `auditor` | Refused | Read-only |
-| `ad-admin@ad.lab` | Sign in, full sudo | Not linked |
-| `ad-webops@ad.lab` | Sign in, httpd commands only | Not linked |
-| `ad-user@ad.lab` | Refused | Not linked |
+| `ad-admin@ad.lab` | Sign in, full sudo | Superuser |
+| `ad-webops@ad.lab` | Sign in, httpd commands only | Can sign in, no role |
+| `ad-auditor@ad.lab` | Refused | Read-only |
+| `ad-dev-lead@ad.lab` | Refused | Admin of the Developers team |
+| `ad-jr-dev@ad.lab` | Refused | Member of the Developers team |
+| `ad-user@ad.lab` | Refused | Can sign in, no role |
+
+In AAP, AD users type the short name, such as `ad-admin`. AAP asks AD directly;
+IdM and the trust are not involved.
 
 ## Change something
 
@@ -76,7 +82,7 @@ Every account below has the environment's `idm_user_password`. They are defined 
 - **A rule changes:** edit `idm_objects.yml`, merge, then launch
   `IdM Day 2 - Apply Identity as Code`.
 - **AD people:** edit `adservers/main.yml`, merge, then launch
-  `AD Day 1 - 2 Configure` and `AD Day 1 - 3 Trust`.
+  `AD Day 1 - 2 Configure`, `AD Day 1 - 3 Trust` and `AD Day 1 - 4 Link AAP Login`.
 - **Certificates:** launch `IdM Day 2 - Certificate Report`. It also publishes
   `certificates.html` on each joined web server.
 
@@ -91,6 +97,12 @@ virtctl ssh -n sales-demos-<env> cloud-user@vm/web-lnx-1
 id ad-admin@ad.lab                                          # AD user, IdM groups
 sudo sssctl user-checks -a acct -s sshd ad-user@ad.lab      # Permission denied
 sudo -l -U webops                                           # httpd commands only
+```
+
+To check AAP sign-in with AD accounts, from the laptop:
+
+```bash
+./utilities/run-playbook.sh playbooks/check_ad_login.yml --limit <env> -e target_env=<env>
 ```
 
 The IdM web UI is
@@ -108,6 +120,7 @@ is in `env-urls.yml` as `idm_ui`.
 | AD users unknown on one server | Run `AD Day 1 - 3 Trust`. It refreshes that server's cache and checks it |
 | Trust fails after AD was rebuilt | Run `AD Day 1 - 3 Trust`. It replaces the trust with the old forest |
 | AAP refuses an IdM password it took before | Run `IdM Day 2 - Link AAP Login`. It sets a new bind password on both sides |
+| AAP refuses an AD password | Run `AD Day 1 - 4 Link AAP Login`. It renews the certificate if needed and sets a new bind password. If IdM was rebuilt, do step 4 first |
 
 ## Present it
 

@@ -64,4 +64,6 @@ idm_base_dn: "{{ idm_domain.split('.') | map('regex_replace', '^', 'dc=') | join
 idm_aap_bind_account: aap-gateway
 idm_aap_authenticator_name: "IdM ({{ idm_domain }})"
 idm_aap_developers_team: "Sales Demos - Developers"
+# One text, because ad_link_aap.yml makes the same team (#1045).
+idm_aap_developers_team_description: "Developers who launch, not edit (#247). Membership comes from IdM and AD groups."
 idm_aap_organization: "IT Service Automation"
