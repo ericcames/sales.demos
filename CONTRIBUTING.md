@@ -58,8 +58,7 @@ alongside the other `.vault_pass_*` files. It is the one secret that cannot be
 vaulted. Losing it makes your secrets file unrecoverable, and since #130 that
 file is no longer in git either — **back up both**.
 
-> **RHDP URLs are not sensitive here**, matching
-> [`aap_config`](https://github.com/ericcames/aap_config). A
+> **RHDP URLs are not sensitive here.** A
 > `*.dyn.redhatworkshops.io` hostname is publicly resolvable, is not a
 > credential, and points at a cluster that expires in days. Keeping them
 > readable in `connection.yml` is what lets the vaulted file hold credentials
