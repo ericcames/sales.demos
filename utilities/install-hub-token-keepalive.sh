@@ -20,6 +20,9 @@
 # (the notification lives in the script it can no longer find).
 # --allow-worktree exists for testing a branch, and nothing else.
 #
+# There is no network-online.target in the unit: a systemd USER unit cannot
+# order against a system target. The script retries instead (#1059).
+#
 # Re-running install is idempotent: it rewrites the unit/plist and reloads.
 # Portable to macOS's bash 3.2.
 # ===========================================================================
@@ -39,7 +42,7 @@ for arg in "$@"; do
     --status) action="status" ;;
     --uninstall) action="uninstall" ;;
     --allow-worktree) allow_worktree=1 ;;
-    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
     *) echo "unknown argument: $arg" >&2; exit 2 ;;
   esac
 done
@@ -77,8 +80,6 @@ install_linux() {
 # Installed by $repo/utilities/install-hub-token-keepalive.sh (#915)
 [Unit]
 Description=Keep the Red Hat Automation Hub offline token alive
-Wants=network-online.target
-After=network-online.target
 
 [Service]
 Type=oneshot
@@ -152,7 +153,7 @@ case "$action" in
     fi
     [[ -f "$script" ]] || { echo "❌ missing $script" >&2; exit 1; }
     echo "Checking the token once before scheduling it:"
-    bash "$script" || echo "   (scheduling anyway — the daily run will keep reporting until it is fixed)"
+    HUB_TOKEN_RETRY_DELAYS="" bash "$script" || echo "   (scheduling anyway — the daily run will keep reporting until it is fixed)"
     echo
     if [[ "$os" == Linux ]]; then install_linux; else install_darwin; fi
     echo "   runs: $script"
