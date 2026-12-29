@@ -28,7 +28,8 @@
 # Playbooks use playbooks/tasks/check_hub_token.yml, which makes the same call
 # with ansible.builtin.uri.
 #
-# Exit 0 live, 1 missing or rejected, 2 Red Hat SSO unreachable.
+# Exit 0 live, 1 missing or rejected, 2 Red Hat SSO unreachable or unable to
+# answer (HTTP 5xx, or 429 rate limiting), which says nothing about the token.
 # ===========================================================================
 set -euo pipefail
 
@@ -71,6 +72,10 @@ for token, sections in by_token.items():
         with urllib.request.urlopen(urllib.request.Request(SSO, data=body), timeout=30) as resp:
             print(f"✅ offline token in {where} is live ({len(token)} chars, Red Hat SSO HTTP {resp.status})")
     except urllib.error.HTTPError as err:
+        if err.code == 429 or err.code >= 500:
+            print(f"❌ Red Hat SSO could not check the offline token in {where}: HTTP {err.code}")
+            status = status or 2
+            continue
         try:
             detail = json.load(err)
         except ValueError:
