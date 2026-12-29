@@ -98,7 +98,7 @@ kubeconfig for the environment — **not** `oc login` (#161):
 
 ```bash
 KUBECONFIG=.kube/sandbox.kubeconfig \
-  virtctl ssh -n sales-demos-sandbox cloud-user@vm/web-lnx-1
+  virtctl ssh -n sales-demos-sandbox -i ~/.ssh/sales_demos_rsa cloud-user@vm/web-lnx-1
 ```
 
 **Name the kubeconfig; do not rely on `~/.kube/config`.** `virtctl` defaults to
@@ -108,11 +108,12 @@ pointing at a cluster whose DNS no longer resolves — the failure reads
 kubeconfigs. Generate with `utilities/make-kubeconfig.sh <env>`; check with
 `utilities/check-kubeconfig.sh <env>`.
 
-No `-i` is needed: the VM's authorized key is `demo_ssh_public_key`, whose
-private half is an ordinary default identity in `~/.ssh`.
+`-i` names the private half of `demo_ssh_public_key`, the VM's only authorized
+key. It is a dedicated demo key, not your laptop's default identity, so ssh does
+not find it unprompted. Use whatever path you saved yours to.
 
 ```bash
-export TF_VAR_demo_ssh_public_key="$(cat ~/.ssh/id_rsa.pub)"
+export TF_VAR_demo_ssh_public_key="$(cat ~/.ssh/sales_demos_rsa.pub)"
 ```
 
 > **No `--local-ssh`**
