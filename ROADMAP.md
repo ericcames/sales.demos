@@ -1,9 +1,8 @@
 # Roadmap
 
-Three use cases plus three platform capabilities. Full detail and rationale in
-the [Design Plans](https://ericcames.github.io/sales.demos-docs/plan/ocpvirt-demo-plan/)
-— `ocpvirt-demo-plan`, `pah-plan`, `network-mcp-plan`, `platform-addons-plan`,
-`automation-orchestrator-plan` and `grafana-plan`.
+What is built, what is in progress, and what is deliberately not being built. Full
+detail and rationale are in the [Design Plans](https://ericcames.github.io/sales.demos-docs/plan/). The demos themselves, and
+which are ready to present, are in the [demo list](https://ericcames.github.io/sales.demos-docs/demos/).
 
 Each phase ships two entry points — a Claude Code skill and an AAP job template —
 both driving the same playbook. One exception: `pah-sync` (the Red Hat offline
@@ -20,6 +19,19 @@ but nothing here tries to enumerate them.
 
 What is left is the part with no other home: what each capability is for, what it
 cost, and what is deliberately not being built.
+
+## Cloud, network and identity demos
+
+Built on the same provision step as use case 1.
+
+|  | Outcome | Status |
+| --- | --- | --- |
+| [AWS](https://ericcames.github.io/sales.demos-docs/demos/virtualization/aws/) | `hypervisor=aws` builds Linux and Windows Server 2022. | **Done** ([#244](https://github.com/ericcames/sales.demos/issues/244), [#940](https://github.com/ericcames/sales.demos/issues/940)) |
+| [Azure](https://ericcames.github.io/sales.demos-docs/demos/virtualization/azure/) | `hypervisor=azure` builds Linux and Windows Server 2022. | **Done** ([#246](https://github.com/ericcames/sales.demos/issues/246), [#972](https://github.com/ericcames/sales.demos/issues/972)) |
+| Several hypervisors at once | One launch builds on one, two or all three platforms, side by side. | **Done** ([#1034](https://github.com/ericcames/sales.demos/issues/1034)) |
+| [F5](https://ericcames.github.io/sales.demos-docs/demos/network/f5/) | A BIG-IP on AWS in front of two web servers, patched while the app stays up. | **Done** ([#248](https://github.com/ericcames/sales.demos/issues/248), [#954](https://github.com/ericcames/sales.demos/issues/954)) |
+| [Palo Alto](https://ericcames.github.io/sales.demos-docs/demos/network/panos/) | A firewall on AWS in front of a private web server, with approved access requests. | **Done** ([#979](https://github.com/ericcames/sales.demos/issues/979)) |
+| [IdM and Active Directory](https://ericcames.github.io/sales.demos-docs/demos/identity/idm/) | One directory for Linux servers and AAP sign-in, trusting Active Directory. | **Done** ([#985](https://github.com/ericcames/sales.demos/issues/985), [#1022](https://github.com/ericcames/sales.demos/issues/1022)) |
 
 ## Platform add-ons — MCP servers
 
@@ -144,9 +156,10 @@ Supporting work, not a phase:
 | Execution environment with terraform | `execution-environment.yml`, `/sales-demos-ee-build` | **Done** ([#31](https://github.com/ericcames/sales.demos/issues/31)) |
 | EE pulled from Private Automation Hub | `hub_ee_*.yml` | **Done** ([#35](https://github.com/ericcames/sales.demos/issues/35)) |
 
-**All three environments are live.** `sandbox` and `demo` are separate RHDP
-clusters; `edge` is a persistent bare-metal SNO on a NUC, not an RHDP
-environment. `--limit` selects between them.
+**Environments come and go.** `sandbox` and `demo` are separate RHDP clusters that
+expire and get replaced, so either may be absent on a given day. `edge` is a
+bare-metal SNO on a NUC, and its hardware is offline; the configuration stays for
+anyone who brings their own. `--limit` selects between them.
 
 ## Sizing tiers
 

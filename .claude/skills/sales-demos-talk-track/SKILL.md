@@ -40,13 +40,13 @@ writing.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `USE_CASE` | *(none — ask the user)* | Directory name under the docs repo's `docs/demos/` (e.g. `openshift-virtualization`) |
+| `USE_CASE` | *(none — ask the user)* | Path under the docs repo's `docs/demos/`, including the topic folder if it has one (e.g. `virtualization/openshift-virtualization`, `network/f5`) |
 | `SALES_DEMOS_DOCS` | `../sales.demos-docs` | Checkout of the docs repo. Everything below is relative to it. |
 
 ## Preflight Check
 
 ```bash
-USE_CASE="${USE_CASE:?provide the use-case directory name (e.g. openshift-virtualization)}"
+USE_CASE="${USE_CASE:?provide the use-case path under docs/demos (e.g. virtualization/openshift-virtualization)}"
 SALES_DEMOS_DOCS="${SALES_DEMOS_DOCS:-../sales.demos-docs}"
 
 # 0. The docs repo is a separate checkout and may simply not be here.
@@ -98,12 +98,12 @@ Then:
 2. Replace `[the customer role]` in `talk-track.md` with the intended audience —
    ask the user.
 3. Show the user the new directory listing.
-4. Add a **Draft** row to the use case table in `$SALES_DEMOS_DOCS/docs/demos/README.md`.
+4. Add a **Draft** row to the matching topic table in `$SALES_DEMOS_DOCS/docs/demos/README.md`.
 5. Remind the user:
 
 > Write `run-sheet.md` first — it forces the arc into a shape that fits the
 > slot. Everything else is easier afterwards.
-> ([`docs/demos/README.md`](https://github.com/ericcames/sales.demos-docs/blob/main/docs/demos/README.md) line 85)
+> ([`docs/demos/README.md`](https://github.com/ericcames/sales.demos-docs/blob/main/docs/demos/README.md))
 
 The "Where the words come from" table in `talk-track.md` has placeholder empty
 rows. They will fail the verify step until filled in — that is the point.
@@ -149,7 +149,8 @@ grep -l "$USE_CASE\|linux_configure" utilities/render-demo-assets.py >/dev/null 
 
 Three possible outcomes:
 
-- **Renderable artifacts found** (currently only `openshift-virtualization`) —
+- **Renderable artifacts found** (currently only
+  `virtualization/openshift-virtualization`) —
   proceed to Render and Visual Check.
 - **Rendered markers found but no renderer** — the talk track embeds rendered
   blocks but nothing regenerates them. Report this so the user knows those
