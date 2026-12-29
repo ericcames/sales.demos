@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ===========================================================================
 # hub-token-keepalive.sh — use the Red Hat offline token so it does not die.
-# Issues #915, #1059.
+# Issues #915, #1059, #1063.
 #
 #   bash utilities/hub-token-keepalive.sh
 #
@@ -28,7 +28,13 @@
 # no notification. HUB_TOKEN_RETRY_DELAYS is the list of waits in seconds;
 # set it to "" for a single attempt.
 #
-# Logs to ~/ansible-logs/hub-token-keepalive.log. Only the token's length is
+# IT ALSO KEEPS AN OPTIONAL CUSTOMER PORTAL TOKEN ALIVE (#1063): the vault key
+# rhsm_offline_token, through check-rhsm-token.sh. Exit 3 (not set) is skipped
+# in silence. Exit 4 (vault unreadable) is logged; it alerts only once a token
+# that used to work has gone stale. The exit code here is the worse of the two.
+#
+# Logs to ~/ansible-logs/hub-token-keepalive.log and
+# rhsm-token-keepalive.log. Only the token's length is
 # ever printed. HUB_TOKEN_CFG passes through to check-hub-token.sh.
 #
 # Portable to macOS's bash 3.2: no readlink -f, no GNU date flags.
@@ -37,34 +43,40 @@ set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 log_dir="${ANSIBLE_LOG_DIR:-$HOME/ansible-logs}"
-log="$log_dir/hub-token-keepalive.log"
+hub_log="$log_dir/hub-token-keepalive.log"
+rhsm_log="$log_dir/rhsm-token-keepalive.log"
 new_url="https://console.redhat.com/ansible/automation-hub/token"
 
 mkdir -p "$log_dir"
 
+# run_check <check script> <log file>; returns the check's exit code.
 run_check() {
-  local stamp
-  out="$(bash "$here/check-hub-token.sh" 2>&1)"
+  local out rc stamp
+  out="$(bash "$here/$1" 2>&1)"
   rc=$?
+  [[ $rc -eq 3 ]] && return 3
   stamp="$(date '+%Y-%m-%dT%H:%M:%S%z')"
   printf '%s\n' "$out" | while IFS= read -r line; do
     printf '%s rc=%s %s\n' "$stamp" "$rc" "$line"
-  done >>"$log"
+  done >>"$2"
   printf '%s\n' "$out"
+  return "$rc"
 }
 
-run_check
+run_check check-hub-token.sh "$hub_log"; hub_rc=$?
+run_check check-rhsm-token.sh "$rhsm_log"; rhsm_rc=$?
 for delay in ${HUB_TOKEN_RETRY_DELAYS-30 60 120 180 210}; do
-  [[ $rc -eq 2 ]] || break
+  [[ $hub_rc -eq 2 || $rhsm_rc -eq 2 ]] || break
   echo "   retrying in ${delay}s"
   sleep "$delay"
-  run_check
+  if [[ $hub_rc -eq 2 ]]; then run_check check-hub-token.sh "$hub_log"; hub_rc=$?; fi
+  if [[ $rhsm_rc -eq 2 ]]; then run_check check-rhsm-token.sh "$rhsm_log"; rhsm_rc=$?; fi
 done
 
 # Whole days since the last rc=0 line, or since the log began if there is none.
 # python3 rather than date: BSD and GNU date parse differently.
 days_since_success() {
-  python3 - "$log" <<'PY'
+  python3 - "$1" <<'PY'
 import datetime
 import sys
 
@@ -104,17 +116,29 @@ notify() {
   esac
 }
 
-if [[ $rc -eq 1 ]]; then
-  notify "Automation Hub token is dead" \
-    "Red Hat SSO rejected the offline token in ~/.ansible.cfg. Load a new one at $new_url and replace it in [rh_certified] and [rh_validated]. Log: $log"
-fi
-
-if [[ $rc -eq 2 ]]; then
-  days="$(days_since_success)"
+# alert_if_stale <token name> <log file>
+alert_if_stale() {
+  local days
+  days="$(days_since_success "$2")"
   if [[ "${days:-0}" -ge "${HUB_TOKEN_STALE_DAYS:-10}" ]]; then
-    notify "Automation Hub token not refreshed for $days days" \
-      "Red Hat SSO could not be reached. The token expires after 30 days unused. Connect to a network, then run: bash $here/hub-token-keepalive.sh"
+    notify "$1 token not refreshed for $days days" \
+      "It expires after 30 days unused. Connect to a network, then run: bash $here/hub-token-keepalive.sh  Log: $2"
   fi
-fi
+}
 
-exit "$rc"
+case $hub_rc in
+  1) notify "Automation Hub token is dead" \
+       "Red Hat SSO rejected the offline token in ~/.ansible.cfg. Load a new one at $new_url and replace it in [rh_certified] and [rh_validated]. Log: $hub_log" ;;
+  2) alert_if_stale "Automation Hub" "$hub_log" ;;
+esac
+
+case $rhsm_rc in
+  1) notify "Customer Portal token is dead" \
+       "Red Hat SSO rejected rhsm_offline_token. Generate a new one at https://access.redhat.com/management/api and update the vault. Log: $rhsm_log" ;;
+  2) alert_if_stale "Customer Portal" "$rhsm_log" ;;
+  4) if grep -q ' rc=0 ' "$rhsm_log" 2>/dev/null; then alert_if_stale "Customer Portal" "$rhsm_log"; fi ;;
+esac
+
+[[ $hub_rc -eq 1 || $rhsm_rc -eq 1 ]] && exit 1
+[[ $hub_rc -eq 2 || $rhsm_rc -eq 2 ]] && exit 2
+exit 0
