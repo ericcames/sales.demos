@@ -17,7 +17,7 @@
 #     in every citation. Five files called README.md from five repos are
 #     indistinguishable at exactly the moment you want to know where an answer
 #     came from. Each staged file is therefore prefixed with its repo and its
-#     path: sales-demos--docs-demos-openshift-virtualization-talk-track.md
+#     path: sales-demos-docs--docs-demos-virtualization-openshift-virtualization-talk-track.md
 #
 # WHAT IT REFUSES TO DO
 #     It does not walk directories and it does not glob. Every file is named in

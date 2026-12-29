@@ -1,6 +1,8 @@
 # sales.demos
 
-Sales demo automation, built as code. Every demo runs two ways from the same
+Sales demo automation, built as code: Linux and Windows servers on OpenShift
+Virtualization, AWS and Azure, plus the network, identity, governance and
+automation demos around them. Every demo runs two ways from the same
 playbooks — as a Claude Code skill on your laptop, or as a job template inside
 Ansible Automation Platform — so what you rehearse is literally what you
 present. The environments are disposable and the configuration is not: when a
@@ -16,7 +18,7 @@ and the demo comes back exactly as it was.
 |---|---|
 | **For** | Red Hat pre-sales engineers running customer demos |
 | **Docs** | **[Talk tracks, run sheets and reference](https://ericcames.github.io/sales.demos-docs/)** — the words for every demo below |
-| **Produces** | Repeatable demos across three environments — `sandbox`, `demo`, `edge` |
+| **Produces** | Repeatable demos on your own Red Hat Demo Platform environment |
 
 ## 🚀 Getting started
 
@@ -48,18 +50,16 @@ claude .
 
 ## 🎬 Use cases
 
-| Use case | Audience | Run sheet |
-|---|---|---|
-| [OpenShift Virtualization](https://ericcames.github.io/sales.demos-docs/demos/openshift-virtualization/) | Linux / platform sysadmins | [🎤 Run sheet](https://ericcames.github.io/sales.demos-docs/demos/openshift-virtualization/run-sheet/) |
-| [Private Automation Hub — ClickOps vs. config-as-code](https://ericcames.github.io/sales.demos-docs/demos/private-automation-hub/) | Sysadmins and automation leads | [🎤 Run sheet](https://ericcames.github.io/sales.demos-docs/demos/private-automation-hub/run-sheet/) |
-| [MCP Servers — Agentic Automation](https://ericcames.github.io/sales.demos-docs/demos/mcp-servers/) | Platform engineers and automation leads | [🎤 Run sheet](https://ericcames.github.io/sales.demos-docs/demos/mcp-servers/run-sheet/) |
-| [Automation Orchestrator](https://ericcames.github.io/sales.demos-docs/demos/automation-orchestrator/) | Automation architects | [🎤 Run sheet](https://ericcames.github.io/sales.demos-docs/demos/automation-orchestrator/run-sheet/) |
-| [Edge / Single Node OpenShift](https://ericcames.github.io/sales.demos-docs/demos/edge-sno/) | Infrastructure and edge architects | [🎤 Run sheet](https://ericcames.github.io/sales.demos-docs/demos/edge-sno/run-sheet/) |
-| [Observability — Grafana Cloud](https://ericcames.github.io/sales.demos-docs/demos/observability/grafana/) | Platform engineers, SREs and automation leads | [🎤 Run sheet](https://ericcames.github.io/sales.demos-docs/demos/observability/grafana/run-sheet/) |
+| Topic | Demos |
+|---|---|
+| 🖥️ **[Virtualization and Cloud](https://ericcames.github.io/sales.demos-docs/demos/virtualization/)** | Linux and Windows servers on [OpenShift Virtualization](https://ericcames.github.io/sales.demos-docs/demos/virtualization/openshift-virtualization/), [AWS](https://ericcames.github.io/sales.demos-docs/demos/virtualization/aws/) and [Azure](https://ericcames.github.io/sales.demos-docs/demos/virtualization/azure/); [Terraform and Ansible, together](https://ericcames.github.io/sales.demos-docs/demos/virtualization/terraform/); [Edge / Single Node OpenShift](https://ericcames.github.io/sales.demos-docs/demos/edge-sno/) |
+| 🌐 **[Network](https://ericcames.github.io/sales.demos-docs/demos/network/)** | [F5 load balancer](https://ericcames.github.io/sales.demos-docs/demos/network/f5/), [Palo Alto firewall](https://ericcames.github.io/sales.demos-docs/demos/network/panos/) |
+| 🔐 **Security, identity and governance** | [IdM and Active Directory](https://ericcames.github.io/sales.demos-docs/demos/identity/idm/), [Policy as Code](https://ericcames.github.io/sales.demos-docs/demos/policy-as-code/), [Drift Remediation](https://ericcames.github.io/sales.demos-docs/demos/drift-remediation/) |
+| 🧩 **Automation platform** | [Automation Orchestrator](https://ericcames.github.io/sales.demos-docs/demos/automation-orchestrator/), [Private Automation Hub](https://ericcames.github.io/sales.demos-docs/demos/private-automation-hub/), [MCP Servers](https://ericcames.github.io/sales.demos-docs/demos/mcp-servers/), [Observability with Grafana Cloud](https://ericcames.github.io/sales.demos-docs/demos/observability/grafana/) |
 
-Per-demo status — Ready or Draft — lives in the
-[use-case table](https://ericcames.github.io/sales.demos-docs/demos/), which is
-the one place that tracks it.
+Not sure which one fits? See
+[Who is in the room?](https://ericcames.github.io/sales.demos-docs/#who-is-in-the-room) Audience, length and status (Ready or
+Draft) are in the [demo list](https://ericcames.github.io/sales.demos-docs/demos/), the one place that tracks them.
 
 ## 🧰 Skills
 
@@ -139,13 +139,14 @@ CI enforces that every skill in `.claude/skills/` appears above.
 
 | You want | Go to |
 |---|---|
+| Your first day, if you will be working on this | [Start here](https://ericcames.github.io/sales.demos-docs/reference/start-here/) |
 | Talk tracks, run sheets, objections | [Demos](https://ericcames.github.io/sales.demos-docs/demos/) |
 | Which cluster is which — `sandbox`, `demo`, `edge` | [Environments](https://ericcames.github.io/sales.demos-docs/reference/environments/) |
 | Running a phase from a laptop, verifying in the EE | [Running playbooks](https://ericcames.github.io/sales.demos-docs/reference/running-playbooks/) |
 | The workflows and job templates AAP has | [Running from AAP](https://ericcames.github.io/sales.demos-docs/reference/running-from-aap/) |
 | Where a file lives, and why `secrets.yml` is not where you would guess | [Repo layout](https://ericcames.github.io/sales.demos-docs/reference/repo-layout/) |
 | The execution environment | [Execution environment](https://ericcames.github.io/sales.demos-docs/reference/execution-environment/) |
-| Design plans — *why* it is built this way | [Design Plans](https://ericcames.github.io/sales.demos-docs/plan/ocpvirt-demo-plan/) |
+| Design plans — *why* it is built this way | [Design Plans](https://ericcames.github.io/sales.demos-docs/plan/) |
 | The Terraform module — sizing, SSH, HTTP, Cockpit | [`terraform/ocpvirt/README.md`](terraform/ocpvirt/README.md) |
 | Conventions — AAP 2.7, `ansible.platform`, token cleanup | [`CLAUDE.md`](CLAUDE.md) |
 | What is planned | [`ROADMAP.md`](ROADMAP.md) |

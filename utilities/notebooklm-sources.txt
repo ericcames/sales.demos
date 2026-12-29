@@ -35,14 +35,16 @@
 # ===========================================================================
 
 # --- The demo documentation ------------------------------------------------
-# Five documents, one job each. The README explains the structure itself, so it
-# earns its place ahead of the individual files.
+# One job each: run-sheet-windows.md is the run sheet for a Windows audience. The
+# README explains the structure itself, so it earns its place ahead of the
+# individual files.
 sales.demos-docs   docs/demos/README.md
-sales.demos-docs   docs/demos/openshift-virtualization/README.md
-sales.demos-docs   docs/demos/openshift-virtualization/run-sheet.md
-sales.demos-docs   docs/demos/openshift-virtualization/talk-track.md
-sales.demos-docs   docs/demos/openshift-virtualization/architecture.md
-sales.demos-docs   docs/demos/openshift-virtualization/objections.md
+sales.demos-docs   docs/demos/virtualization/openshift-virtualization/README.md
+sales.demos-docs   docs/demos/virtualization/openshift-virtualization/run-sheet.md
+sales.demos-docs   docs/demos/virtualization/openshift-virtualization/run-sheet-windows.md
+sales.demos-docs   docs/demos/virtualization/openshift-virtualization/talk-track.md
+sales.demos-docs   docs/demos/virtualization/openshift-virtualization/architecture.md
+sales.demos-docs   docs/demos/virtualization/openshift-virtualization/objections.md
 
 # Private Automation Hub (#68). Six files rather than five -- clickops.md holds
 # the manual UI procedure the demo contrasts against, and it is included because
