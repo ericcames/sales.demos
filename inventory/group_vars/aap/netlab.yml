@@ -1,0 +1,4 @@
+---
+# The Azure network lab's router password (#1071). Not a real value where the
+# environment has none, so configure_netlab.yml refuses it.
+netlab_password: "{{ env_secrets[aap_env_name].netlab_password | default('not-configured', true) }}"
