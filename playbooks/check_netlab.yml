@@ -1,0 +1,41 @@
+---
+# ===========================================================================
+# check_netlab.yml — log in to every network lab router and ask who it is.
+# Issue #1071.
+#
+# Uses only what ee-supported-rhel9 ships, so it runs on an EE the cluster
+# already holds. That EE has no junipernetworks.junos, so the Juniper router is
+# asked over plain NETCONF.
+#
+# Inventory group: netlab_routers. The password comes from the credential.
+# ===========================================================================
+- name: Check the network lab routers
+  hosts: netlab_routers
+  gather_facts: false
+
+  tasks:
+    - name: Ask the Cisco router
+      when: ansible_network_os == 'cisco.ios.ios'
+      cisco.ios.ios_facts:
+        gather_subset: min
+
+    - name: Ask the Arista routers
+      when: ansible_network_os == 'arista.eos.eos'
+      arista.eos.eos_facts:
+        gather_subset: min
+
+    - name: Ask the Juniper router
+      when: ansible_network_os == 'junipernetworks.junos.junos'
+      ansible.netcommon.netconf_rpc:
+        rpc: get-software-information
+        display: json
+      register: netlab_junos
+
+    - name: Report what answered
+      vars:
+        _junos: "{{ (netlab_junos.output | default({}))['rpc-reply']['software-information'] | default({}) }}"
+      ansible.builtin.debug:
+        msg: >-
+          {{ inventory_hostname }}:
+          {{ ansible_net_model | default(_junos['product-model'], true) }},
+          version {{ ansible_net_version | default(_junos['junos-version'], true) }}

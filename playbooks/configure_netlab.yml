@@ -1,0 +1,130 @@
+---
+# ===========================================================================
+# configure_netlab.yml — install containerlab on the Azure host and start the
+# RHDP network workshop's four routers. Issue #1071.
+#
+# The topology and configs come from gitlab.com/redhatautomation/
+# containerlab_azure at a pinned commit and are never copied into this repo.
+# Two things in them are changed on the host: the published admin password, and
+# rtr1's syslog destination, which is a public address that is not ours.
+#
+# Input: netlab_password (letters and digits only).
+# ===========================================================================
+- name: Run the network lab routers
+  hosts: netlab
+  become: true
+  gather_facts: true
+  vars:
+    netlab_repo: https://gitlab.com/redhatautomation/containerlab_azure.git
+    netlab_commit: b64bcc061eddd4755762038a9367926ef7bc424d
+    netlab_src: /opt/netlab
+    netlab_dir: "{{ netlab_src }}/roles/containerlab/files/clab/rhdp"
+    netlab_images: [cat8:17.13.01a, juniper-ee:23.2R2.21, veos-ee:4.32.0F]
+
+  tasks:
+    - name: Assert the router password is set and safe to put in a router config
+      ansible.builtin.assert:
+        that:
+          - netlab_password | default('') is match('^[A-Za-z0-9]{16,}$')
+        quiet: true
+      no_log: true
+
+    - name: Assert nested virtualization is available
+      ansible.builtin.stat:
+        path: /dev/kvm
+      register: _kvm
+      failed_when: not _kvm.stat.exists
+
+    - name: Give /var the unused disk, for the router images
+      ansible.builtin.shell: |
+        set -euo pipefail
+        pv=$(pvs --noheadings -o pv_name -S vg_name=rootvg | tr -d ' ')
+        part=$(cat /sys/class/block/$(basename "$pv")/partition)
+        growpart "/dev/$(lsblk -no PKNAME "$pv" | head -1)" "$part" || test $? -eq 1
+        pvresize "$pv"
+        lvextend -r -L 60G /dev/rootvg/varlv
+      args:
+        executable: /bin/bash
+      when: (ansible_facts.mounts | selectattr('mount', 'equalto', '/var') | first).size_total < 50 * 1024**3
+      changed_when: true
+
+    - name: Add the containerlab package repository
+      ansible.builtin.yum_repository:
+        name: netdevops
+        description: containerlab
+        baseurl: https://netdevops.fury.site/yum/
+        gpgcheck: false
+
+    - name: Install containerlab, podman and git
+      ansible.builtin.dnf:
+        name: [containerlab, podman, git]
+
+    - name: Start the podman socket
+      ansible.builtin.systemd_service:
+        name: podman.socket
+        state: started
+        enabled: true
+
+    - name: Pull the router images
+      ansible.builtin.command: "podman pull -q registry.gitlab.com/redhatautomation/{{ item }}"
+      loop: "{{ netlab_images }}"
+      changed_when: false
+
+    - name: Get the topology at a pinned commit
+      ansible.builtin.git:
+        repo: "{{ netlab_repo }}"
+        dest: "{{ netlab_src }}"
+        version: "{{ netlab_commit }}"
+        force: true
+      register: _src
+      changed_when: false
+
+    # On the host, so the laptop or EE does not need passlib.
+    - name: Hash the router password
+      ansible.builtin.command:
+        argv: [openssl, passwd, "-6", "-salt", netlab1071, "-stdin"]
+        stdin: "{{ netlab_password }}"
+      register: _hash
+      changed_when: false
+      no_log: true
+
+    - name: Replace the published password on rtr1
+      ansible.builtin.replace:
+        path: "{{ netlab_dir }}/configs/rtr1/startup-config.cfg"
+        regexp: '^(username admin privilege 15 password 0) .*$'
+        replace: '\1 {{ netlab_password }}'
+      no_log: true
+
+    - name: Replace the published password on the Arista routers
+      ansible.builtin.replace:
+        path: "{{ netlab_dir }}/configs/{{ item }}/startup-config.cfg"
+        regexp: '^(username admin privilege 15 role network-admin secret sha512) .*$'
+        replace: '\1 {{ _hash.stdout }}'
+      loop: [rtr2, rtr4]
+      no_log: true
+
+    - name: Replace the published passwords on rtr3
+      ansible.builtin.replace:
+        path: "{{ netlab_dir }}/configs/rtr3/startup-config.cfg"
+        regexp: 'encrypted-password "[^"]*"'
+        replace: 'encrypted-password "{{ _hash.stdout }}"'
+      no_log: true
+
+    - name: Stop rtr1 sending its logs to an outside address
+      ansible.builtin.lineinfile:
+        path: "{{ netlab_dir }}/configs/rtr1/startup-config.cfg"
+        regexp: '^logging host '
+        state: absent
+
+    - name: Check that no published password or outside log destination is left
+      ansible.builtin.command: >-
+        grep -rnE 'admin@123|^logging host|u1AqVTbJpkOaavhj|v65QIQAm|3MQ3VXxC' {{ netlab_dir }}/configs
+      register: _left
+      changed_when: false
+      failed_when: _left.rc != 1
+
+    - name: Start the routers
+      ansible.builtin.command: containerlab deploy --runtime podman --reconfigure
+      args:
+        chdir: "{{ netlab_dir }}"
+      changed_when: true
