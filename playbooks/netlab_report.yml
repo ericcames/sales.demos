@@ -53,6 +53,14 @@
       delay: 3
       failed_when: "'rtr1' not in netlab_page.content"
 
+    # On the job's Details tab, under Artifacts.
+    - name: Publish the link
+      ansible.builtin.set_stats:
+        data:
+          netlab_page_url: "http://{{ hostvars[inventory_hostname].lab_fqdn }}:8080/"
+        per_host: false
+
+    # Keep this last: the Start and build workflows end with this job.
     - name: Say where it is
       ansible.builtin.debug:
         msg: "Open http://{{ hostvars[inventory_hostname].lab_fqdn }}:8080/ on your laptop."

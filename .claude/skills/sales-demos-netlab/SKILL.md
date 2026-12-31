@@ -108,8 +108,10 @@ node's disk (#1071).
 sandbox, 6:20 PM on demo). Working late? Turn off the 6 PM schedule in AAP.
 
 Nothing starts it for you. Launch `Network Lab Day 1 - Start`, which finishes
-when all four routers answer, about four minutes later. Every address stays the
-same. The report page does not come back by itself: launch the report again.
+when all four routers answer and the report page is rebuilt. Every address stays
+the same. **The link to the page is the last line of its last job**, `Network Lab
+Day 2 - Report`, and is also under Artifacts on that job's Details tab. The full
+build ends the same way.
 
 ## Remove
 
