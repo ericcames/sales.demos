@@ -40,7 +40,7 @@ writing.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `USE_CASE` | *(none — ask the user)* | Path under the docs repo's `docs/demos/`, including the topic folder if it has one (e.g. `virtualization/openshift-virtualization`, `network/f5`) |
+| `USE_CASE` | *(none — ask the user)* | Path under the docs repo's `docs/demos/`, including the topic folder if it has one (e.g. `virtualization/openshift-virtualization`, `network/load-balancers/f5`) |
 | `SALES_DEMOS_DOCS` | `../sales.demos-docs` | Checkout of the docs repo. Everything below is relative to it. |
 
 ## Preflight Check
