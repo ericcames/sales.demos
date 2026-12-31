@@ -152,6 +152,8 @@
       loop_control:
         label: "{{ item.name }}"
 
+    # The lab server needs no group: AAP refuses one with the same name as a host,
+    # and `netlab` as a pattern already finds the host.
     - name: Put them in their groups
       ansible.controller.group:
         name: "{{ item.name }}"
@@ -159,7 +161,6 @@
         hosts: "{{ item.hosts }}"
       loop:
         - {name: netlab_node, hosts: [netlab-node]}
-        - {name: netlab, hosts: [netlab]}
         - {name: network, hosts: [rtr1, rtr2, rtr3, rtr4]}
       loop_control:
         label: "{{ item.name }}"
