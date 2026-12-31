@@ -63,6 +63,7 @@
             impact: low
             urgency: low
             other:
+              category: network
               assignment_group: "{{ incident_group }}"
               correlation_id: "{{ incident_marker }}"
           register: incident_created
