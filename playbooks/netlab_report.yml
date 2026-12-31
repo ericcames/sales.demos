@@ -27,6 +27,18 @@
   gather_facts: true
 
   tasks:
+    - name: Get the pinned web server image
+      ansible.builtin.command: "podman pull -q {{ netlab_web_image }}@{{ netlab_web_digest }}"
+      register: netlab_web_pull
+      until: netlab_web_pull.rc == 0
+      retries: 3
+      delay: 5
+      changed_when: false
+
+    - name: Give it the tag the role asks for
+      ansible.builtin.command: "podman tag {{ netlab_web_image }}@{{ netlab_web_digest }} {{ netlab_web_image }}:{{ netlab_web_tag }}"
+      changed_when: false
+
     - name: Build the page  # noqa: role-name[path] var-naming[no-role-prefix]
       ansible.builtin.include_role:
         name: /tmp/network-toolkit/roles/build_report_container

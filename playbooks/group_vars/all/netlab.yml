@@ -17,6 +17,31 @@ netlab_toolkit_commit: 5405de1f35ff169572a7133fa1d6a404bd60c8d9
 # cluster: it filled the sandbox node's disk twice (#1071).
 netlab_ee_image: quay.io/acme_corp/network-ee@sha256:ae8c0464829af1b26fd6ae3e5fb2f748ef9d91d585af3ad505567404ba88e19f
 
+# The devices, pinned by digest because a tag can be moved (#1077). The tag is
+# here for people: the digest decides. By Red Hat's automation team, always
+# pulled from their registry and never copied: the vendors' terms apply.
+netlab_registry: registry.gitlab.com/redhatautomation
+netlab_images:
+  - name: cat8
+    tag: 17.13.01a
+    digest: sha256:bffdb1d87376236f5e451cab41c1f3a8b0824dcf5cc9b3a4f7c0badc99e9f9b3
+  - name: juniper-ee
+    tag: 23.2R2.21
+    digest: sha256:d2a6a6241e4c4cacc313e9a3d9acb4d528a184d2ffc387dd54e582cf0465e641
+  - name: veos-ee
+    tag: 4.32.0F
+    digest: sha256:8aa10a919bc3ce26f72e8902d125bfa34359d2ef7347e3350fca5cae1a467a2e
+
+# What runs the devices. The checksum is from the release's checksums.txt.
+netlab_containerlab_version: 0.84.0
+netlab_containerlab_sha256: 214053bca1c6ff99653615ea9fed0204be3d50f91c2306c14c010ad8afe1318c
+
+# The report page's web server. The toolkit role asks for the tag, so
+# netlab_report.yml gives that tag to this exact image first.
+netlab_web_image: docker.io/library/nginx
+netlab_web_tag: stable-alpine3.17-slim
+netlab_web_digest: sha256:5893dc08a2cb01e21592ff469346ebaacf49167fbc949f45e1c29111981b0427
+
 # AAP objects the playbooks and the config-as-code both name.
 netlab_inventory: Network Lab
 netlab_instance_group: Network Lab

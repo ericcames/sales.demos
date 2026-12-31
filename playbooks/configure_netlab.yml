@@ -9,11 +9,11 @@
 # Cisco boots are adapted from github.com/rhpds/zt-network-automation-workshop,
 # MIT License, Copyright (c) 2025 Sean Cavanaugh.
 #
-# Three things in the configurations are changed on the host:
+# The topology is pointed at the images pinned in group_vars/all/netlab.yml, and
+# three things in the configurations are changed on the host:
 #   - the published admin password
-#   - rtr1's syslog destination, a public address that is not ours
-#   - an `end` in the middle of rtr1's file, which made the router read the
-#     rest as commands and wait on each one
+#   - rtr1's syslog destination, because this lab has no log server
+#   - rtr1's file is joined into one configuration, so it loads in one go
 #
 # Runs on the lab's execution node, over the private network.
 # A RERUN REBUILDS THE ROUTERS from these files. So does every start of the VM.
@@ -28,7 +28,7 @@
   vars:
     netlab_src: /opt/netlab
     netlab_dir: "{{ netlab_src }}/roles/containerlab/files/clab/rhdp"
-    netlab_images: [cat8:17.13.01a, juniper-ee:23.2R2.21, veos-ee:4.32.0F]
+    netlab_rpm: "containerlab_{{ netlab_containerlab_version }}_linux_amd64.rpm"
 
   tasks:
     - name: Assert the router password is set and safe to put in a router config
@@ -49,16 +49,33 @@
       vars:
         netlab_var_gb: 60
 
-    - name: Add the containerlab package repository
+    - name: Install podman and git
+      ansible.builtin.dnf:
+        name: [podman, git]
+
+    # Earlier builds installed containerlab from this repository.
+    - name: Remove the containerlab package repository
       ansible.builtin.yum_repository:
         name: netdevops
-        description: containerlab
-        baseurl: https://netdevops.fury.site/yum/
-        gpgcheck: false
+        state: absent
 
-    - name: Install containerlab, podman and git
+    - name: Download containerlab
+      ansible.builtin.get_url:
+        url: "https://github.com/srl-labs/containerlab/releases/download/v{{ netlab_containerlab_version }}/{{ netlab_rpm }}"
+        dest: "/var/tmp/{{ netlab_rpm }}"
+        checksum: "sha256:{{ netlab_containerlab_sha256 }}"
+        mode: "0644"
+      register: _rpm
+      until: _rpm is succeeded
+      retries: 3
+      delay: 5
+
+    # The checksum above stands in for the signature the package does not carry.
+    - name: Install containerlab
       ansible.builtin.dnf:
-        name: [containerlab, podman, git]
+        name: "/var/tmp/{{ netlab_rpm }}"
+        disable_gpg_check: true
+        allow_downgrade: true
 
     - name: Start the podman socket
       ansible.builtin.systemd_service:
@@ -67,8 +84,10 @@
         enabled: true
 
     - name: Pull the router images
-      ansible.builtin.command: "podman pull -q registry.gitlab.com/redhatautomation/{{ item }}"
+      ansible.builtin.command: "podman pull -q {{ netlab_registry }}/{{ item.name }}@{{ item.digest }}"
       loop: "{{ netlab_images }}"
+      loop_control:
+        label: "{{ item.name }}:{{ item.tag }}"
       changed_when: false
 
     - name: Get the topology at a pinned commit
@@ -79,6 +98,23 @@
         force: true
       register: _src
       changed_when: false
+
+    - name: Point the topology at the pinned images
+      ansible.builtin.replace:
+        path: "{{ netlab_dir }}/rhdp.clab.yml"
+        regexp: "image: {{ (netlab_registry ~ '/' ~ item.name ~ ':' ~ item.tag) | regex_escape }}"
+        replace: "image: {{ netlab_registry }}/{{ item.name }}@{{ item.digest }}"
+      loop: "{{ netlab_images }}"
+      loop_control:
+        label: "{{ item.name }}:{{ item.tag }}"
+
+    - name: Check that every device image is pinned
+      ansible.builtin.command: grep -nE 'image:' {{ netlab_dir }}/rhdp.clab.yml
+      register: _pinned
+      changed_when: false
+      failed_when: >-
+        _pinned.rc != 0 or
+        _pinned.stdout_lines | reject('search', '@sha256:') | length > 0
 
     # On the host, so the laptop or EE does not need passlib.
     - name: Hash the router password
