@@ -200,6 +200,15 @@
             state: absent
           changed_when: false
 
+    # Azure's rules already let in only AAP. The VM's own firewall is on too, and
+    # drops AAP's connection without a word: the node just stays "Installed".
+    - name: Let AAP through the VM's own firewall
+      ansible.posix.firewalld:
+        port: 27199/tcp
+        permanent: true
+        immediate: true
+        state: enabled
+
     # So the first job does not wait for 3.6 GB, and a wrong image name fails
     # here with a clear message.
     - name: Download the execution environment
