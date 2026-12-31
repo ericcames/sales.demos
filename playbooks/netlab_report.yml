@@ -1,0 +1,58 @@
+---
+# ===========================================================================
+# netlab_report.yml — build a web page that shows every router's interfaces,
+# addresses and routing, read from the routers. Issue #1071.
+#
+# CREDIT: the facts and report roles are github.com/network-automation/toolkit
+# (GPL-3.0), downloaded at a pinned commit by tasks/netlab_toolkit.yml.
+#
+# The page is on port 8080 of the lab server, which only the laptop address
+# may open. It changes nothing on the routers.
+# ===========================================================================
+- name: Read the routers
+  hosts: network
+  gather_facts: false
+
+  tasks:
+    - name: Get the toolkit
+      ansible.builtin.include_tasks: tasks/netlab_toolkit.yml
+
+    - name: Read each router  # noqa: role-name[path]
+      ansible.builtin.include_role:
+        name: "{{ netlab_toolkit }}/roles/facts"
+
+- name: Publish the page
+  hosts: netlab
+  become: true
+  gather_facts: true
+
+  tasks:
+    - name: Build the page  # noqa: role-name[path] var-naming[no-role-prefix]
+      ansible.builtin.include_role:
+        name: /tmp/network-toolkit/roles/build_report_container
+      vars:
+        file_path: /var/www/netlab
+        web_port: 8080
+
+    # Azure's rules let only the laptop reach this port, but the server's own
+    # firewall is on too. The routers' ports do not need this: podman opens them.
+    - name: Let the laptop through the server's own firewall
+      ansible.posix.firewalld:
+        port: 8080/tcp
+        permanent: true
+        immediate: true
+        state: enabled
+
+    - name: Check that it answers
+      ansible.builtin.uri:
+        url: http://localhost:8080/
+        return_content: true
+      register: netlab_page
+      until: netlab_page is succeeded
+      retries: 5
+      delay: 3
+      failed_when: "'rtr1' not in netlab_page.content"
+
+    - name: Say where it is
+      ansible.builtin.debug:
+        msg: "Open http://{{ hostvars[inventory_hostname].lab_fqdn }}:8080/ on your laptop."

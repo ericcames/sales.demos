@@ -130,6 +130,13 @@ mock_modules:
   # Stopping and starting servers on AWS (#1004, playbooks/aws_power.yml).
   - amazon.aws.ec2_instance
   - amazon.aws.ec2_instance_info
+  # The network lab (#1071, playbooks/netlab_*.yml).
+  - ansible.controller.instance
+  - ansible.controller.instance_group
+  - ansible.netcommon.cli_command
+  - arista.eos.eos_facts
+  - cisco.ios.ios_facts
+  - junipernetworks.junos.junos_facts
   # Guest configuration (Phase 4, playbooks/run_demo.yml).
   - ansible.posix.firewalld
   # Agentic drift remediation (#665, playbooks/remediate_selinux.yml).

@@ -53,7 +53,7 @@ claude .
 | Topic | Demos |
 |---|---|
 | 🖥️ **[Virtualization and Cloud](https://ericcames.github.io/sales.demos-docs/demos/virtualization/)** | Linux and Windows servers on [OpenShift Virtualization](https://ericcames.github.io/sales.demos-docs/demos/virtualization/openshift-virtualization/), [AWS](https://ericcames.github.io/sales.demos-docs/demos/virtualization/aws/) and [Azure](https://ericcames.github.io/sales.demos-docs/demos/virtualization/azure/); [Terraform and Ansible, together](https://ericcames.github.io/sales.demos-docs/demos/virtualization/terraform/); [Edge / Single Node OpenShift](https://ericcames.github.io/sales.demos-docs/demos/edge-sno/) |
-| 🌐 **[Network](https://ericcames.github.io/sales.demos-docs/demos/network/)** | [F5 load balancer](https://ericcames.github.io/sales.demos-docs/demos/network/f5/), [Palo Alto firewall](https://ericcames.github.io/sales.demos-docs/demos/network/panos/) |
+| 🌐 **[Network](https://ericcames.github.io/sales.demos-docs/demos/network/)** | [Network Lab](https://ericcames.github.io/sales.demos-docs/demos/network/netlab/), [F5 load balancer](https://ericcames.github.io/sales.demos-docs/demos/network/load-balancers/f5/), [Palo Alto firewall](https://ericcames.github.io/sales.demos-docs/demos/network/firewalls/panos/) |
 | 🔐 **Security, identity and governance** | [IdM and Active Directory](https://ericcames.github.io/sales.demos-docs/demos/identity/idm/), [Policy as Code](https://ericcames.github.io/sales.demos-docs/demos/policy-as-code/), [Drift Remediation](https://ericcames.github.io/sales.demos-docs/demos/drift-remediation/) |
 | 🧩 **Automation platform** | [Automation Orchestrator](https://ericcames.github.io/sales.demos-docs/demos/automation-orchestrator/), [Private Automation Hub](https://ericcames.github.io/sales.demos-docs/demos/private-automation-hub/), [MCP Servers](https://ericcames.github.io/sales.demos-docs/demos/mcp-servers/), [Observability with Grafana Cloud](https://ericcames.github.io/sales.demos-docs/demos/observability/grafana/) |
 
@@ -92,6 +92,7 @@ nothing, and nothing deploys from CI.
 | [`/sales-demos-facts`](.claude/skills/sales-demos-facts/SKILL.md) | `check_linux_vm.yml`, `check_windows_vm.yml` | Gather, cache and publish a guest's facts: AAP's Facts tab plus `<web_url>/facts.html` |
 | [`/sales-demos-f5`](.claude/skills/sales-demos-f5/SKILL.md) | `provision_vm.yml`, `f5_*.yml` | Build two web servers behind an F5 BIG-IP on AWS; deploy and remove the app; patch the servers with it staying up |
 | [`/sales-demos-panos`](.claude/skills/sales-demos-panos/SKILL.md) | `provision_vm.yml`, `panos_*.yml` | Build a web server behind a Palo Alto firewall on AWS, and open the app with one rule |
+| [`/sales-demos-netlab`](.claude/skills/sales-demos-netlab/SKILL.md) | `netlab_*.yml`, `configure_netlab.yml`, `check_netlab.yml` | Build four Cisco, Arista and Juniper routers on Azure, with an AAP execution node beside them |
 | [`/sales-demos-idm`](.claude/skills/sales-demos-idm/SKILL.md) | `provision_idm.yml`, `idm_*.yml`, `provision_ad.yml` | Build Red Hat IdM and an AD domain controller it trusts; sign in to Linux servers and AAP from one directory |
 | [`/sales-demos-teardown`](.claude/skills/sales-demos-teardown/SKILL.md) | `teardown.yml` | Destroy VMs; keep CNV and the golden images |
 

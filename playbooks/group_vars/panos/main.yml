@@ -27,9 +27,5 @@ panos_forwarded_ports: [22, 80, 443, 8080]
 # The tag, address group and rule that drop an attacker's traffic (#983).
 panos_blocked: blocked-by-aap
 
-# Where configurations are saved (#984). Private, because they hold password
-# hashes. A fork points this at its own repository. Without a deploy key, nothing
-# is saved and everything else still works.
-network_backups_repo: git@github.com:ericcames/sales.demos-network-backups.git
-network_backups_github_key: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+# The repository itself is in group_vars/all/network_backups.yml.
 panos_backups_on: "{{ network_backups_deploy_key | default('') is search('PRIVATE KEY') }}"

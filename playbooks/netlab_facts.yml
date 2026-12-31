@@ -1,0 +1,25 @@
+---
+# ===========================================================================
+# netlab_facts.yml — the read-only first demo: ask three vendors' routers the
+# same questions, with one playbook. Issue #1071. Changes nothing.
+# ===========================================================================
+- name: Ask every router what it is
+  hosts: network
+  gather_facts: false
+
+  tasks:
+    - name: Ask
+      ansible.builtin.include_tasks: tasks/netlab_facts.yml
+
+    - name: Show the answers together
+      run_once: true
+      ansible.builtin.debug:
+        msg: >-
+          {%- set ns = namespace(rows=[]) -%}
+          {%- for h in ansible_play_hosts -%}
+          {%- set v = hostvars[h] -%}
+          {%- set ns.rows = ns.rows + ['%-5s %-8s %-9s %-11s serial %s' | format(h,
+                {'ios': 'Cisco', 'eos': 'Arista', 'junos': 'Juniper'}[v.ansible_network_os],
+                v.ansible_net_model, v.ansible_net_version, v.ansible_net_serialnum | default('none', true))] -%}
+          {%- endfor -%}
+          {{ ns.rows }}

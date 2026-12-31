@@ -1,0 +1,172 @@
+---
+# ===========================================================================
+# configure_netlab.yml — install containerlab on the Azure host and start the
+# RHDP network workshop's four routers. Issue #1071.
+#
+# CREDIT. The topology, router configurations and images are from
+# gitlab.com/redhatautomation/containerlab_azure, downloaded at a pinned commit
+# and never copied into this repo. The restart service and the fix for slow
+# Cisco boots are adapted from github.com/rhpds/zt-network-automation-workshop,
+# MIT License, Copyright (c) 2025 Sean Cavanaugh.
+#
+# Three things in the configurations are changed on the host:
+#   - the published admin password
+#   - rtr1's syslog destination, a public address that is not ours
+#   - an `end` in the middle of rtr1's file, which made the router read the
+#     rest as commands and wait on each one
+#
+# Runs on the lab's execution node, over the private network.
+# A RERUN REBUILDS THE ROUTERS from these files. So does every start of the VM.
+#
+# Input: netlab_password (letters and digits only), from the
+# "Sales Demos - Network Lab" credential.
+# ===========================================================================
+- name: Run the network lab routers
+  hosts: netlab
+  become: true
+  gather_facts: true
+  vars:
+    netlab_src: /opt/netlab
+    netlab_dir: "{{ netlab_src }}/roles/containerlab/files/clab/rhdp"
+    netlab_images: [cat8:17.13.01a, juniper-ee:23.2R2.21, veos-ee:4.32.0F]
+
+  tasks:
+    - name: Assert the router password is set and safe to put in a router config
+      ansible.builtin.assert:
+        that:
+          - netlab_password | default('') is match('^[A-Za-z0-9]{16,}$')
+        quiet: true
+      no_log: true
+
+    - name: Assert nested virtualization is available
+      ansible.builtin.stat:
+        path: /dev/kvm
+      register: _kvm
+      failed_when: not _kvm.stat.exists
+
+    - name: Give /var room for the router images
+      ansible.builtin.include_tasks: tasks/netlab_grow_var.yml
+      vars:
+        netlab_var_gb: 60
+
+    - name: Add the containerlab package repository
+      ansible.builtin.yum_repository:
+        name: netdevops
+        description: containerlab
+        baseurl: https://netdevops.fury.site/yum/
+        gpgcheck: false
+
+    - name: Install containerlab, podman and git
+      ansible.builtin.dnf:
+        name: [containerlab, podman, git]
+
+    - name: Start the podman socket
+      ansible.builtin.systemd_service:
+        name: podman.socket
+        state: started
+        enabled: true
+
+    - name: Pull the router images
+      ansible.builtin.command: "podman pull -q registry.gitlab.com/redhatautomation/{{ item }}"
+      loop: "{{ netlab_images }}"
+      changed_when: false
+
+    - name: Get the topology at a pinned commit
+      ansible.builtin.git:
+        repo: "{{ netlab_topology_repo }}"
+        dest: "{{ netlab_src }}"
+        version: "{{ netlab_topology_commit }}"
+        force: true
+      register: _src
+      changed_when: false
+
+    # On the host, so the laptop or EE does not need passlib.
+    - name: Hash the router password
+      ansible.builtin.command:
+        argv: [openssl, passwd, "-6", "-salt", netlab1071, "-stdin"]
+        stdin: "{{ netlab_password }}"
+      register: _hash
+      changed_when: false
+      no_log: true
+
+    - name: Replace the published password on rtr1
+      ansible.builtin.replace:
+        path: "{{ netlab_dir }}/configs/rtr1/startup-config.cfg"
+        # NOT `secret`, though it would store only a hash. containerlab has
+        # already created admin with the password `admin`, and IOS refuses a
+        # secret beside a password, so that login would stay. Removing the user
+        # first asks a question, which hangs the boot. netlab_backup.yml hides
+        # this line's password instead.
+        regexp: '^username admin privilege 15 password 0 .*$'
+        replace: 'username admin privilege 15 password 0 {{ netlab_password }}'
+      no_log: true
+
+    - name: Replace the published password on the Arista routers
+      ansible.builtin.replace:
+        path: "{{ netlab_dir }}/configs/{{ item }}/startup-config.cfg"
+        regexp: '^(username admin privilege 15 role network-admin secret sha512) .*$'
+        replace: '\1 {{ _hash.stdout }}'
+      loop: [rtr2, rtr4]
+      no_log: true
+
+    - name: Replace the published passwords on rtr3
+      ansible.builtin.replace:
+        path: "{{ netlab_dir }}/configs/rtr3/startup-config.cfg"
+        regexp: 'encrypted-password "[^"]*"'
+        replace: 'encrypted-password "{{ _hash.stdout }}"'
+      no_log: true
+
+    - name: Stop rtr1 sending its logs to an outside address
+      ansible.builtin.lineinfile:
+        path: "{{ netlab_dir }}/configs/rtr1/startup-config.cfg"
+        regexp: '^logging host '
+        state: absent
+
+    # Keeps only the last `end`.
+    - name: Remove the early end from rtr1's configuration
+      ansible.builtin.replace:
+        path: "{{ netlab_dir }}/configs/rtr1/startup-config.cfg"
+        regexp: '^end[ \t]*\n(?=(.*\n)*end[ \t]*$)'
+        replace: ''
+
+    - name: Check that no published password or outside log destination is left
+      ansible.builtin.command: >-
+        grep -rnE 'admin@123|^logging host|u1AqVTbJpkOaavhj|v65QIQAm|3MQ3VXxC' {{ netlab_dir }}/configs
+      register: _left
+      changed_when: false
+      failed_when: _left.rc != 1
+
+    # Containers do not come back by themselves when the VM stops overnight.
+    # Routers left half-removed by a stop would block a new start, so the
+    # service always clears them first.
+    - name: Start the routers with the VM
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/netlab-routers.service
+        mode: "0644"
+        content: |
+          # Adapted from containerlab-resume in
+          # github.com/rhpds/zt-network-automation-workshop
+          # MIT License, Copyright (c) 2025 Sean Cavanaugh
+          [Unit]
+          Description=Network lab routers (containerlab)
+          After=network-online.target podman.socket
+          Wants=network-online.target
+          Requires=podman.socket
+
+          [Service]
+          Type=oneshot
+          RemainAfterExit=true
+          WorkingDirectory={{ netlab_dir }}
+          ExecStartPre=-/usr/bin/containerlab destroy --runtime podman --cleanup
+          ExecStart=/usr/bin/containerlab deploy --runtime podman --reconfigure
+          TimeoutStartSec=900
+
+          [Install]
+          WantedBy=multi-user.target
+
+    - name: Start the routers
+      ansible.builtin.systemd_service:
+        name: netlab-routers
+        state: restarted
+        enabled: true
+        daemon_reload: true

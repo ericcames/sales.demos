@@ -1,0 +1,28 @@
+---
+# netlab_node_ready.yml — wait until AAP has heard from the execution node, and
+# reports it ready with capacity to run jobs (#1071). Needs netlab_node_host and
+# netlab_aap.
+#
+# "READY" ALONE PROVES NOTHING. AAP still says it about a node that is switched
+# off, so this also wants AAP to have heard from the node after this started.
+- name: Note the time
+  ansible.builtin.set_fact:
+    netlab_ready_since: "{{ now(utc=true).strftime('%Y-%m-%dT%H:%M:%S') }}"
+
+- name: Wait for AAP to report the execution node ready
+  delegate_to: localhost
+  become: false
+  ansible.builtin.uri:
+    url: "{{ netlab_aap.controller_host | regex_replace('/+$', '') }}/api/controller/v2/instances/?hostname={{ netlab_node_host }}"
+    url_username: "{{ netlab_aap.controller_username }}"
+    url_password: "{{ netlab_aap.controller_password }}"
+    force_basic_auth: true
+    validate_certs: "{{ netlab_aap.validate_certs }}"
+  register: netlab_node_state
+  until:
+    - netlab_node_state.json.count | default(0) == 1
+    - netlab_node_state.json.results[0].node_state == 'ready'
+    - netlab_node_state.json.results[0].capacity | int > 0
+    - netlab_node_state.json.results[0].last_seen | default('', true) >= netlab_ready_since
+  retries: 60
+  delay: 10

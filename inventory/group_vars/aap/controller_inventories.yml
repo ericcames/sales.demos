@@ -58,3 +58,9 @@ controller_inventories_all:
   - name: "Sales Demo VMs - Control"
     description: "Control hosts only. Teardown runs here so it can delete VM hosts from Sales Demo VMs without AAP's running-job lock."
     organization: "IT Service Automation"
+
+  # Its own inventory, because the lab's hosts are reached from the lab's own
+  # execution node and no job for the demo VMs should ever include them.
+  - name: "Network Lab"
+    description: "The network lab's routers and servers on Azure (#1071). Filled by Network Lab Day 1 - 1 Provision."
+    organization: "IT Service Automation"

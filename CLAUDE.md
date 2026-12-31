@@ -486,6 +486,15 @@ Automation Orchestrator, and to AAP Lightspeed.
   looked up, never configured, and never destroyed. RHDP and Azure both add
   things of their own (a `cost-center` tag, a `NetworkWatcherRG` group), so do
   not treat either as drift.
+- **`terraform/netlab` is the network lab on Azure** (#1071): one VM running the
+  Cisco, Arista and Juniper devices, and `netlab-node`, an AAP execution node.
+  State key `<env>-azure-netlab-lab`, which no sweep matches: the lab is stopped
+  at night, never removed. **Only the `Network Lab` instance group may run the
+  `Network Lab EE`**, with `prevent_instance_group_fallback: true` on every such
+  template. The image is 3.6 GB and filled the sandbox node's disk twice. The
+  topology and the toolkit roles are other people's work: download them at the
+  commits pinned in `group_vars/all/netlab.yml`, never copy them here, and keep
+  the credits.
 
 ## Workflow
 

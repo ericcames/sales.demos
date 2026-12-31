@@ -1,0 +1,23 @@
+---
+# vars/netlab.yml — the connection values the network lab's control-host
+# playbooks share (#1071): provision, power and teardown. Loaded with
+# vars_files. The same resolution as teardown.yml.
+azure_terraform_dir: "{{ playbook_dir }}/../terraform/netlab"
+
+# The Terraform state key, <env>-azure-netlab-lab. No nightly sweep matches it.
+provision_hypervisor: azure
+provision_os_type: netlab
+provision_vm_role: lab
+
+ocpvirt_api_url: "{{ openshift_api_url | default(lookup('ansible.builtin.env', 'K8S_AUTH_HOST'), true) }}"
+ocpvirt_api_token: "{{ openshift_api_token | default(lookup('ansible.builtin.env', 'K8S_AUTH_API_KEY'), true) }}"
+ocpvirt_state_namespace: "{{ tf_state_namespace | default('sales-demos-tfstate', true) }}"
+
+netlab_aap_host: "{{ aap_hostname | default(lookup('ansible.builtin.env', 'CONTROLLER_HOST'), true) }}"
+netlab_aap:
+  controller_host: "{{ netlab_aap_host if netlab_aap_host is match('^https?://') else 'https://' ~ netlab_aap_host }}"
+  controller_username: "{{ aap_username | default(lookup('ansible.builtin.env', 'CONTROLLER_USERNAME'), true) }}"
+  controller_password: "{{ aap_password | default(lookup('ansible.builtin.env', 'CONTROLLER_PASSWORD'), true) }}"
+  validate_certs: "{{ aap_validate_certs | default(false) }}"
+  # An AAP credential injects an EMPTY timeout variable; see provision_vm.yml.
+  request_timeout: 30

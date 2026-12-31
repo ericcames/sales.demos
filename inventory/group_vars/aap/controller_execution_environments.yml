@@ -104,3 +104,13 @@ controller_execution_environments_all:
     # is not private, so this is required regardless of visibility.
     credential: "Sales Demos - PAH Registry"
     pull: "missing"
+
+  # Every job that talks to the network lab (#1071). NOT SMALL ENOUGH FOR THE
+  # CLUSTER: 3.6 GB unpacked, which filled the sandbox node's disk twice. Only
+  # templates with the "Network Lab" instance group may use it. Pinned, so an
+  # update upstream cannot change a demo.
+  - name: "Network Lab EE"
+    description: "Cisco, Arista and Juniper collections. Use only with the Network Lab instance group: too big for the cluster's disk."
+    organization: "IT Service Automation"
+    image: "{{ netlab_ee_image }}"
+    pull: "missing"
