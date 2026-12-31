@@ -32,7 +32,8 @@ This lab stands on other people's work. Keep these links when you write about it
   the topology, router configurations and images. Downloaded when the lab is
   built, never copied here.
 - [network-automation/toolkit](https://github.com/network-automation/toolkit)
-  (GPL-3.0): the facts, backup and report roles. Also downloaded, not copied.
+  (GPL-3.0): the facts, backup and report roles. Downloaded from
+  [our unchanged fork](https://github.com/ericcames/network-toolkit).
 - [rhpds/zt-network-automation-workshop](https://github.com/rhpds/zt-network-automation-workshop)
   (MIT): the restart service and the fix for slow Cisco boots.
 
