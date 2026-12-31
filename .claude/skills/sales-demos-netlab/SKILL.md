@@ -75,13 +75,19 @@ One job changes a device: `Network Lab Day 2 - Set Banner` sets the login messag
 rtr1 (`banner_text`, from its survey). A second run changes nothing, and the
 router forgets it when the lab stops.
 
+`Network Lab Day 2 - Fix Drift (as code)`, in Automation Orchestrator, finds a
+changed time server, asks for approval, fixes it and proves it. With
+`servicenow_host`, `servicenow_username` and `servicenow_password` in the vault,
+it also opens a ServiceNow incident and resolves it, or notes the rejection on it.
+Without them those steps skip.
+
 ## Log in from the laptop
 
 The lab's name is `lab_fqdn` on any host in the `Network Lab` inventory. The user
 is `admin` and the password is `netlab_password` in the vault.
 
 ```bash
-ssh -p 2322 admin@<lab_fqdn>     # rtr1, Cisco. The others are 2323, 2424, 2325
+ssh -o ServerAliveInterval=30 -p 2322 admin@<lab_fqdn>     # rtr1, Cisco. The others are 2323, 2424, 2325
 ```
 
 Try `show version`, then `show ip interface brief`, then `exit`.

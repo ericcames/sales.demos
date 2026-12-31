@@ -34,6 +34,9 @@ warn_list:
   - yaml[line-length]
 
 mock_modules:
+  # ServiceNow incidents (#1096): playbooks/netlab_incident.yml.
+  - servicenow.itsm.incident
+  - servicenow.itsm.incident_info
   # Platform gateway — token lifecycle and OAuth applications.
   - ansible.platform.token
   - ansible.platform.application

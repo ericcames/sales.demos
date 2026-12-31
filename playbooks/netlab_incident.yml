@@ -1,35 +1,140 @@
 ---
 # ===========================================================================
-# netlab_incident.yml — the two incident steps of the Fix Drift workflow.
-# Issue #1083.
+# netlab_incident.yml — the incident steps of the Fix Drift workflow, in
+# ServiceNow. Issues #1083 and #1096.
 #
-# SERVICENOW IS NOT CONNECTED YET, so both steps say what they would record and
-# change nothing. They are here so the workflow looks the same once it is
-# (related: #243).
+#   open    create an incident with the proposed commands, publish its number
+#   close   resolve it, once the fix is proven
+#   reject  leave it open, and note that the fix was rejected
 #
-# Inputs, all from the workflow: incident_action (open or close),
-# incident_device, incident_commands.
+# THE SERVICENOW INSTANCE IS SHARED. Every incident opened here carries
+# incident_marker, and close and reject refuse one that does not.
+#
+# THE REPAIR NEVER WAITS FOR SERVICENOW. With no credential, or no answer, the
+# job says so and stays green.
+#
+# Inputs, from the workflow: incident_action, incident_device,
+# incident_commands (open) and incident_number (close, reject).
+# Credential: Sales Demos - ServiceNow (SN_HOST, SN_USERNAME, SN_PASSWORD).
 # ===========================================================================
 - name: Record the drift as an incident
   hosts: localhost
   connection: local
   gather_facts: false
 
+  vars:
+    incident_marker: sales-demos-netlab
+    incident_caller: service.ansible
+    incident_group: "Ansible West Tigers"
+    # `not-configured` is what the credential holds where no login is set.
+    incident_connected: "{{ lookup('ansible.builtin.env', 'SN_HOST') is match('https://') }}"
+    # One command on each line. Double quotes, so that \n is a new line.
+    incident_lines: "{{ incident_commands | default('not given', true) | replace('; ', '\n') }}"
+    incident_job: "{{ (aap_url | default('', true)) ~ '/execution/jobs/playbook/' ~ (awx_job_id | default('')) ~ '/output' }}"
+
   tasks:
     - name: Assert the inputs
       ansible.builtin.assert:
         that:
-          - incident_action | default('') in ['open', 'close']
+          - incident_action | default('') in ['open', 'close', 'reject']
           - incident_device | default('') | length > 0
-        fail_msg: "incident_action must be open or close, and incident_device must name a device."
+        fail_msg: "incident_action must be open, close or reject, and incident_device must name a device."
         quiet: true
 
-    - name: Say what would be recorded
+    - name: Open an incident
+      when:
+        - incident_connected | bool
+        - incident_action == 'open'
+      block:
+        - name: Create it in ServiceNow
+          servicenow.itsm.incident:
+            state: new
+            caller: "{{ incident_caller }}"
+            short_description: "Network Lab demo: time server on {{ incident_device }} differs from the standard"
+            description: |-
+              Ansible Automation Platform compared {{ incident_device }} with the time server standard and found a difference.
+
+              Commands that would fix it, waiting for an approval:
+              {{ incident_lines }}
+
+              AAP job: {{ incident_job }}
+
+              This is a demo incident from a lab.
+            impact: low
+            urgency: low
+            other:
+              assignment_group: "{{ incident_group }}"
+              correlation_id: "{{ incident_marker }}"
+          register: incident_created
+          timeout: 60
+      rescue:
+        - name: Say that ServiceNow did not take it
+          ansible.builtin.debug:
+            msg: "ServiceNow did not open an incident. The repair goes on without one. {{ ansible_failed_result.msg | default('') }}"
+
+    # Always published, because the approval message shows it.
+    - name: Publish the incident for the next steps
+      when: incident_action == 'open'
+      ansible.builtin.set_stats:
+        data:
+          netlab_incident:
+            number: "{{ incident_created.record.number | default('') }}"
+            label: "{{ 'Incident ' ~ incident_created.record.number if incident_created.record is defined else 'No incident was opened' }}"
+
+    - name: Update the incident this run opened
+      when:
+        - incident_connected | bool
+        - incident_action in ['close', 'reject']
+        - incident_number | default('', true) | length > 0
+      block:
+        - name: Read it
+          servicenow.itsm.incident_info:
+            number: "{{ incident_number }}"
+          register: incident_found
+          timeout: 60
+
+        - name: Refuse an incident that is not from this demo
+          ansible.builtin.assert:
+            that:
+              - incident_found.records | length == 1
+              - incident_found.records[0].correlation_id == incident_marker
+            fail_msg: "{{ incident_number }} was not opened by this demo, so it is left alone."
+            quiet: true
+
+        - name: Resolve it
+          when: incident_action == 'close'
+          servicenow.itsm.incident:
+            number: "{{ incident_number }}"
+            state: resolved
+            close_code: "Solved (Permanently)"
+            close_notes: |-
+              The fix was approved, sent to {{ incident_device }}, and checked again. The device matches the time server standard.
+              AAP job: {{ incident_job }}
+          timeout: 60
+
+        - name: Note the rejection
+          when: incident_action == 'reject'
+          servicenow.itsm.incident:
+            number: "{{ incident_number }}"
+            other:
+              work_notes: "The fix was rejected, so nothing was sent. {{ incident_device }} still differs from the time server standard."
+          timeout: 60
+
+        - name: Remember that it worked
+          ansible.builtin.set_fact:
+            incident_updated: true
+      rescue:
+        - name: Say that ServiceNow was not updated
+          ansible.builtin.debug:
+            msg: "{{ incident_number }} was not updated. {{ ansible_failed_result.msg | default('') }}"
+
+    - name: Say what happened
       ansible.builtin.debug:
-        msg:
-          - "ServiceNow skipped: it is not connected."
-          - >-
-            {{ 'Would open an incident: time servers on ' ~ incident_device ~ ' differ from the standard. Proposed: '
-               ~ incident_commands | default('not given', true)
-               if incident_action == 'open'
-               else 'Would close the incident: ' ~ incident_device ~ ' matches the standard again.' }}
+        msg: >-
+          {{ 'ServiceNow skipped: it is not connected.' if not incident_connected | bool
+             else ('Opened ' ~ incident_created.record.number ~ ' for ' ~ incident_device ~ '.' if incident_created.record is defined
+                   else 'No incident was opened.') if incident_action == 'open'
+             else 'No incident to update: none was opened.' if incident_number | default('', true) | length == 0
+             else incident_number ~ ' was not updated.' if incident_updated is not defined
+             else 'Resolved ' ~ incident_number ~ '.' if incident_action == 'close'
+             else incident_number ~ ' stays open, with a note about the rejection.' }}
