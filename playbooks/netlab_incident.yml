@@ -1,0 +1,35 @@
+---
+# ===========================================================================
+# netlab_incident.yml — the two incident steps of the Fix Drift workflow.
+# Issue #1083.
+#
+# SERVICENOW IS NOT CONNECTED YET, so both steps say what they would record and
+# change nothing. They are here so the workflow looks the same once it is
+# (related: #243).
+#
+# Inputs, all from the workflow: incident_action (open or close),
+# incident_device, incident_commands.
+# ===========================================================================
+- name: Record the drift as an incident
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  tasks:
+    - name: Assert the inputs
+      ansible.builtin.assert:
+        that:
+          - incident_action | default('') in ['open', 'close']
+          - incident_device | default('') | length > 0
+        fail_msg: "incident_action must be open or close, and incident_device must name a device."
+        quiet: true
+
+    - name: Say what would be recorded
+      ansible.builtin.debug:
+        msg:
+          - "ServiceNow skipped: it is not connected."
+          - >-
+            {{ 'Would open an incident: time servers on ' ~ incident_device ~ ' differ from the standard. Proposed: '
+               ~ incident_commands | default('not given', true)
+               if incident_action == 'open'
+               else 'Would close the incident: ' ~ incident_device ~ ' matches the standard again.' }}

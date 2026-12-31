@@ -305,3 +305,123 @@ ao_workflows:
       - {from: logic_drift_check, from_port: "true", to: activity_approval}
       - {from: activity_approval, from_port: approved, to: activity_remediate}
       - {from: activity_remediate, to: activity_verify}
+
+  # =====================================================================
+  # NETWORK LAB: FIX DRIFT (#1083) — the end of "Your first network change
+  # with Ansible". check -> drift? -> open incident -> approve -> fix ->
+  # prove -> close incident -> back up.
+  #
+  # No drift ends the run before anyone is asked. A rejection changes
+  # nothing and leaves the incident open. Prove FAILS if the device still
+  # differs, so the incident is closed only on proof. The backup at the end
+  # makes the approved fix a commit in git.
+  # =====================================================================
+  - name: "Network Lab Day 2 - Fix Drift (as code)"
+    description: >-
+      Compare a network device's time servers with the standard. If they differ,
+      show the exact commands, wait for an approval, fix, prove it, and back up
+      the configuration.
+    project: "default"
+    publish: false
+    triggers:
+      - id: activity_trigger
+        name: "Network drift"
+        type: manual_trigger
+        position: {x: -1600, y: -140}
+        # rtr1, rtr2 or rtr4. Run in AO uses the default.
+        parameters:
+          input_schema:
+            type: object
+            properties:
+              target_host:
+                type: string
+                default: rtr1
+    nodes:
+      - id: activity_check
+        name: check
+        type: aap_job_template
+        position: {x: -1300, y: -140}
+        job_template: "Network Lab Day 2 - Check Standards"
+        organization: "IT Service Automation"
+        credential: "AAP Admin"
+        integration: "Ansible Automation Platform"
+        limit: "${trigger.target_host}"
+
+      - id: logic_drift_check
+        name: drift_check
+        type: condition
+        position: {x: -1000, y: -140}
+        condition: "${activity_check.artifacts.netlab_standards.drift_count} > 0"
+
+      - id: activity_open
+        name: open_incident
+        type: aap_job_template
+        position: {x: -700, y: -140}
+        job_template: "Network Lab Day 2 - Open Incident"
+        organization: "IT Service Automation"
+        credential: "AAP Admin"
+        integration: "Ansible Automation Platform"
+        extra_vars:
+          incident_device: "${activity_check.artifacts.netlab_standards.devices}"
+          incident_commands: "${activity_check.artifacts.netlab_standards.commands}"
+
+      - id: activity_approval
+        name: network_approval
+        type: approval
+        position: {x: -400, y: -140}
+        prompt: >-
+          Network lead: ${activity_check.artifacts.netlab_standards.devices} differs from the
+          time server standard. Approve sending these commands to it?
+          ${activity_check.artifacts.netlab_standards.commands}
+        approvers_sso:
+          - "{{ aap_username }}"
+        fallback_decision: reject
+
+      - id: activity_fix
+        name: fix
+        type: aap_job_template
+        position: {x: -100, y: -140}
+        job_template: "Network Lab Day 2 - Fix Standards"
+        organization: "IT Service Automation"
+        credential: "AAP Admin"
+        integration: "Ansible Automation Platform"
+        limit: "${trigger.target_host}"
+
+      - id: activity_prove
+        name: prove
+        type: aap_job_template
+        position: {x: 200, y: -140}
+        job_template: "Network Lab Day 2 - Prove Standards"
+        organization: "IT Service Automation"
+        credential: "AAP Admin"
+        integration: "Ansible Automation Platform"
+        limit: "${trigger.target_host}"
+
+      - id: activity_close
+        name: close_incident
+        type: aap_job_template
+        position: {x: 500, y: -140}
+        job_template: "Network Lab Day 2 - Close Incident"
+        organization: "IT Service Automation"
+        credential: "AAP Admin"
+        integration: "Ansible Automation Platform"
+        extra_vars:
+          incident_device: "${activity_check.artifacts.netlab_standards.devices}"
+
+      - id: activity_backup
+        name: backup
+        type: aap_job_template
+        position: {x: 800, y: -140}
+        job_template: "Network Lab Day 2 - Backup"
+        organization: "IT Service Automation"
+        credential: "AAP Admin"
+        integration: "Ansible Automation Platform"
+    edges:
+      - {from: activity_trigger, to: activity_check}
+      - {from: activity_check, to: logic_drift_check}
+      - {from: logic_drift_check, from_port: "true", to: activity_open}
+      - {from: activity_open, to: activity_approval}
+      - {from: activity_approval, from_port: approved, to: activity_fix}
+      - {from: activity_fix, to: activity_prove}
+      - {from: activity_prove, to: activity_close}
+      - {from: activity_close, to: activity_backup}
