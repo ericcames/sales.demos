@@ -316,7 +316,8 @@ ao_workflows:
   # prove -> close incident -> back up.
   #
   # No drift ends the run before anyone is asked. A rejection changes
-  # nothing and leaves the incident open. Prove FAILS if the device still
+  # nothing on the device and leaves the ServiceNow incident open, with a note
+  # (#1096). Prove FAILS if the device still
   # differs, so the incident is closed only on proof. The backup at the end
   # makes the approved fix a commit in git.
   # =====================================================================
@@ -377,6 +378,7 @@ ao_workflows:
           Network lead: ${activity_check.artifacts.netlab_standards.devices} differs from the
           time server standard. Approve sending these commands to it?
           ${activity_check.artifacts.netlab_standards.commands}
+          (${activity_open.artifacts.netlab_incident.label})
         approvers_sso: "{{ ao_approvers }}"
         fallback_decision: reject
 
@@ -410,6 +412,19 @@ ao_workflows:
         integration: "Ansible Automation Platform"
         extra_vars:
           incident_device: "${activity_check.artifacts.netlab_standards.devices}"
+          incident_number: "${activity_open.artifacts.netlab_incident.number}"
+
+      - id: activity_reject
+        name: note_rejection
+        type: aap_job_template
+        position: {x: -100, y: 100}
+        job_template: "Network Lab Day 2 - Note Rejection"
+        organization: "IT Service Automation"
+        credential: "AAP Admin"
+        integration: "Ansible Automation Platform"
+        extra_vars:
+          incident_device: "${activity_check.artifacts.netlab_standards.devices}"
+          incident_number: "${activity_open.artifacts.netlab_incident.number}"
 
       - id: activity_backup
         name: backup
@@ -425,6 +440,7 @@ ao_workflows:
       - {from: logic_drift_check, from_port: "true", to: activity_open}
       - {from: activity_open, to: activity_approval}
       - {from: activity_approval, from_port: approved, to: activity_fix}
+      - {from: activity_approval, from_port: rejected, to: activity_reject}
       - {from: activity_fix, to: activity_prove}
       - {from: activity_prove, to: activity_close}
       - {from: activity_close, to: activity_backup}

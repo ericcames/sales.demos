@@ -69,6 +69,11 @@ STAGED: dict[str, str] = {
         "the vault directly via ansible-vault view + Python YAML parsing, not "
         "via Jinja in a playbook. The scanner only covers playbooks/ and inventory/."
     ),
+    **dict.fromkeys(
+        ("servicenow_host", "servicenow_username", "servicenow_password"),
+        "OPTIONAL (#1096). controller_credentials.yml reads each one with a "
+        "`not-configured` default, which this scanner does not count as a use.",
+    ),
 }
 
 # Structural Jinja that survives the extractor and is not a variable. Keep this
@@ -114,6 +119,11 @@ NOT_A_VAULT_KEY = {
         ("power_role", "power_state"),
         "set on the `Palo Alto Day 1` and `F5 Day 1` Stop and Start templates, and checked in "
         "playbooks/aws_power.yml (#1004). Which servers, on or off, not credentials.",
+    ),
+    **dict.fromkeys(
+        ("incident_device", "incident_number"),
+        "passed by the `Network Lab Day 2 - Fix Drift (as code)` workflow to its incident "
+        "steps (#1096). A device name and a ticket number, not credentials.",
     ),
     "banner_text": (
         "asked by the survey on `Network Lab Day 2 - Set Banner`, and asserted at the "
