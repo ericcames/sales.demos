@@ -7,11 +7,30 @@
 # so it is a safe first write. A second run with the same text changes nothing.
 # The router forgets it when the lab stops.
 #
-# Input: banner_text (survey), one line of plain text.
+# Input: banner_text (survey), one line of plain text. It goes inside a standard
+# message: the device, who may use it, and how to ask for a change (#1091).
 # ===========================================================================
 - name: Set the login banner on rtr1
   hosts: rtr1
   gather_facts: false
+
+  vars:
+    # No `^` or `@` in here: IOS or the banner module would end the text early.
+    netlab_login_message: |-
+      ****************************************************************
+
+        {{ inventory_hostname }} - Network Lab
+
+        AUTHORIZED USERS ONLY
+        If you were not given access to this device, log out now.
+        Activity on this device may be recorded.
+
+        {{ banner_text }}
+
+        Need a change? Ask the network team to run it from
+        Ansible Automation Platform.
+
+      ****************************************************************
 
   tasks:
     # `^` would end the banner early, because IOS uses it as the end mark.
@@ -25,7 +44,7 @@
     - name: Set the banner
       cisco.ios.ios_banner:
         banner: login
-        text: "{{ banner_text }}"
+        text: "{{ netlab_login_message }}"
         state: present
       register: netlab_banner
 
@@ -37,4 +56,4 @@
 
     - name: Say what happened
       ansible.builtin.debug:
-        msg: "{{ 'Changed' if netlab_banner is changed else 'Already set, nothing changed' }}. Log in to rtr1 to see: {{ banner_text }}"
+        msg: "{{ [('Changed' if netlab_banner is changed else 'Already set, nothing changed') ~ '. Log in to rtr1 to see:'] + netlab_login_message.splitlines() }}"
