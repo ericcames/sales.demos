@@ -135,7 +135,9 @@ mock_modules:
   - ansible.controller.instance_group
   - ansible.netcommon.cli_command
   - arista.eos.eos_facts
+  - arista.eos.eos_ntp_global
   - cisco.ios.ios_facts
+  - cisco.ios.ios_ntp_global
   - junipernetworks.junos.junos_facts
   # Guest configuration (Phase 4, playbooks/run_demo.yml).
   - ansible.posix.firewalld

@@ -3861,6 +3861,26 @@ controller_templates_all:
       - "Sales Demos - Network Lab"
     limit: "network"
 
+  - name: "Network Lab Day 2 - Check Standards"
+    description: "Compare time servers on the Cisco and Arista devices with the standard, and show the commands that would fix them. Changes nothing."
+    labels:
+      - network
+      - day-2
+      - read-only
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Network Lab"
+    project: "Sales Demos"
+    playbook: playbooks/netlab_standards.yml
+    execution_environment: "Network Lab EE"
+    instance_groups: ["Network Lab"]
+    prevent_instance_group_fallback: true
+    credentials:
+      - "Sales Demos - Network Lab"
+    limit: "network"
+    # Automation Orchestrator passes the one device its run is about.
+    ask_limit_on_launch: true
+
   - name: "Network Lab Day 2 - Report"
     description: "Build a web page of every router's interfaces, addresses and routing. Changes nothing on the routers."
     labels:
