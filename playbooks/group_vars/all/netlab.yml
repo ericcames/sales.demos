@@ -9,7 +9,10 @@ netlab_topology_repo: https://gitlab.com/redhatautomation/containerlab_azure.git
 netlab_topology_commit: b64bcc061eddd4755762038a9367926ef7bc424d
 
 # Facts, backup and report roles. GPL-3.0, by the network-automation project.
-netlab_toolkit_repo: https://github.com/network-automation/toolkit.git
+# Our fork of https://github.com/network-automation/toolkit, unchanged, so a job
+# does not depend on another repository (#1078). The commit is tagged
+# sales-demos-netlab there.
+netlab_toolkit_repo: https://github.com/ericcames/network-toolkit.git
 netlab_toolkit_commit: 5405de1f35ff169572a7133fa1d6a404bd60c8d9
 
 # The execution environment for every job that talks to the lab. 3.6 GB

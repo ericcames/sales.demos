@@ -1,6 +1,7 @@
 ---
 # netlab_toolkit.yml — download github.com/network-automation/toolkit at the
-# pinned commit, into the job's own container (#1071). Sets netlab_toolkit.
+# pinned commit, from our fork (#1078), into the job's own container (#1071).
+# Sets netlab_toolkit.
 #
 # USE ITS ROLES, not its playbooks: ours pass only what each role needs.
 - name: Download the network toolkit
