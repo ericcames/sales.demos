@@ -3966,7 +3966,7 @@ controller_templates_all:
     ask_variables_on_launch: true
 
   - name: "Network Lab Day 2 - Set Banner"
-    description: "Set the message people see when they log in to rtr1, the Cisco router. Changes the router. A second run changes nothing."
+    description: "Set the message people see when they log in to a device: Cisco, Arista or Juniper. Changes the devices in the limit, rtr1 unless you change it. A second run changes nothing."
     labels:
       - network
       - day-2
@@ -3981,6 +3981,8 @@ controller_templates_all:
     credentials:
       - "Sales Demos - Network Lab"
     limit: "rtr1"
+    # `network` is all four devices.
+    ask_limit_on_launch: true
     survey_enabled: true
     survey_spec:
       name: ""

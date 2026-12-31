@@ -140,7 +140,8 @@ mock_modules:
   - arista.eos.eos_facts
   - arista.eos.eos_ntp_global
   - cisco.ios.ios_banner
-  - cisco.ios.ios_command
+  - arista.eos.eos_banner
+  - junipernetworks.junos.junos_banner
   - cisco.ios.ios_facts
   - cisco.ios.ios_ntp_global
   - junipernetworks.junos.junos_facts
