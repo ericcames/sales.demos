@@ -34,6 +34,15 @@
         file_path: /var/www/netlab
         web_port: 8080
 
+    # Azure's rules let only the laptop reach this port, but the server's own
+    # firewall is on too. The routers' ports do not need this: podman opens them.
+    - name: Let the laptop through the server's own firewall
+      ansible.posix.firewalld:
+        port: 8080/tcp
+        permanent: true
+        immediate: true
+        state: enabled
+
     - name: Check that it answers
       ansible.builtin.uri:
         url: http://localhost:8080/
