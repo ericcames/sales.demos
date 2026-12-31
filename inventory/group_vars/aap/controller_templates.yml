@@ -3861,6 +3861,83 @@ controller_templates_all:
       - "Sales Demos - Network Lab"
     limit: "network"
 
+  - name: "Network Lab Day 2 - Fix Standards"
+    description: "Put the time servers back to the standard, with the commands Check Standards showed. Changes the device. Normally started by the Fix Drift workflow, after an approval."
+    labels:
+      - network
+      - day-2
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Network Lab"
+    project: "Sales Demos"
+    playbook: playbooks/netlab_standards.yml
+    execution_environment: "Network Lab EE"
+    instance_groups: ["Network Lab"]
+    prevent_instance_group_fallback: true
+    credentials:
+      - "Sales Demos - Network Lab"
+    limit: "rtr1"
+    ask_limit_on_launch: true
+    extra_vars:
+      netlab_fix: true
+
+  - name: "Network Lab Day 2 - Prove Standards"
+    description: "The same check as Check Standards, but it fails if a device differs. Changes nothing."
+    labels:
+      - network
+      - day-2
+      - read-only
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Network Lab"
+    project: "Sales Demos"
+    playbook: playbooks/netlab_standards.yml
+    execution_environment: "Network Lab EE"
+    instance_groups: ["Network Lab"]
+    prevent_instance_group_fallback: true
+    credentials:
+      - "Sales Demos - Network Lab"
+    limit: "rtr1"
+    ask_limit_on_launch: true
+    extra_vars:
+      netlab_on_drift: fail
+
+  - name: "Network Lab Day 2 - Open Incident"
+    description: "Record the drift. ServiceNow is not connected yet, so it says what it would record. Used by the Fix Drift workflow."
+    labels:
+      - network
+      - day-2
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Network Lab"
+    project: "Sales Demos"
+    playbook: playbooks/netlab_incident.yml
+    execution_environment: "Network Lab EE"
+    instance_groups: ["Network Lab"]
+    prevent_instance_group_fallback: true
+    extra_vars:
+      incident_action: open
+    # The workflow passes incident_device and incident_commands.
+    ask_variables_on_launch: true
+
+  - name: "Network Lab Day 2 - Close Incident"
+    description: "Close the record once the fix is proven. ServiceNow is not connected yet, so it says what it would record. Used by the Fix Drift workflow."
+    labels:
+      - network
+      - day-2
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Network Lab"
+    project: "Sales Demos"
+    playbook: playbooks/netlab_incident.yml
+    execution_environment: "Network Lab EE"
+    instance_groups: ["Network Lab"]
+    prevent_instance_group_fallback: true
+    extra_vars:
+      incident_action: close
+    # The workflow passes incident_device.
+    ask_variables_on_launch: true
+
   - name: "Network Lab Day 2 - Set Banner"
     description: "Set the message people see when they log in to rtr1, the Cisco router. Changes the router. A second run changes nothing."
     labels:

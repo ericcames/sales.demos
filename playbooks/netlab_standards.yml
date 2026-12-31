@@ -7,7 +7,8 @@
 # same task, so the fix sends exactly the commands the check showed.
 #
 # Drift is not a failure: the job stays green and publishes drift_count, and
-# whoever started it decides what happens next. A device that cannot be read IS
+# whoever started it decides what happens next. The exception is
+# netlab_on_drift=fail, which proves a fix worked (#1083). A device that cannot be read IS
 # a failure, so "no drift" always means it was looked at.
 #
 # rtr1 (Cisco), rtr2 and rtr4 (Arista). rtr3 (Juniper) is not covered yet.
@@ -20,6 +21,7 @@
   any_errors_fatal: true
   vars:
     netlab_fix: false
+    netlab_on_drift: report
     netlab_covered: "{{ ansible_play_hosts | select('in', netlab_standard_hosts) | list }}"
 
   tasks:
@@ -92,3 +94,11 @@
         msg: >-
           Checked {{ netlab_covered | length }}, {{ _count }}
           {{ 'fixed' if netlab_fix | bool else 'with drift. Nothing was changed' }}.
+
+    - name: Stop if a device still differs
+      run_once: true
+      ansible.builtin.assert:
+        that: netlab_covered | map('extract', hostvars, 'netlab_commands') | select | list | length == 0
+        fail_msg: "A device still differs from the standard."
+        success_msg: "Every device checked matches the standard."
+      when: netlab_on_drift == 'fail'
