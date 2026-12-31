@@ -10,9 +10,10 @@
 # MIT License, Copyright (c) 2025 Sean Cavanaugh.
 #
 # The topology is pointed at the images pinned in group_vars/all/netlab.yml, and
-# three things in the configurations are changed on the host:
+# four things in the configurations are changed on the host:
 #   - the published admin password
 #   - rtr1's syslog destination, because this lab has no log server
+#   - the standard time server is added (rtr3 is not covered yet)
 #   - rtr1's file is joined into one configuration, so it loads in one go
 #
 # Runs on the lab's execution node, over the private network.
@@ -76,6 +77,19 @@
         name: "/var/tmp/{{ netlab_rpm }}"
         disable_gpg_check: true
         allow_downgrade: true
+
+    # Azure keeps this server's clock right; the devices take theirs from it.
+    - name: Let the devices ask this server for the time
+      ansible.builtin.lineinfile:
+        path: /etc/chrony.conf
+        regexp: '^allow '
+        line: "allow {{ netlab_device_subnet }}"
+      register: _chrony
+
+    - name: Restart the time service if that changed
+      ansible.builtin.systemd_service:
+        name: chronyd
+        state: "{{ 'restarted' if _chrony is changed else 'started' }}"
 
     - name: Start the podman socket
       ansible.builtin.systemd_service:
@@ -164,6 +178,19 @@
         path: "{{ netlab_dir }}/configs/rtr1/startup-config.cfg"
         regexp: '^end[ \t]*\n(?=(.*\n)*end[ \t]*$)'
         replace: ''
+
+    # rtr1 keeps its management network in a separate routing table, clab-mgmt.
+    - name: Give the devices their standard time server
+      ansible.builtin.lineinfile:
+        path: "{{ netlab_dir }}/configs/{{ item.name }}/startup-config.cfg"
+        line: "ntp server {{ item.vrf }}{{ netlab_time_server }}"
+        insertbefore: '^end[ \t]*$'
+      loop:
+        - {name: rtr1, vrf: 'vrf clab-mgmt '}
+        - {name: rtr2, vrf: ''}
+        - {name: rtr4, vrf: ''}
+      loop_control:
+        label: "{{ item.name }}"
 
     - name: Check that no published password or outside log destination is left
       ansible.builtin.command: >-
