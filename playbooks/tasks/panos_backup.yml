@@ -33,7 +33,7 @@
       ansible.builtin.shell:
         cmd: |
           set -e
-          git add paloalto
+          git add firewalls/paloalto
           if git diff --cached --quiet; then echo unchanged; exit 0; fi
           git -c user.name="Ansible Automation Platform" -c user.email="aap@sales-demos.invalid" \
             commit --quiet -F - <<'MESSAGE'
