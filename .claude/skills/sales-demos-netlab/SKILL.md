@@ -71,9 +71,9 @@ Then the read-only jobs, in any order:
 | `Network Lab Day 2 - Check Standards` | Time servers compared with the standard on rtr1, rtr2 and rtr4, and the exact commands that would fix them |
 | `Network Lab Day 2 - Backup` | Every configuration saved to the private `sales.demos-network-backups` |
 
-One job changes a device: `Network Lab Day 2 - Set Banner` sets the login message on
-rtr1 (`banner_text`, from its survey). A second run changes nothing, and the
-router forgets it when the lab stops.
+One job changes a device: `Network Lab Day 2 - Set Banner` sets the login message
+(`banner_text`, from its survey) on rtr1, or on all four with the limit `network`.
+A second run changes nothing, and the devices forget it when the lab stops.
 
 `Network Lab Day 2 - Fix Drift (as code)`, in Automation Orchestrator, finds a
 changed time server, asks for approval, fixes it and proves it. With
