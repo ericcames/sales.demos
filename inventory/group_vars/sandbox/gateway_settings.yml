@@ -11,8 +11,8 @@
 #
 # THE TWO FILES MUST SET DISJOINT KEYS. Merging is per-key: a scalar present in
 # both does not combine, the environment file simply wins. custom_login_info
-# stays shared in group_vars/aap/gateway_settings.yml; only custom_logo is set
-# here.
+# stays shared in group_vars/aap/gateway_settings.yml; custom_logo and
+# ALLOW_OAUTH2_FOR_EXTERNAL_USERS are set here.
 #
 # custom_logo is the logo on the AAP SIGN-IN PAGE, shown next to
 # custom_login_info. It does NOT change the masthead after login — that is a
@@ -49,3 +49,7 @@
 
 gateway_settings_sandbox:
   custom_logo: "data:image/png;base64,{{ lookup('ansible.builtin.file', inventory_dir + '/../assets/aap-branding/logo-sandbox.png.b64') }}"
+  # Lets IdM and Active Directory users sign in to Automation Orchestrator, which
+  # gets an AAP token for them (#1093). AAP's default is false: a token can outlive
+  # the person's directory account. Accepted here because sandbox is short-lived.
+  ALLOW_OAUTH2_FOR_EXTERNAL_USERS: true
