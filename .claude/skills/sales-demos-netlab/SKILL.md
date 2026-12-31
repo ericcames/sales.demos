@@ -68,6 +68,7 @@ Then the read-only jobs, in any order:
 |---|---|
 | `Network Lab Day 2 - Gather Facts` | Three vendors, one playbook, one table |
 | `Network Lab Day 2 - Report` | A web page of interfaces, addresses and routing, on port 8080 of the lab |
+| `Network Lab Day 2 - Check Standards` | Time servers compared with the standard on rtr1, rtr2 and rtr4, and the exact commands that would fix them |
 | `Network Lab Day 2 - Backup` | Every configuration saved to the private `sales.demos-network-backups` |
 
 ## Log in from the laptop

@@ -12,3 +12,16 @@ ansible_user: admin
 ansible_password: "{{ netlab_password }}"
 ansible_become: "{{ ansible_network_os == 'eos' }}"
 ansible_become_method: ansible.netcommon.enable
+
+# The standard for time servers, in the shape the vendors' own modules take
+# (#1081). The check and the fix both read this. rtr1 keeps its management
+# network in a separate routing table, clab-mgmt.
+netlab_standard_hosts: [rtr1, rtr2, rtr4]
+netlab_standard_ntp:
+  ios:
+    servers:
+      - server: "{{ netlab_time_server }}"
+        vrf: clab-mgmt
+  eos:
+    servers:
+      - server: "{{ netlab_time_server }}"
