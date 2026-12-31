@@ -92,10 +92,13 @@
     - name: Replace the published password on rtr1
       ansible.builtin.replace:
         path: "{{ netlab_dir }}/configs/rtr1/startup-config.cfg"
-        # `secret`, not `password 0`: the router then keeps only a hash, so its
-        # running configuration, and our backups of it, never show the password.
+        # NOT `secret`, though it would store only a hash. containerlab has
+        # already created admin with the password `admin`, and IOS refuses a
+        # secret beside a password, so that login would stay. Removing the user
+        # first asks a question, which hangs the boot. netlab_backup.yml hides
+        # this line's password instead.
         regexp: '^username admin privilege 15 password 0 .*$'
-        replace: 'username admin privilege 15 secret {{ netlab_password }}'
+        replace: 'username admin privilege 15 password 0 {{ netlab_password }}'
       no_log: true
 
     - name: Replace the published password on the Arista routers

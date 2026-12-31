@@ -81,11 +81,13 @@
 
         # These lines change every time without anybody changing the router:
         # clocks, sizes and who last looked. Kept, every run would be a commit.
+        # rtr1 stores its password as it is (configure_netlab.yml), so it is hidden.
         - name: Put each configuration in its folder
           ansible.builtin.copy:
             content: >-
               {{ lookup('ansible.builtin.file', hostvars[item].config_output.backup_path)
                  | regex_replace('(?m)^(! Last configuration change|! NVRAM config last updated|Current configuration :|! Startup-config last modified|## Last (commit|changed)).*\n', '')
+                 | regex_replace('(?m)^(username \\S+ .*password) .*$', '\\1 <hidden>')
                  | trim }}{{ '\n' }}
             dest: "{{ netlab_tmp.path }}/saved/{{ netlab_folders[hostvars[item].ansible_network_os] }}/{{ hostvars[item].env_name }}-{{ item }}.txt"
             mode: "0644"
