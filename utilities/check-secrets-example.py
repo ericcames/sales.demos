@@ -115,6 +115,10 @@ NOT_A_VAULT_KEY = {
         "set on the `Palo Alto Day 1` and `F5 Day 1` Stop and Start templates, and checked in "
         "playbooks/aws_power.yml (#1004). Which servers, on or off, not credentials.",
     ),
+    "banner_text": (
+        "asked by the survey on `Network Lab Day 2 - Set Banner`, and asserted at the "
+        "top of playbooks/netlab_banner.yml (#1082). A login message, not a credential."
+    ),
     "env_name": (
         "an AAP HOST VARIABLE, written by register_hosts.yml like web_url above. The "
         "panos backup tasks name the backup file after it (#984). Not a credential."

@@ -3861,6 +3861,36 @@ controller_templates_all:
       - "Sales Demos - Network Lab"
     limit: "network"
 
+  - name: "Network Lab Day 2 - Set Banner"
+    description: "Set the message people see when they log in to rtr1, the Cisco router. Changes the router. A second run changes nothing."
+    labels:
+      - network
+      - day-2
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Network Lab"
+    project: "Sales Demos"
+    playbook: playbooks/netlab_banner.yml
+    execution_environment: "Network Lab EE"
+    instance_groups: ["Network Lab"]
+    prevent_instance_group_fallback: true
+    credentials:
+      - "Sales Demos - Network Lab"
+    limit: "rtr1"
+    survey_enabled: true
+    survey_spec:
+      name: ""
+      description: "What people see at login"
+      spec:
+        - question_name: Banner text
+          question_description: "One line, 3 to 100 characters: letters, digits, spaces and simple punctuation."
+          variable: banner_text
+          type: text
+          required: true
+          default: "Managed by Ansible. Changes made by hand will be found."
+          min: 3
+          max: 100
+
   - name: "Network Lab Day 2 - Check Standards"
     description: "Compare time servers on the Cisco and Arista devices with the standard, and show the commands that would fix them. Changes nothing."
     labels:

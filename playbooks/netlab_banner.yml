@@ -1,0 +1,40 @@
+---
+# ===========================================================================
+# netlab_banner.yml — set the message people see when they log in to rtr1, the
+# Cisco router. Issue #1082.
+#
+# THE FIRST JOB IN THE LAB THAT CHANGES A DEVICE. A banner carries no traffic,
+# so it is a safe first write. A second run with the same text changes nothing.
+# The router forgets it when the lab stops.
+#
+# Input: banner_text (survey), one line of plain text.
+# ===========================================================================
+- name: Set the login banner on rtr1
+  hosts: rtr1
+  gather_facts: false
+
+  tasks:
+    # `^` would end the banner early, because IOS uses it as the end mark.
+    - name: Assert the text is one plain line
+      ansible.builtin.assert:
+        that:
+          - banner_text | default('') is match('^[A-Za-z0-9 .,:;!?()/_-]{3,100}$')
+        fail_msg: "banner_text must be 3 to 100 letters, digits, spaces or simple punctuation."
+        quiet: true
+
+    - name: Set the banner
+      cisco.ios.ios_banner:
+        banner: login
+        text: "{{ banner_text }}"
+        state: present
+      register: netlab_banner
+
+    - name: Read it back from the router
+      cisco.ios.ios_command:
+        commands: show banner login
+      register: netlab_shown
+      failed_when: banner_text not in netlab_shown.stdout[0]
+
+    - name: Say what happened
+      ansible.builtin.debug:
+        msg: "{{ 'Changed' if netlab_banner is changed else 'Already set, nothing changed' }}. Log in to rtr1 to see: {{ banner_text }}"
