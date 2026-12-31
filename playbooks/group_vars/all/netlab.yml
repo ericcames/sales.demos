@@ -45,6 +45,11 @@ netlab_web_image: docker.io/library/nginx
 netlab_web_tag: stable-alpine3.17-slim
 netlab_web_digest: sha256:5893dc08a2cb01e21592ff469346ebaacf49167fbc949f45e1c29111981b0427
 
+# The standard time server for the devices: the lab server itself, so the lab
+# needs no outside address (#1079). The address is containerlab's gateway.
+netlab_time_server: 172.20.20.1
+netlab_device_subnet: 172.20.20.0/24
+
 # AAP objects the playbooks and the config-as-code both name.
 netlab_inventory: Network Lab
 netlab_instance_group: Network Lab
