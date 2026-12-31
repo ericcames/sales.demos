@@ -2,8 +2,7 @@
 # netlab_toolkit.yml — download github.com/network-automation/toolkit at the
 # pinned commit, into the job's own container (#1071). Sets netlab_toolkit.
 #
-# USE ITS ROLES, NOT playbooks/network_backup.yml: at this commit that playbook
-# prints CONTROLLER_PASSWORD, AAP's admin password, in the job log.
+# USE ITS ROLES, not its playbooks: ours pass only what each role needs.
 - name: Download the network toolkit
   delegate_to: localhost
   run_once: true
