@@ -4,7 +4,7 @@
 # configuration into a private folder (#984). Sets panos_work, panos_saved and
 # panos_env. The caller removes the folder in an `always:` block.
 #
-#   saved.git/paloalto/<env>.xml   the last backup, if there is one
+#   saved.git/firewalls/paloalto/<env>.xml   the last backup, if there is one
 #   now.xml                        the firewall as it is
 #
 # The files hold password hashes. Never print one.
@@ -19,7 +19,7 @@
 - name: Name the files
   ansible.builtin.set_fact:
     panos_work: "{{ panos_dir.path }}"
-    panos_saved: "{{ panos_dir.path }}/saved.git/paloalto/{{ env_name }}.xml"
+    panos_saved: "{{ panos_dir.path }}/saved.git/firewalls/paloalto/{{ env_name }}.xml"
     panos_git_env:
       GIT_SSH_COMMAND: >-
         ssh -i {{ panos_dir.path }}/key -o IdentitiesOnly=yes
