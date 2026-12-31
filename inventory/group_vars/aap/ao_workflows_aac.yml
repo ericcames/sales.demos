@@ -173,8 +173,7 @@ ao_workflows_aac:
           Cross-domain GPU node migration requested: ${trigger.target_hostname} from ${trigger.source_domain}
           to ${trigger.target_domain}. This crosses the ESP (CIP-011 sanitization + CIP-010 re-baseline).
           Approve to authorize.
-        approvers_sso:
-          - '{{ aap_username }}'
+        approvers_sso: "{{ ao_approvers }}"
         fallback_decision: reject
       - id: drain
         name: 'Tier 2: Cordon + drain node'
@@ -449,8 +448,7 @@ ao_workflows_aac:
         prompt: >-
           Configuration drift on a security-relevant control was detected on ${trigger.target_hostname}.
           Review and approve to roll it back to the golden-image baseline.
-        approvers_sso:
-          - '{{ aap_username }}'
+        approvers_sso: "{{ ao_approvers }}"
         fallback_decision: reject
       - id: heatmap
         name: Notify Help Desk (investigate)
@@ -826,8 +824,7 @@ ao_workflows_aac:
           x: 1000
           y: 236
         prompt: ''
-        approvers_sso:
-          - '{{ aap_username }}'
+        approvers_sso: "{{ ao_approvers }}"
         fallback_decision: reject
       - id: rollback_appr
         name: Rollback (approved)

@@ -64,6 +64,12 @@
 ao_llm_integration: "LiteMaaS"
 ao_llm_credential: "LiteMaaS API Key"
 
+# Who may approve, as AAP usernames (#1093). A name counts only after that person has
+# signed in to AO through AAP once; load the workflows again after that.
+ao_approvers:
+  - "{{ aap_username }}"
+  - eames
+
 ao_workflows:
   # "(as code)" IS LOAD-BEARING. The loader matches workflows by name, and the
   # demo is a presenter building "Windows Day 2 - Compliance Remediation" live
@@ -121,8 +127,7 @@ ao_workflows:
         # federated AO user each became on first SSO login. If none has logged
         # in through SSO yet, the approval falls back to any authorized user
         # and the loader says so.
-        approvers_sso:
-          - "{{ aap_username }}"
+        approvers_sso: "{{ ao_approvers }}"
         fallback_decision: reject
 
       - id: activity_fix
@@ -273,8 +278,7 @@ ao_workflows:
           AI drift analysis: ${activity_decide.result.content.reason}
           Proposed fix: ${activity_decide.result.content.template}.
           Approve remediation?
-        approvers_sso:
-          - "{{ aap_username }}"
+        approvers_sso: "{{ ao_approvers }}"
         fallback_decision: reject
 
       - id: activity_remediate
@@ -373,8 +377,7 @@ ao_workflows:
           Network lead: ${activity_check.artifacts.netlab_standards.devices} differs from the
           time server standard. Approve sending these commands to it?
           ${activity_check.artifacts.netlab_standards.commands}
-        approvers_sso:
-          - "{{ aap_username }}"
+        approvers_sso: "{{ ao_approvers }}"
         fallback_decision: reject
 
       - id: activity_fix
