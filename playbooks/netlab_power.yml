@@ -1,0 +1,128 @@
+---
+# ===========================================================================
+# netlab_power.yml — stop or start the network lab's two Azure VMs. #1071.
+#
+# STOPPED IS NOT FREE, but close: the disks and the two fixed addresses are
+# still billed. Every name and address stays the same.
+#
+# THE ROUTERS FORGET. They start again from their original configurations, so
+# anything changed on them since is gone. That is why a demo can be repeated.
+#
+# WHILE STOPPED, THE EXECUTION NODE IS DISABLED IN AAP, so a network job waits
+# instead of being sent to a machine that is off.
+#
+#   power_state   stopped or running
+# ===========================================================================
+- name: Stop or start the network lab
+  hosts: aap
+  gather_facts: false
+  vars_files: [vars/netlab.yml]
+  module_defaults:
+    ansible.controller.instance: "{{ netlab_aap }}"
+
+  tasks:
+    - name: Assert exactly one environment is targeted
+      ansible.builtin.include_tasks: tasks/assert_target_environment.yml
+
+    - name: Check the input
+      ansible.builtin.assert:
+        that: power_state | default('') in ['stopped', 'running']
+        fail_msg: "Pass power_state=stopped or running."
+        quiet: true
+
+    # `not-configured` is what the Azure credential holds in an environment
+    # that has no Azure. The nightly stop has nothing to do there.
+    - name: End here if this environment has no Azure
+      when: power_state == 'stopped' and lookup('ansible.builtin.env', 'AZURE_CLIENT_ID') == 'not-configured'
+      ansible.builtin.meta: end_play
+
+    - name: Find the lab
+      block:
+        - name: Connect to Azure and to the Terraform state
+          ansible.builtin.include_tasks: tasks/azure_terraform_init.yml
+
+        - name: Read what is built
+          ansible.builtin.command:
+            argv: [terraform, output, -json]
+            chdir: "{{ azure_terraform_dir }}"
+          register: netlab_built
+          changed_when: false
+      always:
+        - name: Remove the temporary kubeconfig
+          when: ocpvirt_kubeconfig.path is defined
+          ansible.builtin.file:
+            path: "{{ ocpvirt_kubeconfig.path }}"
+            state: absent
+          changed_when: false
+
+    - name: Name the execution node
+      ansible.builtin.set_fact:
+        netlab_node_host: "{{ ((netlab_built.stdout | from_json).node_fqdn | default({})).value | default('') }}"
+
+    - name: Stop here if there is nothing to start
+      ansible.builtin.assert:
+        that: netlab_node_host | length > 0 or power_state == 'stopped'
+        fail_msg: "The network lab is not built. Launch Network Lab Day 1 - 0 Workflow."
+        quiet: true
+
+    - name: Say there is nothing to stop
+      when: netlab_node_host | length == 0
+      ansible.builtin.debug:
+        msg: "The network lab is not built in {{ aap_env_name }}. Nothing to stop."
+
+    - name: End here if it is not built
+      when: netlab_node_host | length == 0
+      ansible.builtin.meta: end_play
+
+    # A node that never joined AAP must not keep the VMs running and billed.
+    - name: Stop sending jobs to the execution node
+      when: power_state == 'stopped'
+      ansible.controller.instance:
+        hostname: "{{ netlab_node_host }}"
+        enabled: false
+      ignore_errors: true
+
+    - name: "Set both VMs to {{ power_state }}"
+      vars:
+        _vm: "https://management.azure.com/subscriptions/{{ azure_tf_env.ARM_SUBSCRIPTION_ID }}/resourceGroups/{{ azure_rg }}/providers/Microsoft.Compute/virtualMachines"
+      ansible.builtin.uri:
+        url: "{{ _vm }}/{{ item }}/{{ 'deallocate' if power_state == 'stopped' else 'start' }}?api-version=2024-07-01"
+        method: POST
+        headers:
+          Authorization: "Bearer {{ azure_login.json.access_token }}"
+        status_code: [200, 202]
+      loop: [netlab, netlab-node]
+      no_log: true
+      changed_when: true
+
+    - name: Wait until Azure says so
+      vars:
+        _vm: "https://management.azure.com/subscriptions/{{ azure_tf_env.ARM_SUBSCRIPTION_ID }}/resourceGroups/{{ azure_rg }}/providers/Microsoft.Compute/virtualMachines"
+        _want: "{{ 'PowerState/deallocated' if power_state == 'stopped' else 'PowerState/running' }}"
+      ansible.builtin.uri:
+        url: "{{ _vm }}/{{ item }}/instanceView?api-version=2024-07-01"
+        headers:
+          Authorization: "Bearer {{ azure_login.json.access_token }}"
+      loop: [netlab, netlab-node]
+      register: netlab_power_now
+      until: _want in (netlab_power_now.json.statuses | default([]) | map(attribute='code') | list)
+      retries: 60
+      delay: 10
+      no_log: true
+
+    - name: Send jobs to the execution node again
+      when: power_state == 'running'
+      ansible.controller.instance:
+        hostname: "{{ netlab_node_host }}"
+        enabled: true
+
+    - name: Wait until AAP can use the execution node
+      when: power_state == 'running'
+      ansible.builtin.include_tasks: tasks/netlab_node_ready.yml
+
+    - name: Say what is billed now
+      ansible.builtin.debug:
+        msg: >-
+          {{ 'Stopped. Only the disks and the two fixed addresses are billed now.'
+             if power_state == 'stopped' else
+             'Running. The routers are starting; Network Lab Day 1 - 4 Check waits for them.' }}

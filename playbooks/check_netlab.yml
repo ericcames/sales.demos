@@ -1,0 +1,73 @@
+---
+# ===========================================================================
+# check_netlab.yml — wait for the network lab's routers, log in to each, and
+# prove that they see each other. Issue #1071.
+#
+# A router's port opens minutes before it accepts a login, and rtr1 (Cisco) is
+# the slowest, so this waits for a real login. Changes nothing.
+# ===========================================================================
+- name: Check the network lab routers
+  hosts: network
+  gather_facts: false
+  vars:
+    netlab_asks:
+      rtr1:
+        # rtr3 over OSPF, and rtr2 over BGP: a number at the end of the
+        # neighbor's line means the session is up.
+        - {what: OSPF with rtr3, command: show ip ospf neighbor, expect: 'FULL'}
+        - {what: BGP with rtr2, command: show ip bgp summary, expect: '(?m)^\d+\.\d+\.\d+\.\d+\s.*\s\d+\s*$'}
+      rtr2:
+        - {what: LLDP with rtr4, command: show lldp neighbors, expect: 'rtr4'}
+      rtr3:
+        - {what: OSPF with rtr1, command: show ospf neighbor, expect: 'Full'}
+      rtr4:
+        - {what: LLDP with rtr2, command: show lldp neighbors, expect: 'rtr2'}
+
+  tasks:
+    - name: Wait until the router accepts a login
+      delegate_to: localhost
+      vars:
+        ansible_connection: local
+        ansible_become: false
+      ansible.builtin.command:
+        argv:
+          - sshpass
+          - -e
+          - ssh
+          - -p
+          - "{{ ansible_port }}"
+          - -o
+          - StrictHostKeyChecking=no
+          - -o
+          - UserKnownHostsFile=/dev/null
+          - -o
+          - ConnectTimeout=10
+          - "{{ ansible_user }}@{{ hostvars[inventory_hostname].ansible_host }}"
+          - show version
+      environment:
+        SSHPASS: "{{ netlab_password }}"
+      register: netlab_login
+      until: netlab_login.rc == 0
+      retries: 60
+      delay: 15
+      changed_when: false
+
+    - name: Ask what it is
+      ansible.builtin.include_tasks: tasks/netlab_facts.yml
+
+    - name: Check that it sees its neighbor
+      ansible.netcommon.cli_command:
+        command: "{{ item.command }}"
+      loop: "{{ netlab_asks[inventory_hostname] }}"
+      loop_control:
+        label: "{{ item.what }}"
+      register: netlab_neighbor
+      until: netlab_neighbor.stdout | default('') is search(item.expect)
+      retries: 20
+      delay: 15
+
+    - name: Say what answered
+      ansible.builtin.debug:
+        msg: >-
+          {{ inventory_hostname }}: {{ ansible_net_model }}, version {{ ansible_net_version }}.
+          Working: {{ netlab_asks[inventory_hostname] | map(attribute='what') | join(', ') }}.

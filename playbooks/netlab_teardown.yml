@@ -1,0 +1,129 @@
+---
+# ===========================================================================
+# netlab_teardown.yml — remove the network lab: the execution node from AAP and
+# from Red Hat's subscription list, both Azure VMs and everything around them,
+# and the hosts in AAP. Issue #1071.
+#
+# NO SCHEDULE LAUNCHES THIS. At night the lab is stopped, not removed.
+#
+#   netlab_teardown_confirm   must be yes
+# ===========================================================================
+- name: Remove the network lab
+  hosts: aap
+  gather_facts: false
+  vars_files: [vars/netlab.yml]
+  module_defaults:
+    ansible.controller.host: "{{ netlab_aap }}"
+    ansible.controller.instance: "{{ netlab_aap }}"
+
+  tasks:
+    - name: Assert exactly one environment is targeted
+      ansible.builtin.include_tasks: tasks/assert_target_environment.yml
+
+    - name: Require confirmation
+      ansible.builtin.assert:
+        that:
+          - target_env is defined
+          - netlab_teardown_confirm | default(false) | bool
+        fail_msg: "Pass target_env and netlab_teardown_confirm=yes. Nothing has been removed."
+        quiet: true
+
+    - name: Remove it
+      block:
+        - name: Connect to Azure and to the Terraform state
+          ansible.builtin.include_tasks: tasks/azure_terraform_init.yml
+
+        - name: Read what is built
+          ansible.builtin.command:
+            argv: [terraform, output, -json]
+            chdir: "{{ azure_terraform_dir }}"
+          register: netlab_built
+          changed_when: false
+
+        - name: Name the execution node
+          ansible.builtin.set_fact:
+            netlab_node_host: "{{ ((netlab_built.stdout | from_json).node_fqdn | default({})).value | default('') }}"
+
+        # Best effort: a stopped VM cannot be asked, and must still be removed.
+        - name: Give back the Red Hat subscription
+          when: netlab_node_host | length > 0
+          ansible.builtin.command:
+            argv:
+              - ssh
+              - -o
+              - StrictHostKeyChecking=no
+              - -o
+              - UserKnownHostsFile=/dev/null
+              - -o
+              - ConnectTimeout=15
+              - "cloud-user@{{ netlab_node_host }}"
+              - sudo subscription-manager unregister
+          register: netlab_unregister
+          changed_when: netlab_unregister.rc == 0
+          failed_when: false
+
+        - name: Say if that did not work
+          when: netlab_node_host | length > 0 and netlab_unregister.rc != 0
+          ansible.builtin.debug:
+            msg: "Could not reach the execution node, so remove netlab-node by hand at https://console.redhat.com/insights/inventory."
+
+        - name: Remove the execution node from AAP
+          when: netlab_node_host | length > 0
+          ansible.controller.instance:
+            hostname: "{{ netlab_node_host }}"
+            node_state: deprovisioning
+          ignore_errors: true
+
+        - name: Destroy the Azure resources
+          ansible.builtin.command:
+            argv:
+              - terraform
+              - destroy
+              - -input=false
+              - -auto-approve
+              - -no-color
+              - "-var=azure_resource_group={{ azure_rg }}"
+              - "-var=environment={{ aap_env_name }}"
+              - "-var=demo_ssh_public_key={{ demo_ssh_public_key }}"
+              # Required, and not used by a destroy.
+              - -var=aap_cidr=127.0.0.1/32
+              - -var=laptop_cidr=127.0.0.1/32
+            chdir: "{{ azure_terraform_dir }}"
+          environment: "{{ azure_tf_env }}"
+          no_log: true
+          register: netlab_destroy
+          changed_when: "' 0 destroyed' not in (netlab_destroy.stdout | default(''))"
+          ignore_errors: true
+
+        - name: Show the Terraform error
+          when: netlab_destroy is failed
+          ansible.builtin.debug:
+            msg: "{{ netlab_destroy.stderr_lines | default(['no stderr']) }}"
+
+        - name: Check whether a stale state lock caused it
+          when: netlab_destroy is failed
+          ansible.builtin.include_tasks: tasks/terraform_lock_check.yml
+          vars:
+            tf_lock_result: "{{ netlab_destroy }}"
+            tf_lock_operation: destroy
+            tf_lock_module: netlab
+
+        - name: Stop if the destroy failed
+          when: netlab_destroy is failed
+          ansible.builtin.fail:
+            msg: "terraform destroy failed. AZURE RESOURCES MAY STILL BE RUNNING AND BILLED. Launch this again."
+
+      always:
+        - name: Remove the temporary kubeconfig
+          when: ocpvirt_kubeconfig.path is defined
+          ansible.builtin.file:
+            path: "{{ ocpvirt_kubeconfig.path }}"
+            state: absent
+          changed_when: false
+
+    - name: Remove the hosts from AAP
+      ansible.controller.host:
+        name: "{{ item }}"
+        inventory: "{{ netlab_inventory }}"
+        state: absent
+      loop: [netlab-node, netlab, rtr1, rtr2, rtr3, rtr4]

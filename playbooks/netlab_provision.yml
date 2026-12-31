@@ -1,0 +1,175 @@
+---
+# ===========================================================================
+# netlab_provision.yml — build the network lab's two Azure VMs and register
+# them, and the four routers, in AAP. Issue #1071.
+#
+#   netlab        runs the routers (configure_netlab.yml starts them)
+#   netlab-node   becomes an AAP execution node (netlab_join_node.yml)
+#
+# Runs from AAP only, because the firewall rules need AAP's own address.
+#
+#   laptop_address   the one IPv4 address, besides AAP, that may connect. Empty
+#                    keeps the address of the last run. A run with a new
+#                    address changes only the rules and rebuilds nothing.
+# ===========================================================================
+- name: Build the network lab on Azure
+  hosts: aap
+  gather_facts: false
+  vars_files: [vars/netlab.yml]
+  module_defaults:
+    ansible.controller.group: "{{ netlab_aap }}"
+    ansible.controller.host: "{{ netlab_aap }}"
+    ansible.controller.inventory: "{{ netlab_aap }}"
+
+  vars:
+    netlab_laptop: "{{ laptop_address | default('', true) | trim }}"
+
+  tasks:
+    - name: Assert exactly one environment is targeted
+      ansible.builtin.include_tasks: tasks/assert_target_environment.yml
+
+    - name: Check the laptop address
+      ansible.builtin.assert:
+        that: netlab_laptop == '' or netlab_laptop is match('^[0-9]{1,3}([.][0-9]{1,3}){3}$')
+        fail_msg: "laptop_address is one IPv4 address, such as the one https://checkip.amazonaws.com shows."
+        quiet: true
+
+    - name: Find the address AAP connects from
+      ansible.builtin.include_tasks: tasks/find_aap_address.yml
+      vars:
+        aap_address_override: netlab_aap_address
+
+    - name: Build it
+      block:
+        - name: Connect to Azure and to the Terraform state
+          ansible.builtin.include_tasks: tasks/azure_terraform_init.yml
+
+        - name: Read what is already built
+          ansible.builtin.command:
+            argv: [terraform, output, -json]
+            chdir: "{{ azure_terraform_dir }}"
+          register: netlab_before
+          changed_when: false
+
+        - name: Choose the laptop address, keeping the last one if none is given
+          vars:
+            _last: "{{ ((netlab_before.stdout | from_json).laptop_cidr | default({})).value | default('') }}"
+          ansible.builtin.set_fact:
+            netlab_laptop_cidr: "{{ netlab_laptop ~ '/32' if netlab_laptop else _last }}"
+
+        # The presenter always has access to the lab. An empty answer on a new
+        # build would lock them out and nothing would say so.
+        - name: Assert there is one
+          ansible.builtin.assert:
+            that: netlab_laptop_cidr | length > 0
+            fail_msg: "Pass laptop_address: the lab is new, so there is no earlier address to keep."
+            quiet: true
+
+        - name: Apply Terraform
+          ansible.builtin.command:
+            argv:
+              - terraform
+              - apply
+              - -input=false
+              - -auto-approve
+              - -no-color
+              - "-var=azure_resource_group={{ azure_rg }}"
+              - "-var=environment={{ aap_env_name }}"
+              - "-var=demo_ssh_public_key={{ demo_ssh_public_key }}"
+              - "-var=aap_cidr={{ my_address }}/32"
+              - "-var=laptop_cidr={{ netlab_laptop_cidr }}"
+            chdir: "{{ azure_terraform_dir }}"
+          environment: "{{ azure_tf_env }}"
+          no_log: true
+          register: netlab_apply
+          changed_when: "'0 added, 0 changed, 0 destroyed' not in (netlab_apply.stdout | default(''))"
+          ignore_errors: true
+
+        - name: Show the Terraform error
+          when: netlab_apply is failed
+          ansible.builtin.debug:
+            msg: "{{ netlab_apply.stderr_lines | default(['no stderr']) }}"
+
+        - name: Check whether a stale state lock caused it
+          when: netlab_apply is failed
+          ansible.builtin.include_tasks: tasks/terraform_lock_check.yml
+          vars:
+            tf_lock_result: "{{ netlab_apply }}"
+            tf_lock_operation: apply
+            tf_lock_module: netlab
+
+        - name: Stop if Terraform failed
+          when: netlab_apply is failed
+          ansible.builtin.fail:
+            msg: >-
+              terraform apply failed. Anything it created is in the state and
+              COSTS MONEY until it is removed: re-run this to finish it, or
+              launch "Network Lab Day 1 - Teardown".
+
+        - name: Read the outputs
+          ansible.builtin.command:
+            argv: [terraform, output, -json]
+            chdir: "{{ azure_terraform_dir }}"
+          register: netlab_after
+          changed_when: false
+
+      always:
+        - name: Remove the temporary kubeconfig
+          when: ocpvirt_kubeconfig.path is defined
+          ansible.builtin.file:
+            path: "{{ ocpvirt_kubeconfig.path }}"
+            state: absent
+          changed_when: false
+
+    - name: List the hosts
+      vars:
+        _tf: "{{ netlab_after.stdout | from_json }}"
+        _lab: "{{ _tf.lab_private_ip.value }}"
+      ansible.builtin.set_fact:
+        netlab_lab_fqdn: "{{ _tf.lab_fqdn.value }}"
+        # The lab server and routers are reached from the execution node, over
+        # the private network. Juniper's one port takes both the command line
+        # and NETCONF.
+        netlab_hosts:
+          - {name: netlab-node, vars: {ansible_host: "{{ _tf.node_fqdn.value }}", ansible_user: cloud-user}}
+          - {name: netlab, vars: {ansible_host: "{{ _lab }}", ansible_user: cloud-user}}
+          - {name: rtr1, vars: {ansible_host: "{{ _lab }}", ansible_port: 2322, ansible_network_os: ios}}
+          - {name: rtr2, vars: {ansible_host: "{{ _lab }}", ansible_port: 2323, ansible_network_os: eos}}
+          - {name: rtr3, vars: {ansible_host: "{{ _lab }}", ansible_port: 2424, ansible_network_os: junos}}
+          - {name: rtr4, vars: {ansible_host: "{{ _lab }}", ansible_port: 2325, ansible_network_os: eos}}
+
+    - name: Make sure the inventory exists
+      ansible.controller.inventory:
+        name: "{{ netlab_inventory }}"
+        organization: IT Service Automation
+
+    - name: Register the hosts
+      ansible.controller.host:
+        name: "{{ item.name }}"
+        inventory: "{{ netlab_inventory }}"
+        variables: "{{ item.vars | combine({'env_name': aap_env_name, 'lab_fqdn': netlab_lab_fqdn}) }}"
+      loop: "{{ netlab_hosts }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Put them in their groups
+      ansible.controller.group:
+        name: "{{ item.name }}"
+        inventory: "{{ netlab_inventory }}"
+        hosts: "{{ item.hosts }}"
+      loop:
+        - {name: netlab_node, hosts: [netlab-node]}
+        - {name: netlab, hosts: [netlab]}
+        - {name: network, hosts: [rtr1, rtr2, rtr3, rtr4]}
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Say how to reach it from the laptop
+      ansible.builtin.debug:
+        msg:
+          - "Lab server and routers: {{ netlab_lab_fqdn }}"
+          - "rtr1 Cisco:   ssh -p 2322 admin@{{ netlab_lab_fqdn }}"
+          - "rtr2 Arista:  ssh -p 2323 admin@{{ netlab_lab_fqdn }}"
+          - "rtr3 Juniper: ssh -p 2424 admin@{{ netlab_lab_fqdn }}"
+          - "rtr4 Arista:  ssh -p 2325 admin@{{ netlab_lab_fqdn }}"
+          - "Only AAP and the laptop address you gave may connect."

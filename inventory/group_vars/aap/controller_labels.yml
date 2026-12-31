@@ -154,3 +154,8 @@ controller_labels_all:
   # second pair.
   - name: self-service
     organization: "IT Service Automation"
+  # The network lab (#1071).
+  - name: network
+    organization: "IT Service Automation"
+  - name: azure
+    organization: "IT Service Automation"

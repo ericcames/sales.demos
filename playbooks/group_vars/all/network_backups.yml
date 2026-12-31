@@ -1,0 +1,6 @@
+---
+# Where configurations are saved (#984). Private, because they hold password
+# hashes. A fork points this at its own repository. Without a deploy key, nothing
+# is saved and everything else still works.
+network_backups_repo: git@github.com:ericcames/sales.demos-network-backups.git
+network_backups_github_key: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl

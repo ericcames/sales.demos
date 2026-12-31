@@ -1,0 +1,125 @@
+---
+# ===========================================================================
+# netlab_backup.yml — save every router's configuration to the private backup
+# repository, one commit per run that found a change. Issue #1071.
+#
+# CREDIT: the backup role is github.com/network-automation/toolkit (GPL-3.0),
+# downloaded at a pinned commit by tasks/netlab_toolkit.yml.
+#
+# The repository is laid out like the docs, by kind of device:
+#   routers/cisco/<env>-rtr1.txt     switches/arista/<env>-rtr2.txt
+#   firewalls/juniper/<env>-rtr3.txt
+# ===========================================================================
+- name: Back up the routers
+  hosts: network
+  gather_facts: false
+
+  vars:
+    netlab_folders: {ios: routers/cisco, eos: switches/arista, junos: firewalls/juniper}
+
+  tasks:
+    - name: Check that there is somewhere to save them
+      run_once: true
+      ansible.builtin.assert:
+        that: network_backups_deploy_key | default('') is search('PRIVATE KEY')
+        fail_msg: "Set network_backups_deploy_key in the vault, then re-run config.yml."
+        quiet: true
+
+    - name: Get the toolkit
+      ansible.builtin.include_tasks: tasks/netlab_toolkit.yml
+
+    - name: Read each router's configuration  # noqa: role-name[path]
+      ansible.builtin.include_role:
+        name: "{{ netlab_toolkit }}/roles/backup"
+
+    - name: Save them
+      run_once: true
+      delegate_to: localhost
+      vars:
+        ansible_connection: local
+        ansible_become: false
+        _git:
+          GIT_SSH_COMMAND: >-
+            ssh -i {{ netlab_tmp.path }}/key -o IdentitiesOnly=yes
+            -o UserKnownHostsFile={{ netlab_tmp.path }}/known_hosts
+      block:
+        - name: Make a private folder
+          ansible.builtin.tempfile:
+            state: directory
+            prefix: netlab-
+          register: netlab_tmp
+          changed_when: false
+
+        - name: Write the key and GitHub's own key
+          no_log: true
+          ansible.builtin.copy:
+            dest: "{{ netlab_tmp.path }}/{{ item.name }}"
+            content: "{{ item.content }}"
+            mode: "0600"
+          loop:
+            - {name: key, content: "{{ network_backups_deploy_key | trim ~ '\n' }}"}
+            - {name: known_hosts, content: "github.com {{ network_backups_github_key }}\n"}
+          changed_when: false
+
+        - name: Fetch the backups
+          ansible.builtin.command:
+            argv: [git, clone, --quiet, --depth, "50", "{{ network_backups_repo }}", "{{ netlab_tmp.path }}/saved"]
+          environment: "{{ _git }}"
+          register: _clone
+          until: _clone is succeeded
+          retries: 3
+          delay: 5
+          changed_when: false
+
+        - name: Make the folders
+          ansible.builtin.file:
+            path: "{{ netlab_tmp.path }}/saved/{{ item }}"
+            state: directory
+            mode: "0755"
+          loop: "{{ netlab_folders.values() | list }}"
+          changed_when: false
+
+        # These lines change every time without anybody changing the router:
+        # clocks, sizes and who last looked. Kept, every run would be a commit.
+        - name: Put each configuration in its folder
+          ansible.builtin.copy:
+            content: >-
+              {{ lookup('ansible.builtin.file', hostvars[item].config_output.backup_path)
+                 | regex_replace('(?m)^(! Last configuration change|! NVRAM config last updated|Current configuration :|! Startup-config last modified|## Last (commit|changed)).*\n', '')
+                 | trim }}{{ '\n' }}
+            dest: "{{ netlab_tmp.path }}/saved/{{ netlab_folders[hostvars[item].ansible_network_os] }}/{{ hostvars[item].env_name }}-{{ item }}.txt"
+            mode: "0644"
+          loop: "{{ ansible_play_hosts }}"
+          diff: false
+          changed_when: false
+
+        - name: Commit and push
+          ansible.builtin.shell:
+            cmd: |
+              set -e
+              git add {{ netlab_folders.values() | join(' ') }}
+              if git diff --cached --quiet; then echo unchanged; exit 0; fi
+              git diff --cached --stat
+              git -c user.name="Ansible Automation Platform" -c user.email="aap@sales-demos.invalid" \
+                commit --quiet -F - <<'MESSAGE'
+              Network lab: {{ (backup_reason | default('', true)) or 'backup on request' }}
+
+              Devices: {{ ansible_play_hosts | join(', ') }}
+              AAP job: {{ awx_job_id | default('none, run from a laptop') }}
+              MESSAGE
+              git push --quiet
+            chdir: "{{ netlab_tmp.path }}/saved"
+          environment: "{{ _git }}"
+          register: netlab_saved
+          changed_when: netlab_saved.stdout != 'unchanged'
+
+        - name: Say what happened
+          ansible.builtin.debug:
+            msg: "{{ ['Nothing has changed since the last backup.'] if netlab_saved.stdout == 'unchanged' else netlab_saved.stdout_lines }}"
+      always:
+        - name: Remove the private folder
+          when: netlab_tmp.path is defined
+          ansible.builtin.file:
+            path: "{{ netlab_tmp.path }}"
+            state: absent
+          changed_when: false

@@ -1,0 +1,223 @@
+---
+# ===========================================================================
+# netlab_join_node.yml — make the netlab-node VM an AAP execution node, and the
+# only member of the "Network Lab" instance group. Issue #1071.
+#
+# The steps are Red Hat's: AAP issues an install bundle for the node, holding
+# its certificate and settings, and the certified ansible.receptor collection
+# installs from it. AAP then connects OUT to the node on port 27199, so nothing
+# has to be opened in the cluster.
+#
+# THE COLLECTION COMES FROM THIS ENVIRONMENT'S OWN AUTOMATION HUB, in the version
+# the bundle names. It is not in our execution environment, and AAP's project
+# sync installs no collections here, so collections/requirements.yml would not
+# bring it. Rebuilding a 3 GB image for one small collection is not worth it.
+#
+# THE BUNDLE HOLDS A PRIVATE KEY. It lives in a temporary folder and is removed
+# whatever happens.
+# ===========================================================================
+- name: Join the execution node to AAP
+  hosts: netlab_node
+  become: true
+  gather_facts: false
+
+  vars:
+    netlab_api: "{{ lookup('ansible.builtin.env', 'CONTROLLER_HOST') | regex_replace('/+$', '') }}/api/controller/v2"
+    netlab_hub: "{{ lookup('ansible.builtin.env', 'CONTROLLER_HOST') | regex_replace('/+$', '') }}/api/galaxy/v3/plugin/ansible/content"
+    netlab_aap:
+      controller_host: "{{ lookup('ansible.builtin.env', 'CONTROLLER_HOST') }}"
+      controller_username: "{{ lookup('ansible.builtin.env', 'CONTROLLER_USERNAME') }}"
+      controller_password: "{{ lookup('ansible.builtin.env', 'CONTROLLER_PASSWORD') }}"
+      validate_certs: false
+      request_timeout: 30
+    linux_register_insights: false
+    rhc_repositories:
+      - {name: ansible-automation-platform-2.7-for-rhel-9-x86_64-rpms, state: enabled}
+
+  module_defaults:
+    ansible.controller.instance: "{{ netlab_aap }}"
+    ansible.controller.instance_group: "{{ netlab_aap }}"
+    ansible.builtin.uri:
+      url_username: "{{ lookup('ansible.builtin.env', 'CONTROLLER_USERNAME') }}"
+      url_password: "{{ lookup('ansible.builtin.env', 'CONTROLLER_PASSWORD') }}"
+      force_basic_auth: true
+      validate_certs: false
+
+  tasks:
+    - name: Wait for the VM
+      ansible.builtin.wait_for_connection:
+        timeout: 300
+
+    - name: Gather its facts
+      ansible.builtin.setup:
+
+    - name: Ask AAP about this node
+      delegate_to: localhost
+      become: false
+      ansible.builtin.uri:
+        url: "{{ netlab_api }}/instances/?hostname={{ ansible_host }}"
+      register: netlab_known
+
+    - name: Install the node
+      when: >-
+        netlab_known.json.count == 0
+        or netlab_known.json.results[0].node_state != 'ready'
+        or netlab_known.json.results[0].capacity | int == 0
+      block:
+        # Azure's image gets RHEL's packages from Azure, and has Red Hat's own
+        # repositories switched off. AAP's packages come only from Red Hat.
+        - name: Let Red Hat's repositories be used
+          ansible.builtin.command: subscription-manager config --rhsm.manage_repos=1
+          changed_when: false
+
+        - name: Register with Red Hat
+          ansible.builtin.include_role:
+            name: linux_register
+
+        - name: Give /var room for the execution environment
+          ansible.builtin.include_tasks: tasks/netlab_grow_var.yml
+          vars:
+            netlab_var_gb: 30
+
+        # /home is 1 GB on this image, and the execution environment is stored
+        # in the user's home.
+        - name: Create the user that runs the jobs
+          ansible.builtin.user:
+            name: awx
+            shell: /bin/bash
+            home: /var/lib/awx
+
+        - name: Add the node to AAP
+          delegate_to: localhost
+          become: false
+          ansible.controller.instance:
+            hostname: "{{ ansible_host }}"
+            node_type: execution
+            node_state: installed
+            listener_port: 27199
+            peers_from_control_nodes: true
+            enabled: true
+
+        - name: Look up its number
+          delegate_to: localhost
+          become: false
+          ansible.builtin.uri:
+            url: "{{ netlab_api }}/instances/?hostname={{ ansible_host }}"
+          register: netlab_added
+
+        - name: Make a private folder
+          delegate_to: localhost
+          become: false
+          ansible.builtin.tempfile:
+            state: directory
+            prefix: bundle-
+          register: netlab_bundle
+          changed_when: false
+
+        - name: Download the install bundle
+          delegate_to: localhost
+          become: false
+          ansible.builtin.uri:
+            url: "{{ netlab_api }}/instances/{{ netlab_added.json.results[0].id }}/install_bundle/"
+            dest: "{{ netlab_bundle.path }}/bundle.tar.gz"
+            mode: "0600"
+          changed_when: false
+
+        - name: Unpack it
+          delegate_to: localhost
+          become: false
+          ansible.builtin.unarchive:
+            src: "{{ netlab_bundle.path }}/bundle.tar.gz"
+            dest: "{{ netlab_bundle.path }}"
+            remote_src: true
+            extra_opts: [--strip-components=1]
+          changed_when: false
+
+        - name: Read the settings AAP chose
+          ansible.builtin.include_vars:
+            file: "{{ netlab_bundle.path }}/group_vars/all.yml"
+
+        - name: Download the collection the bundle asks for
+          delegate_to: localhost
+          become: false
+          vars:
+            _wanted: "{{ (lookup('ansible.builtin.file', netlab_bundle.path ~ '/requirements.yml') | from_yaml).collections[0] }}"
+          ansible.builtin.uri:
+            url: "{{ netlab_hub }}/rh-certified/collections/artifacts/{{ _wanted.name | replace('.', '-') }}-{{ _wanted.version }}.tar.gz"
+            dest: "{{ netlab_bundle.path }}/collection.tar.gz"
+          register: netlab_collection
+          until: netlab_collection is succeeded
+          retries: 3
+          delay: 5
+          changed_when: false
+
+        - name: Make a folder for it
+          delegate_to: localhost
+          become: false
+          ansible.builtin.file:
+            path: "{{ netlab_bundle.path }}/collection"
+            state: directory
+            mode: "0700"
+          changed_when: false
+
+        - name: Unpack the collection
+          delegate_to: localhost
+          become: false
+          ansible.builtin.unarchive:
+            src: "{{ netlab_bundle.path }}/collection.tar.gz"
+            dest: "{{ netlab_bundle.path }}/collection"
+            remote_src: true
+          changed_when: false
+
+        - name: Install podman  # noqa: role-name[path]
+          ansible.builtin.include_role:
+            name: "{{ netlab_bundle.path }}/collection/roles/podman"
+
+        # The bundle names its files relative to itself, so they are given
+        # again in full. The certificate is replaced on a repeat, because every
+        # bundle holds a new one.
+        - name: Install receptor  # noqa: role-name[path] var-naming[no-role-prefix]
+          ansible.builtin.include_role:
+            name: "{{ netlab_bundle.path }}/collection/roles/setup"
+          vars:
+            routable_hostname: "{{ ansible_host }}"
+            receptor_replace_tls: true
+            custom_worksign_public_keyfile: "{{ netlab_bundle.path }}/receptor/work_public_key.pem"
+            custom_tls_certfile: "{{ netlab_bundle.path }}/receptor/tls/receptor.crt"
+            custom_tls_keyfile: "{{ netlab_bundle.path }}/receptor/tls/receptor.key"
+            custom_ca_certfile: "{{ netlab_bundle.path }}/receptor/tls/ca/mesh-CA.crt"
+
+        - name: Apply a changed certificate now
+          ansible.builtin.meta: flush_handlers
+
+      always:
+        - name: Remove the install bundle
+          when: netlab_bundle.path is defined
+          delegate_to: localhost
+          become: false
+          ansible.builtin.file:
+            path: "{{ netlab_bundle.path }}"
+            state: absent
+          changed_when: false
+
+    # So the first job does not wait for 3.6 GB, and a wrong image name fails
+    # here with a clear message.
+    - name: Download the execution environment
+      ansible.builtin.command: runuser -l awx -c 'podman pull -q {{ netlab_ee_image }}'
+      register: netlab_pull
+      until: netlab_pull is succeeded
+      retries: 2
+      delay: 10
+      changed_when: false
+
+    - name: Make it the only member of the instance group
+      delegate_to: localhost
+      become: false
+      ansible.controller.instance_group:
+        name: "{{ netlab_instance_group }}"
+        instances: ["{{ ansible_host }}"]
+
+    - name: Wait until AAP can use it
+      ansible.builtin.include_tasks: tasks/netlab_node_ready.yml
+      vars:
+        netlab_node_host: "{{ ansible_host }}"

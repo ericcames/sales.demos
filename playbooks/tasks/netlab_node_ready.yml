@@ -1,0 +1,16 @@
+---
+# netlab_node_ready.yml — wait until AAP reports the execution node ready, with
+# capacity to run jobs (#1071). Needs netlab_node_host and netlab_api, and the
+# caller's module_defaults for ansible.builtin.uri.
+- name: Wait for AAP to report the execution node ready
+  delegate_to: localhost
+  become: false
+  ansible.builtin.uri:
+    url: "{{ netlab_api }}/instances/?hostname={{ netlab_node_host }}"
+  register: netlab_node_state
+  until:
+    - netlab_node_state.json.count | default(0) == 1
+    - netlab_node_state.json.results[0].node_state == 'ready'
+    - netlab_node_state.json.results[0].capacity | int > 0
+  retries: 60
+  delay: 10

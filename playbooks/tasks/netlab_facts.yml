@@ -1,0 +1,19 @@
+---
+# netlab_facts.yml — ask a router for its model, version and serial number
+# (#1071). One module per vendor, and the same answers from each.
+- name: Ask the Cisco router
+  when: ansible_network_os == 'ios'
+  cisco.ios.ios_facts:
+    gather_subset: [min]
+
+- name: Ask the Arista router
+  when: ansible_network_os == 'eos'
+  arista.eos.eos_facts:
+    gather_subset: [min]
+
+- name: Ask the Juniper router
+  when: ansible_network_os == 'junos'
+  vars:
+    ansible_connection: netconf
+  junipernetworks.junos.junos_facts:
+    gather_subset: [min]

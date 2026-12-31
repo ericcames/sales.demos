@@ -1,0 +1,22 @@
+---
+# ============================================================================
+# The network lab's upstream sources, each pinned to a commit (#1071).
+# None of them is copied into this repo; the jobs download them.
+# ============================================================================
+
+# Topology and router configurations. By Red Hat's automation team.
+netlab_topology_repo: https://gitlab.com/redhatautomation/containerlab_azure.git
+netlab_topology_commit: b64bcc061eddd4755762038a9367926ef7bc424d
+
+# Facts, backup and report roles. GPL-3.0, by the network-automation project.
+netlab_toolkit_repo: https://github.com/network-automation/toolkit.git
+netlab_toolkit_commit: 5405de1f35ff169572a7133fa1d6a404bd60c8d9
+
+# The execution environment for every job that talks to the lab. 3.6 GB
+# unpacked, so it runs on the lab's own execution node and NEVER in the
+# cluster: it filled the sandbox node's disk twice (#1071).
+netlab_ee_image: quay.io/acme_corp/network-ee@sha256:ae8c0464829af1b26fd6ae3e5fb2f748ef9d91d585af3ad505567404ba88e19f
+
+# AAP objects the playbooks and the config-as-code both name.
+netlab_inventory: Network Lab
+netlab_instance_group: Network Lab
