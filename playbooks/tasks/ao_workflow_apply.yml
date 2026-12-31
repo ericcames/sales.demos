@@ -91,8 +91,10 @@
             | unique
           }}
 
-    # An AAP username becomes a federated AO user on its first SSO login, named
-    # <username>-<hash> (measured: admin → admin-380b8050b735910e). Nobody may
+    # An AAP username becomes a federated AO user on its first SSO login. It keeps
+    # its name (eames), or gets a hash when a local AO user already has that name
+    # (admin → admin-380b8050b735910e, #1093). ao_sso_users holds federated users
+    # only, so the local AO admin never matches. Nobody may
     # have logged in yet on a fresh environment, so an empty match is a warning,
     # not a failure: the approval then accepts any authorized user.
     - name: "Resolve SSO approvers — {{ ao_wf.name }}"
@@ -101,7 +103,7 @@
           {{
             ao_sso_users
             | selectattr('username', 'match',
-                '^(' ~ (ao_wf_approvers_sso | map('regex_escape') | join('|')) ~ ')-[0-9a-f]+$')
+                '^(' ~ (ao_wf_approvers_sso | map('regex_escape') | join('|')) ~ ')(-[0-9a-f]{16})?$')
             | map(attribute='username') | list
             if ao_wf_approvers_sso | length > 0 else []
           }}
