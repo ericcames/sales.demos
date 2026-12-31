@@ -8,7 +8,7 @@
 # WHY THIS IS NOT AN EXPORT. AO exports a workflow as JSON, but that JSON
 # embeds values that only exist in the environment it came from: the AO
 # integration and credential UUIDs, AAP's numeric job template IDs, and the
-# approver's federated username (admin-<hash>). Imported into a fresh RHDP
+# approver's federated username (eames, or admin-<hash>). Imported into a fresh RHDP
 # environment every one of them is wrong. So this file names things instead,
 # and the playbook resolves each name to this environment's ID at load time:
 #
