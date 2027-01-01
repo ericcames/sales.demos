@@ -34,7 +34,7 @@ controller_execution_environments_all:
       sales.demos EE v1.7.0 (base ee-supported-rhel9, AAP 2.7) — Terraform 1.15.8 · Helm 3.21.4
       Collections: cloud.terraform · kubernetes.core · redhat.openshift_virtualization · infra.aap_configuration · community.postgresql
       · f5networks.f5_modules · paloaltonetworks.panos · redhat.rhel_idm · microsoft.ad
-      · redhat.satellite · redhat.satellite_operations{%- endraw -%}
+      · redhat.satellite · redhat.satellite_operations · infoblox.nios_modules{%- endraw -%}
     organization: "IT Service Automation"
     # PULLED FROM THIS ENVIRONMENT'S OWN PRIVATE AUTOMATION HUB (#35), not from
     # quay.io directly. quay remains the published artifact and the source of
@@ -58,7 +58,7 @@ controller_execution_environments_all:
     #
     # Upstream audit trail — if the digest under the quay tag ever differs from
     # this, someone re-pushed:
-    #   DIGEST_V170
+    #   sha256:255fcb87c77f2628d38406143ae88007fd3010a3eb51f7ef8ebf5848cb1c3cc8
     #   skopeo inspect --no-creds docker://quay.io/zigfreed/sales-demos-ee:v1.7.0
     # and for the previous ones:
     #   sha256:ac50b40b6b58e13b2e8c8d06f36477623d680d3295528b30a721a014121f9822
@@ -73,7 +73,8 @@ controller_execution_environments_all:
     #   skopeo inspect --no-creds docker://quay.io/zigfreed/sales-demos-ee:v1.1.0
     #
     # v1.7.0 SINCE #1046: adds redhat.satellite 6.0.0 and
-    # redhat.satellite_operations 4.0.0 for the Satellite demo. Same base,
+    # redhat.satellite_operations 4.0.0 for the Satellite demo, and
+    # infoblox.nios_modules 1.10.0 for the Infoblox demo (#1058). Same base,
     # terraform and helm.
     #
     # v1.6.0 (#993) added redhat.rhel_idm 1.18.0, which configure_idm_server.yml

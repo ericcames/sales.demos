@@ -48,7 +48,7 @@ hub_ee_repositories_all:
     # immutable (see utilities/build-ee.sh — never re-push a tag).
     include_tags:
       # ALL EIGHT, and that is the additive rule (#122). v1.7.0 adds the two
-      # Satellite collections (#1046) and v1.6.0 stays as its rollback; v1.6.0 adds
+      # Satellite collections (#1046) and the Infoblox one (#1058) and v1.6.0 stays as its rollback; v1.6.0 adds
       # redhat.rhel_idm and microsoft.ad (#993) and v1.5.0 stays as its rollback;
       # v1.5.0 adds
       # paloaltonetworks.panos (#978) and v1.4.0 stays as its rollback; v1.4.0 adds

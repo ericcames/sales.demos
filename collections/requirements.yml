@@ -136,3 +136,9 @@ collections:
     version: "6.0.0"
   - name: redhat.satellite_operations
     version: "4.0.0"
+
+  # Infoblox NIOS (#1058): DNS and IP address management. The build installs
+  # infoblox-client from the collection's own requirements.txt. Added with
+  # Satellite so the EE is rebuilt once for both.
+  - name: infoblox.nios_modules
+    version: "1.10.0"
