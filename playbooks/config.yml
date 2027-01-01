@@ -65,6 +65,20 @@
       ansible.builtin.debug:
         msg: "Applying configuration to {{ aap_env_name }} ({{ aap_hostname }})."
 
+    # -------------------------------------------------------------------
+    # AAP's own subscription (#1103). Reported on every run. Replaced only when
+    # the SE chose a source in local.yml AND it has ended or is about to, so a
+    # healthy subscription from the provider is left alone.
+    # -------------------------------------------------------------------
+    - name: Check the AAP subscription
+      ansible.builtin.include_tasks: tasks/check_subscription.yml
+
+    - name: Replace the AAP subscription
+      ansible.builtin.include_tasks: tasks/attach_subscription.yml
+      when:
+        - aap_subscription.seconds_left | int < aap_subscription_replace_days | int * 86400
+        - (aap_subscription_sku ~ aap_subscription_manifest_file) | length > 0
+
     # The F5 survey offers this as the address allowed to open the BIG-IP admin
     # page (#956). A failed lookup leaves the question empty.
     - name: Look up this laptop's public address
@@ -428,6 +442,11 @@
           - "Sign-in banner and environment-badged logo set on the gateway."
           - "OpenShift Console application link set on the gateway."
           - "Automation Analytics settings applied."
+          - >-
+            {{ 'AAP subscription: ' ~ (aap_subscription.summary if aap_subscription.problems | length == 0
+               else 'NEEDS ATTENTION. ' ~ aap_subscription.problems | join(' ')
+                    ~ ('' if (aap_subscription_sku ~ aap_subscription_manifest_file) | length > 0
+                       else ' To use your own, see group_vars/aap/subscription.yml.')) }}
           - "The sign-in logo shows on the LOGIN page only — log out to see it."
           - >-
             {{ ('Hub sync: SKIPPED — ' ~ hub_token_problem)
