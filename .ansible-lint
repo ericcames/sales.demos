@@ -172,6 +172,7 @@ mock_modules:
   - ansible.windows.win_powershell
   - ansible.windows.win_reboot
   - ansible.windows.win_regedit
+  - ansible.windows.win_stat
   - ansible.windows.win_template
   - ansible.windows.win_updates
   - ansible.windows.win_uri

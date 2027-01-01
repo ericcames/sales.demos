@@ -158,8 +158,30 @@
     var: ansible_facts
   when: demo_facts_show_full | bool
 
+# A server that has been built but not configured has no web server, so there is
+# nowhere to put the web copy (#1109). The facts are gathered and cached either way.
+- name: Look for the web folder (Linux)
+  ansible.builtin.stat:
+    path: "{{ demo_facts_docroot }}"
+  register: demo_facts_docroot_linux
+  when: not demo_facts_is_windows | bool
+
+- name: Look for the web folder (Windows)
+  ansible.windows.win_stat:
+    path: "{{ demo_facts_docroot }}"
+  register: demo_facts_docroot_windows
+  when: demo_facts_is_windows | bool
+
+- name: Note whether there is a web server to publish to
+  ansible.builtin.set_fact:
+    demo_facts_has_docroot: >-
+      {{ (demo_facts_docroot_windows if demo_facts_is_windows | bool
+          else demo_facts_docroot_linux).stat.exists | bool }}
+
 - name: Publish the fact report to the guest
-  when: demo_facts_publish | bool
+  when:
+    - demo_facts_publish | bool
+    - demo_facts_has_docroot | bool
   block:
     - name: Render the fact report on the guest (Linux)
       # BECOME ON THE TASK, NOT THE PLAY. check_linux_vm.yml is deliberately
@@ -204,7 +226,9 @@
         this job template sets use_fact_cache. Infrastructure -> Hosts ->
         {{ inventory_hostname }} -> Facts.
       - >-
-        {{ ('Fact report: ' ~ web_url ~ '/facts.html')
+        {{ 'Fact report: not published, because this server has no web server yet.'
+           if not demo_facts_has_docroot | bool
+           else ('Fact report: ' ~ web_url ~ '/facts.html')
            if (web_url | default('', true) | length > 0)
            else 'Fact report: written to ' ~ demo_facts_docroot ~ ', no web_url host var to link.' }}
 
