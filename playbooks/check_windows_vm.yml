@@ -107,6 +107,15 @@
           Run the `Windows Day 1 - 3 Configure` job template, or
           `Windows Day 1 - Repair`, against this host.
         quiet: true
+      # As for the Route below: a fact gather must not fail on this (#1109).
+      when: check_vm_assert_serving | default(true) | bool
+
+    - name: Say that IIS is not serving
+      ansible.builtin.debug:
+        msg: >-
+          IIS is not serving on {{ inventory_hostname }}, so the web page was not
+          checked. Carrying on to gather the facts.
+      when: check_windows_iis.status_code | default(0) | int != 200
 
     # --- Claim 2: the Route reaches it -------------------------------------
     - name: Ask the Route whether the demo page is reachable
@@ -142,7 +151,9 @@
       register: check_windows_route
       failed_when: false
       changed_when: false
-      when: web_url | default('', true) | length > 0
+      when:
+        - web_url | default('', true) | length > 0
+        - check_windows_iis.status_code | default(0) | int == 200
 
     - name: Report and judge the Route
       # THREE OUTCOMES, KEPT APART ON PURPOSE.
@@ -173,7 +184,9 @@
               )
             )
           }}
-      when: web_url | default('', true) | length > 0
+      when:
+        - web_url | default('', true) | length > 0
+        - check_windows_iis.status_code | default(0) | int == 200
 
     - name: Fail when the Route is up but serving 503
       # check_vm_assert_serving EXISTS FOR THE DAY 2 FACT GATHER (#647). On the
