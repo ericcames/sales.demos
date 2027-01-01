@@ -1,0 +1,22 @@
+---
+# Shared first step. Resets the result, so a second call in the same play does
+# not read the first one's.
+- name: Assert that the demo named itself
+  ansible.builtin.assert:
+    that: servicenow_incident_marker | default('', true) | length > 0
+    fail_msg: "Set servicenow_incident_marker. It is how this role knows which incidents it may change."
+    quiet: true
+
+- name: Start with no result
+  ansible.builtin.set_fact:
+    servicenow_incident_result:
+      ok: false
+      number: "{{ servicenow_incident_number | default('', true) }}"
+      message: "ServiceNow skipped: it is not connected."
+
+- name: Stop if this demo needs ServiceNow
+  ansible.builtin.fail:
+    msg: "ServiceNow is not connected, and this job needs it. Attach the Sales Demos - ServiceNow credential."
+  when:
+    - servicenow_incident_required | bool
+    - not servicenow_incident_connected | bool

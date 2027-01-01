@@ -3,7 +3,7 @@
 # group_vars/aap/controller_inventories.yml — the two inventories (#4)
 # ============================================================================
 #   Sales Demo VMs             everything: the control hosts AND the demo VMs
-#   Sales Demo VMs - Control   EMPTY, and exists only for teardown
+#   Sales Demo VMs - Control   the control hosts and NO VMs; only for teardown
 #
 # `Sales Demo VMs` holds two populations with different lifecycles, and that is
 # deliberate. `sandbox-local` / `demo-local` arrive from an inventory source
@@ -17,8 +17,8 @@
 # the inventory a running job is using, so a teardown job cannot delete hosts
 # from the inventory it is itself running against — it would be deleting its own
 # inventory out from under itself. dc1.azure hit this as AB#73. Teardown (#6)
-# will run against this empty inventory so it is free to remove hosts from
-# `Sales Demo VMs`. Nothing else should use it.
+# runs against this inventory, which never holds a VM, so it is free to remove
+# hosts from `Sales Demo VMs`. Nothing else should use it.
 #
 # `_all` on both: the inventories exist in every environment. Which environment
 # a job acts on is decided by the job template's limit, not by having separate
@@ -57,4 +57,10 @@ controller_inventories_all:
   # ---------------------------------------------------------------------
   - name: "Sales Demo VMs - Control"
     description: "Control hosts only. Teardown runs here so it can delete VM hosts from Sales Demo VMs without AAP's running-job lock."
+    organization: "IT Service Automation"
+
+  # Its own inventory, because the lab's hosts are reached from the lab's own
+  # execution node and no job for the demo VMs should ever include them.
+  - name: "Network Lab"
+    description: "The network lab's routers and servers on Azure (#1071). Filled by Network Lab Day 1 - 1 Provision."
     organization: "IT Service Automation"

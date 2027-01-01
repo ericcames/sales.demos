@@ -1,0 +1,29 @@
+---
+# servicenow_incident — open, resolve or add a note to a ServiceNow incident.
+# Issue #1101. Call it with tasks_from: open, resolve or note.
+#
+# The caller must set:
+#   servicenow_incident_marker       which demo this is, e.g. sales-demos-netlab
+#   servicenow_incident_summary      open: the one-line title
+#   servicenow_incident_description  open: the full text
+#   servicenow_incident_number       resolve, note: the incident to change
+#   servicenow_incident_notes        resolve, note: what to say
+#
+# It leaves servicenow_incident_result: ok (did it work), number, and message
+# (one sentence that says what happened).
+#
+# Credential: Sales Demos - ServiceNow (SN_HOST, SN_USERNAME, SN_PASSWORD).
+
+# false: with no login, or no answer, say so and carry on.
+# true: fail the job. For a demo where the ticket is the point.
+servicenow_incident_required: false
+
+servicenow_incident_caller: service.ansible
+servicenow_incident_group: "Ansible West Tigers"
+servicenow_incident_category: inquiry
+servicenow_incident_impact: low
+servicenow_incident_urgency: low
+servicenow_incident_close_code: "Solved (Permanently)"
+
+# Seconds to wait for each call to ServiceNow.
+servicenow_incident_timeout: 60

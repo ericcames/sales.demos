@@ -1,0 +1,104 @@
+---
+# ===========================================================================
+# netlab_standards.yml — compare each device's time servers with the standard,
+# and print the exact commands that would put it right. Issue #1081.
+#
+# IT CHANGES NOTHING unless netlab_fix is true. The check and the fix are the
+# same task, so the fix sends exactly the commands the check showed.
+#
+# Drift is not a failure: the job stays green and publishes drift_count, and
+# whoever started it decides what happens next. The exception is
+# netlab_on_drift=fail, which proves a fix worked (#1083). A device that cannot be read IS
+# a failure, so "no drift" always means it was looked at.
+#
+# rtr1 (Cisco), rtr2 and rtr4 (Arista). rtr3 (Juniper) is not covered yet.
+#
+# Idea credit: Mark Lowcher's github.com/mlowcher61/network_drift.
+# ===========================================================================
+- name: Compare the devices with the standard
+  hosts: network
+  gather_facts: false
+  any_errors_fatal: true
+  vars:
+    netlab_fix: false
+    netlab_on_drift: report
+    netlab_covered: "{{ ansible_play_hosts | select('in', netlab_standard_hosts) | list }}"
+
+  tasks:
+    - name: Say which devices are not covered yet
+      ansible.builtin.debug:
+        msg: "{{ inventory_hostname }} has no time server standard yet, so it is not checked."
+      when: inventory_hostname not in netlab_standard_hosts
+
+    - name: Compare the Cisco time servers with the standard
+      cisco.ios.ios_ntp_global:
+        config: "{{ netlab_standard_ntp.ios }}"
+        state: overridden
+      check_mode: "{{ not (netlab_fix | bool) }}"
+      register: netlab_ios
+      # A check changes nothing, so it must not count as a change in the recap.
+      changed_when: netlab_fix | bool and netlab_ios.commands | length > 0
+      when:
+        - inventory_hostname in netlab_standard_hosts
+        - ansible_network_os == 'ios'
+
+    - name: Compare the Arista time servers with the standard
+      arista.eos.eos_ntp_global:
+        config: "{{ netlab_standard_ntp.eos }}"
+        state: overridden
+      check_mode: "{{ not (netlab_fix | bool) }}"
+      register: netlab_eos
+      changed_when: netlab_fix | bool and netlab_eos.commands | length > 0
+      when:
+        - inventory_hostname in netlab_standard_hosts
+        - ansible_network_os == 'eos'
+
+    - name: Keep the commands
+      ansible.builtin.set_fact:
+        netlab_commands: "{{ (netlab_ios if ansible_network_os == 'ios' else netlab_eos).commands }}"
+      when: inventory_hostname in netlab_standard_hosts
+
+    - name: Show each device
+      ansible.builtin.debug:
+        msg: >-
+          {{ [inventory_hostname ~ ': matches the standard'] if netlab_commands | length == 0
+             else [inventory_hostname ~ (': changed with' if netlab_fix | bool else ': would be fixed with')]
+                  + netlab_commands }}
+      when: inventory_hostname in netlab_standard_hosts
+
+    # drift_count is a number because an AO condition cannot read a boolean.
+    - name: Publish the result
+      run_once: true
+      vars:
+        _rows: >-
+          {%- set ns = namespace(rows=[]) -%}
+          {%- for h in netlab_covered if hostvars[h].netlab_commands | length > 0 -%}
+          {%- set ns.rows = ns.rows + [{'device': h, 'commands': hostvars[h].netlab_commands}] -%}
+          {%- endfor -%}
+          {{ ns.rows }}
+      ansible.builtin.set_stats:
+        data:
+          # One template for the whole value, so the count stays a number.
+          netlab_standards: >-
+            {{ {'checked': netlab_covered | join(', '),
+                'drift_count': _rows | length,
+                'devices': _rows | map(attribute='device') | join(', '),
+                'commands': _rows | map(attribute='commands') | flatten | join('; ')} }}
+        per_host: false
+
+    - name: Say how it went
+      run_once: true
+      vars:
+        _count: "{{ netlab_covered | map('extract', hostvars, 'netlab_commands') | select | list | length }}"
+      ansible.builtin.debug:
+        msg: >-
+          Checked {{ netlab_covered | length }}, {{ _count }}
+          {{ 'fixed' if netlab_fix | bool else 'with drift. Nothing was changed' }}.
+
+    - name: Stop if a device still differs
+      run_once: true
+      ansible.builtin.assert:
+        that: netlab_covered | map('extract', hostvars, 'netlab_commands') | select | list | length == 0
+        fail_msg: "A device still differs from the standard."
+        success_msg: "Every device checked matches the standard."
+      when: netlab_on_drift == 'fail'

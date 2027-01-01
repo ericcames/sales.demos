@@ -8,7 +8,7 @@
 # WHY THIS IS NOT AN EXPORT. AO exports a workflow as JSON, but that JSON
 # embeds values that only exist in the environment it came from: the AO
 # integration and credential UUIDs, AAP's numeric job template IDs, and the
-# approver's federated username (admin-<hash>). Imported into a fresh RHDP
+# approver's federated username (eames, or admin-<hash>). Imported into a fresh RHDP
 # environment every one of them is wrong. So this file names things instead,
 # and the playbook resolves each name to this environment's ID at load time:
 #
@@ -63,6 +63,12 @@
 # them with -e ao_llm_integration=... / -e ao_llm_credential=...
 ao_llm_integration: "LiteMaaS"
 ao_llm_credential: "LiteMaaS API Key"
+
+# Who may approve, as AAP usernames (#1093). A name counts only after that person has
+# signed in to AO through AAP once; load the workflows again after that.
+ao_approvers:
+  - "{{ aap_username }}"
+  - eames
 
 ao_workflows:
   # "(as code)" IS LOAD-BEARING. The loader matches workflows by name, and the
@@ -121,8 +127,7 @@ ao_workflows:
         # federated AO user each became on first SSO login. If none has logged
         # in through SSO yet, the approval falls back to any authorized user
         # and the loader says so.
-        approvers_sso:
-          - "{{ aap_username }}"
+        approvers_sso: "{{ ao_approvers }}"
         fallback_decision: reject
 
       - id: activity_fix
@@ -273,8 +278,7 @@ ao_workflows:
           AI drift analysis: ${activity_decide.result.content.reason}
           Proposed fix: ${activity_decide.result.content.template}.
           Approve remediation?
-        approvers_sso:
-          - "{{ aap_username }}"
+        approvers_sso: "{{ ao_approvers }}"
         fallback_decision: reject
 
       - id: activity_remediate
@@ -305,3 +309,138 @@ ao_workflows:
       - {from: logic_drift_check, from_port: "true", to: activity_approval}
       - {from: activity_approval, from_port: approved, to: activity_remediate}
       - {from: activity_remediate, to: activity_verify}
+
+  # =====================================================================
+  # NETWORK LAB: FIX DRIFT (#1083) — the end of "Your first network change
+  # with Ansible". check -> drift? -> open incident -> approve -> fix ->
+  # prove -> close incident -> back up.
+  #
+  # No drift ends the run before anyone is asked. A rejection changes
+  # nothing on the device and leaves the ServiceNow incident open, with a note
+  # (#1096). Prove FAILS if the device still
+  # differs, so the incident is closed only on proof. The backup at the end
+  # makes the approved fix a commit in git.
+  # =====================================================================
+  - name: "Network Lab Day 2 - Fix Drift (as code)"
+    description: >-
+      Compare a network device's time servers with the standard. If they differ,
+      show the exact commands, wait for an approval, fix, prove it, and back up
+      the configuration.
+    project: "default"
+    publish: false
+    triggers:
+      - id: activity_trigger
+        name: "Network drift"
+        type: manual_trigger
+        position: {x: -1600, y: -140}
+        # rtr1, rtr2 or rtr4. Run in AO uses the default.
+        parameters:
+          input_schema:
+            type: object
+            properties:
+              target_host:
+                type: string
+                default: rtr1
+    nodes:
+      - id: activity_check
+        name: check
+        type: aap_job_template
+        position: {x: -1300, y: -140}
+        job_template: "Network Lab Day 2 - Check Standards"
+        organization: "IT Service Automation"
+        credential: "AAP Admin"
+        integration: "Ansible Automation Platform"
+        limit: "${trigger.target_host}"
+
+      - id: logic_drift_check
+        name: drift_check
+        type: condition
+        position: {x: -1000, y: -140}
+        condition: "${activity_check.artifacts.netlab_standards.drift_count} > 0"
+
+      - id: activity_open
+        name: open_incident
+        type: aap_job_template
+        position: {x: -700, y: -140}
+        job_template: "Network Lab Day 2 - Open Incident"
+        organization: "IT Service Automation"
+        credential: "AAP Admin"
+        integration: "Ansible Automation Platform"
+        extra_vars:
+          incident_device: "${activity_check.artifacts.netlab_standards.devices}"
+          incident_commands: "${activity_check.artifacts.netlab_standards.commands}"
+
+      - id: activity_approval
+        name: network_approval
+        type: approval
+        position: {x: -400, y: -140}
+        prompt: >-
+          Network lead: ${activity_check.artifacts.netlab_standards.devices} differs from the
+          time server standard. Approve sending these commands to it?
+          ${activity_check.artifacts.netlab_standards.commands}
+          (${activity_open.artifacts.netlab_incident.label})
+        approvers_sso: "{{ ao_approvers }}"
+        fallback_decision: reject
+
+      - id: activity_fix
+        name: fix
+        type: aap_job_template
+        position: {x: -100, y: -140}
+        job_template: "Network Lab Day 2 - Fix Standards"
+        organization: "IT Service Automation"
+        credential: "AAP Admin"
+        integration: "Ansible Automation Platform"
+        limit: "${trigger.target_host}"
+
+      - id: activity_prove
+        name: prove
+        type: aap_job_template
+        position: {x: 200, y: -140}
+        job_template: "Network Lab Day 2 - Prove Standards"
+        organization: "IT Service Automation"
+        credential: "AAP Admin"
+        integration: "Ansible Automation Platform"
+        limit: "${trigger.target_host}"
+
+      - id: activity_close
+        name: close_incident
+        type: aap_job_template
+        position: {x: 500, y: -140}
+        job_template: "Network Lab Day 2 - Close Incident"
+        organization: "IT Service Automation"
+        credential: "AAP Admin"
+        integration: "Ansible Automation Platform"
+        extra_vars:
+          incident_device: "${activity_check.artifacts.netlab_standards.devices}"
+          incident_number: "${activity_open.artifacts.netlab_incident.number}"
+
+      - id: activity_reject
+        name: note_rejection
+        type: aap_job_template
+        position: {x: -100, y: 100}
+        job_template: "Network Lab Day 2 - Note Rejection"
+        organization: "IT Service Automation"
+        credential: "AAP Admin"
+        integration: "Ansible Automation Platform"
+        extra_vars:
+          incident_device: "${activity_check.artifacts.netlab_standards.devices}"
+          incident_number: "${activity_open.artifacts.netlab_incident.number}"
+
+      - id: activity_backup
+        name: backup
+        type: aap_job_template
+        position: {x: 800, y: -140}
+        job_template: "Network Lab Day 2 - Backup"
+        organization: "IT Service Automation"
+        credential: "AAP Admin"
+        integration: "Ansible Automation Platform"
+    edges:
+      - {from: activity_trigger, to: activity_check}
+      - {from: activity_check, to: logic_drift_check}
+      - {from: logic_drift_check, from_port: "true", to: activity_open}
+      - {from: activity_open, to: activity_approval}
+      - {from: activity_approval, from_port: approved, to: activity_fix}
+      - {from: activity_approval, from_port: rejected, to: activity_reject}
+      - {from: activity_fix, to: activity_prove}
+      - {from: activity_prove, to: activity_close}
+      - {from: activity_close, to: activity_backup}

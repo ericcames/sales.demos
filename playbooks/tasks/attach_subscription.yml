@@ -1,0 +1,63 @@
+---
+# ===========================================================================
+# attach_subscription.yml — give AAP your own subscription. Issue #1103.
+# Run check_subscription.yml first. Settings: group_vars/aap/subscription.yml.
+#
+# force IS NEEDED. Without it the module replaces only a missing or trial
+# subscription: an ended one counts as present, and the run would pass having
+# changed nothing. The caller decides when, by looking at the date.
+#
+# A failure is reported and does not stop the run, because AAP works without it.
+# ===========================================================================
+- name: Attach a subscription
+  block:
+    - name: Make a private folder for the manifest
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: aap-manifest-
+      register: aap_subscription_tmp
+
+    - name: Get a manifest from your Red Hat account
+      ansible.builtin.include_role:
+        name: red_hat_manifest
+      vars:
+        red_hat_manifest_name: "{{ aap_subscription_manifest_name }}"
+        red_hat_manifest_sku: "{{ aap_subscription_sku }}"
+        red_hat_manifest_quantity: "{{ aap_subscription_quantity }}"
+        red_hat_manifest_token: "{{ automation_hub_token }}"
+        red_hat_manifest_dest: "{{ aap_subscription_tmp.path }}/manifest.zip"
+      when: aap_subscription_manifest_file | length == 0
+
+    - name: Give it to AAP
+      ansible.builtin.include_role:
+        name: infra.aap_configuration.controller_license
+      vars:
+        controller_license:
+          manifest_file: >-
+            {{ aap_subscription_manifest_file | expanduser if aap_subscription_manifest_file | length > 0
+               else aap_subscription_tmp.path ~ '/manifest.zip' }}
+          force: true
+
+    - name: Read the subscription back
+      ansible.builtin.include_tasks: check_subscription.yml
+
+    - name: Require that it is a current one
+      ansible.builtin.assert:
+        that: aap_subscription.seconds_left | int > 0
+        fail_msg: "AAP took the manifest but still has no current subscription."
+        quiet: true
+  rescue:
+    - name: Say that it was not replaced
+      ansible.builtin.debug:
+        msg:
+          - "WARNING: the AAP subscription was not replaced. The rest of the run goes on."
+          - "{{ ansible_failed_result.msg | default('No reason was given.') }}"
+  always:
+    # The second file is the copy that controller_license makes and leaves.
+    - name: Delete the manifest files
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ aap_subscription_tmp.path | default('/tmp/controller_license_manifest.zip') }}"
+        - /tmp/controller_license_manifest.zip

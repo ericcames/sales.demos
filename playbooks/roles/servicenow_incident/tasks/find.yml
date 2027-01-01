@@ -1,0 +1,16 @@
+---
+# THE SERVICENOW INSTANCE IS SHARED. Nothing is changed until the incident is
+# proven to carry this demo's marker.
+- name: Read the incident
+  servicenow.itsm.incident_info:
+    number: "{{ servicenow_incident_number }}"
+  register: servicenow_incident_found
+  timeout: "{{ servicenow_incident_timeout }}"
+
+- name: Refuse an incident that is not from this demo
+  ansible.builtin.assert:
+    that:
+      - servicenow_incident_found.records | length == 1
+      - servicenow_incident_found.records[0].correlation_id == servicenow_incident_marker
+    fail_msg: "{{ servicenow_incident_number }} was not opened by this demo, so it is left alone."
+    quiet: true

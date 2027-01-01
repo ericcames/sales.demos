@@ -1,0 +1,27 @@
+---
+# ===========================================================================
+# subscription.yml — AAP's own subscription. Issue #1103.
+#
+# RHDP supplies one, and it can end before the environment does. config.yml
+# reports its state on every run. It replaces it only if you choose a source
+# below AND the current one has ended or is about to.
+#
+# CHOOSE IN YOUR OWN local.yml, not here: it is your Red Hat account. Set one.
+#
+#   aap_subscription_sku            config.yml gets a manifest from your account
+#                                   with the Automation Hub token in ~/.ansible.cfg
+#   aap_subscription_manifest_file  a manifest you downloaded, kept outside the repo
+# ===========================================================================
+aap_subscription_sku: ""
+aap_subscription_manifest_file: ""
+
+# With aap_subscription_sku: how many of your entitlements to use. This is the
+# number of nodes AAP will allow.
+aap_subscription_quantity: 30
+
+# The manifest's name in your account. Add your name if you share the account.
+aap_subscription_manifest_name: "sales-demos-{{ aap_env_name }}-aap"
+
+# Days left at which to warn, and at which to replace it.
+aap_subscription_warn_days: 30
+aap_subscription_replace_days: 7

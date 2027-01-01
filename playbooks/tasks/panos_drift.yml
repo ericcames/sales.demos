@@ -14,7 +14,7 @@
 
     - name: Read the last backup's message
       ansible.builtin.command:
-        argv: [git, log, "-1", "--format=%B", "--", "paloalto/{{ env_name }}.xml"]
+        argv: [git, log, "-1", "--format=%B", "--", "firewalls/paloalto/{{ env_name }}.xml"]
         chdir: "{{ panos_work }}/saved.git"
       register: panos_last_backup
       changed_when: false

@@ -1,0 +1,33 @@
+---
+- name: Get ready
+  ansible.builtin.include_tasks: start.yml
+
+- name: Open an incident
+  when: servicenow_incident_connected | bool
+  block:
+    - name: Create it in ServiceNow
+      servicenow.itsm.incident:
+        state: new
+        caller: "{{ servicenow_incident_caller }}"
+        short_description: "{{ servicenow_incident_summary }}"
+        description: "{{ servicenow_incident_description }}"
+        impact: "{{ servicenow_incident_impact }}"
+        urgency: "{{ servicenow_incident_urgency }}"
+        other:
+          category: "{{ servicenow_incident_category }}"
+          assignment_group: "{{ servicenow_incident_group }}"
+          correlation_id: "{{ servicenow_incident_marker }}"
+      register: servicenow_incident_created
+      timeout: "{{ servicenow_incident_timeout }}"
+
+    - name: Record the new incident
+      ansible.builtin.set_fact:
+        servicenow_incident_result:
+          ok: true
+          number: "{{ servicenow_incident_created.record.number }}"
+          message: "Opened {{ servicenow_incident_created.record.number }}."
+  rescue:
+    - name: Handle the failure
+      ansible.builtin.include_tasks: failed.yml
+      vars:
+        servicenow_incident_problem: "ServiceNow did not open an incident."

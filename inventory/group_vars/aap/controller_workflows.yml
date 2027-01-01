@@ -1776,3 +1776,124 @@ controller_workflows_all:
             type: workflow_job_template
             organization:
               name: "IT Service Automation"
+
+  # -------------------------------------------------------------------
+  # THE NETWORK LAB (#1071) — four routers from three vendors on Azure.
+  # -------------------------------------------------------------------
+  - name: "Network Lab Day 1 - 0 Workflow"
+    description: >-
+      Build the network lab on Azure: Cisco, Arista and Juniper routers, with an
+      AAP execution node beside them. Ends with the link to a web page of what
+      it built. Billed by the hour until it is stopped.
+    organization: "IT Service Automation"
+    labels:
+      - network
+      - day-1
+      - azure
+    destroy_current_nodes: true
+    inventory: "Sales Demo VMs"
+    survey_enabled: true
+    survey_spec:
+      name: ""
+      description: "Who may reach the lab"
+      spec:
+        - question_name: Your laptop's address
+          question_description: >-
+            The one IPv4 address, besides AAP, that may connect. Filled in with
+            the address of the laptop that last ran config.yml. If you are
+            somewhere else, look yours up at https://checkip.amazonaws.com.
+            Leave it empty to keep the address the lab has now.
+          variable: laptop_address
+          type: text
+          required: false
+          default: "{{ my_address | default('') }}"
+          min: 0
+          max: 15
+
+    related:
+      workflow_nodes:
+        - identifier: provision
+          unified_job_template:
+            name: "Network Lab Day 1 - 1 Provision"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: join
+
+        - identifier: join
+          unified_job_template:
+            name: "Network Lab Day 1 - 2 Join Execution Node"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: routers
+
+        - identifier: routers
+          unified_job_template:
+            name: "Network Lab Day 1 - 3 Start Routers"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: check
+
+        - identifier: check
+          unified_job_template:
+            name: "Network Lab Day 1 - 4 Check"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: report
+
+        # Last, so the workflow ends with the link to the page.
+        - identifier: report
+          unified_job_template:
+            name: "Network Lab Day 2 - Report"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+
+  - name: "Network Lab Day 1 - Start"
+    description: "Start the network lab after a stop, wait until all four routers answer, and rebuild the report page. The last job's output ends with its link."
+    organization: "IT Service Automation"
+    labels:
+      - network
+      - day-1
+      - azure
+    destroy_current_nodes: true
+    related:
+      workflow_nodes:
+        - identifier: power
+          unified_job_template:
+            name: "Network Lab Day 1 - Power On"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: check
+
+        - identifier: check
+          unified_job_template:
+            name: "Network Lab Day 1 - 4 Check"
+            type: job_template
+            organization:
+              name: "IT Service Automation"
+          related:
+            success_nodes:
+              - identifier: report
+
+        # Last, so the workflow ends with the link to the page.
+        - identifier: report
+          unified_job_template:
+            name: "Network Lab Day 2 - Report"
+            type: job_template
+            organization:
+              name: "IT Service Automation"

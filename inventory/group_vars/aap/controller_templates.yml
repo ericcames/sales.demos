@@ -3606,3 +3606,451 @@ controller_templates_all:
           choices:
             - "no"
             - "yes"
+
+  # =====================================================================
+  # THE NETWORK LAB (#1071) — four routers from three vendors on Azure, with
+  # an AAP execution node beside them.
+  #
+  # WHERE EACH JOB RUNS MATTERS. Building, joining, stopping and starting run
+  # in the cluster, because the execution node is missing or off at the time.
+  # Everything that talks to the lab runs ON the execution node.
+  #
+  # prevent_instance_group_fallback IS LOAD-BEARING. Without it AAP may run
+  # these in the cluster while the node is off, which would download the 3.6 GB
+  # execution environment there and fill the node's disk (#782).
+  # =====================================================================
+  - name: "Network Lab Day 1 - 1 Provision"
+    description: "Build the lab server and the execution node on Azure, and register them and the routers in AAP. Billed by the hour."
+    labels:
+      - network
+      - day-1
+      - azure
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Sales Demo VMs"
+    project: "Sales Demos"
+    playbook: playbooks/netlab_provision.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    credentials:
+      - "Sales Demos - Vault"
+      - "Sales Demos - Env Secrets"
+      - "Sales Demos - Azure"
+    limit: "{{ aap_env_name }}"
+    extra_vars:
+      target_env: "{{ aap_env_name }}"
+      # Rendered by config.yml for the reason given on "Linux Day 1 - Teardown".
+      aap_hostname: "{{ aap_hostname }}"
+      openshift_api_url: "{{ openshift_api_url }}"
+      demo_ssh_public_key: "{{ demo_ssh_public_key }}"
+    survey_enabled: true
+    survey_spec:
+      name: ""
+      description: "Who may reach the lab"
+      spec:
+        - question_name: Your laptop's address
+          question_description: >-
+            The one IPv4 address, besides AAP, that may connect. Filled in with
+            the address of the laptop that last ran config.yml. If you are
+            somewhere else, look yours up at https://checkip.amazonaws.com.
+            Leave it empty to keep the address the lab has now.
+          variable: laptop_address
+          type: text
+          required: false
+          default: "{{ my_address | default('') }}"
+          min: 0
+          max: 15
+
+  - name: "Network Lab Day 1 - 2 Join Execution Node"
+    description: "Make the small Azure VM an AAP execution node, so network jobs run beside the routers."
+    labels:
+      - network
+      - day-1
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Network Lab"
+    project: "Sales Demos"
+    playbook: playbooks/netlab_join_node.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    credentials:
+      - "Sales Demos - Env Secrets"
+      - "Sales Demos - Controller"
+      - "Sales Demos - Linux Machine"
+    limit: netlab_node
+
+  - name: "Network Lab Day 1 - 3 Start Routers"
+    description: "Install containerlab and start the Cisco, Arista and Juniper routers. A rerun rebuilds them from their original configurations."
+    labels:
+      - network
+      - day-1
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Network Lab"
+    project: "Sales Demos"
+    playbook: playbooks/configure_netlab.yml
+    execution_environment: "Network Lab EE"
+    instance_groups: ["Network Lab"]
+    prevent_instance_group_fallback: true
+    credentials:
+      - "Sales Demos - Linux Machine"
+      - "Sales Demos - Network Lab"
+    limit: "netlab"
+
+  - name: "Network Lab Day 1 - 4 Check"
+    description: "Wait for the routers, log in to all four, and prove they see each other. Changes nothing."
+    labels:
+      - network
+      - day-1
+      - read-only
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Network Lab"
+    project: "Sales Demos"
+    playbook: playbooks/check_netlab.yml
+    execution_environment: "Network Lab EE"
+    instance_groups: ["Network Lab"]
+    prevent_instance_group_fallback: true
+    credentials:
+      - "Sales Demos - Network Lab"
+    limit: "network"
+
+  - name: "Network Lab Day 1 - Set Laptop Address"
+    description: "Let a new laptop address reach the lab, and close the old one. Rebuilds nothing."
+    labels:
+      - network
+      - day-1
+      - azure
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Sales Demo VMs"
+    project: "Sales Demos"
+    playbook: playbooks/netlab_provision.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    credentials:
+      - "Sales Demos - Vault"
+      - "Sales Demos - Env Secrets"
+      - "Sales Demos - Azure"
+    limit: "{{ aap_env_name }}"
+    extra_vars:
+      target_env: "{{ aap_env_name }}"
+      # Rendered by config.yml for the reason given on "Linux Day 1 - Teardown".
+      aap_hostname: "{{ aap_hostname }}"
+      openshift_api_url: "{{ openshift_api_url }}"
+      demo_ssh_public_key: "{{ demo_ssh_public_key }}"
+    survey_enabled: true
+    survey_spec:
+      name: ""
+      description: "Who may reach the lab"
+      spec:
+        - question_name: Your laptop's address
+          question_description: >-
+            The one IPv4 address, besides AAP, that may connect. Filled in with
+            the address of the laptop that last ran config.yml. If you are
+            somewhere else, look yours up at https://checkip.amazonaws.com.
+            Leave it empty to keep the address the lab has now.
+          variable: laptop_address
+          type: text
+          required: false
+          default: "{{ my_address | default('') }}"
+          min: 0
+          max: 15
+
+  - name: "Network Lab Day 1 - Power On"
+    description: "Start both Azure VMs and wait for the execution node. Use Network Lab Day 1 - Start, which also checks the routers."
+    labels:
+      - network
+      - day-1
+      - azure
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Sales Demo VMs"
+    project: "Sales Demos"
+    playbook: playbooks/netlab_power.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    credentials:
+      - "Sales Demos - Vault"
+      - "Sales Demos - Env Secrets"
+      - "Sales Demos - Azure"
+    limit: "{{ aap_env_name }}"
+    extra_vars:
+      target_env: "{{ aap_env_name }}"
+      # Rendered by config.yml for the reason given on "Linux Day 1 - Teardown".
+      aap_hostname: "{{ aap_hostname }}"
+      openshift_api_url: "{{ openshift_api_url }}"
+      demo_ssh_public_key: "{{ demo_ssh_public_key }}"
+      power_state: running
+
+  - name: "Network Lab Day 1 - Stop"
+    description: "Stop both Azure VMs, so only their disks and addresses are billed. The routers go back to their original configurations."
+    labels:
+      - network
+      - day-1
+      - azure
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Sales Demo VMs"
+    project: "Sales Demos"
+    playbook: playbooks/netlab_power.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    credentials:
+      - "Sales Demos - Vault"
+      - "Sales Demos - Env Secrets"
+      - "Sales Demos - Azure"
+    limit: "{{ aap_env_name }}"
+    extra_vars:
+      target_env: "{{ aap_env_name }}"
+      # Rendered by config.yml for the reason given on "Linux Day 1 - Teardown".
+      aap_hostname: "{{ aap_hostname }}"
+      openshift_api_url: "{{ openshift_api_url }}"
+      demo_ssh_public_key: "{{ demo_ssh_public_key }}"
+      power_state: stopped
+
+  - name: "Network Lab Day 1 - Teardown"
+    description: "Remove the network lab from Azure and AAP. At night it is only stopped, never removed."
+    labels:
+      - network
+      - day-1
+      - azure
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Sales Demo VMs - Control"
+    project: "Sales Demos"
+    playbook: playbooks/netlab_teardown.yml
+    execution_environment: "Sales Demos - OCP Virt EE"
+    credentials:
+      - "Sales Demos - Vault"
+      - "Sales Demos - Env Secrets"
+      - "Sales Demos - Azure"
+      - "Sales Demos - Linux Machine"
+    limit: "{{ aap_env_name }}"
+    extra_vars:
+      target_env: "{{ aap_env_name }}"
+      # Rendered by config.yml for the reason given on "Linux Day 1 - Teardown".
+      aap_hostname: "{{ aap_hostname }}"
+      openshift_api_url: "{{ openshift_api_url }}"
+      demo_ssh_public_key: "{{ demo_ssh_public_key }}"
+    survey_enabled: true
+    survey_spec:
+      name: ""
+      description: "Confirm removing the network lab"
+      spec:
+        - question_name: Remove the network lab?
+          question_description: "Building it again takes about 20 minutes. To save money overnight, stop it instead."
+          variable: netlab_teardown_confirm
+          type: multiplechoice
+          required: true
+          default: "no"
+          choices:
+            - "no"
+            - "yes"
+
+  - name: "Network Lab Day 2 - Gather Facts"
+    description: "Ask three vendors' routers for model, version and serial number with one playbook. Changes nothing."
+    labels:
+      - network
+      - day-2
+      - read-only
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Network Lab"
+    project: "Sales Demos"
+    playbook: playbooks/netlab_facts.yml
+    execution_environment: "Network Lab EE"
+    instance_groups: ["Network Lab"]
+    prevent_instance_group_fallback: true
+    credentials:
+      - "Sales Demos - Network Lab"
+    limit: "network"
+
+  - name: "Network Lab Day 2 - Fix Standards"
+    description: "Put the time servers back to the standard, with the commands Check Standards showed. Changes the device. Normally started by the Fix Drift workflow, after an approval."
+    labels:
+      - network
+      - day-2
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Network Lab"
+    project: "Sales Demos"
+    playbook: playbooks/netlab_standards.yml
+    execution_environment: "Network Lab EE"
+    instance_groups: ["Network Lab"]
+    prevent_instance_group_fallback: true
+    credentials:
+      - "Sales Demos - Network Lab"
+    limit: "rtr1"
+    ask_limit_on_launch: true
+    extra_vars:
+      netlab_fix: true
+
+  - name: "Network Lab Day 2 - Prove Standards"
+    description: "The same check as Check Standards, but it fails if a device differs. Changes nothing."
+    labels:
+      - network
+      - day-2
+      - read-only
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Network Lab"
+    project: "Sales Demos"
+    playbook: playbooks/netlab_standards.yml
+    execution_environment: "Network Lab EE"
+    instance_groups: ["Network Lab"]
+    prevent_instance_group_fallback: true
+    credentials:
+      - "Sales Demos - Network Lab"
+    limit: "rtr1"
+    ask_limit_on_launch: true
+    extra_vars:
+      netlab_on_drift: fail
+
+  - name: "Network Lab Day 2 - Open Incident"
+    description: "Open a ServiceNow incident for the drift, with the proposed commands. Skips when ServiceNow is not connected. Used by the Fix Drift workflow."
+    labels:
+      - network
+      - day-2
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Network Lab"
+    project: "Sales Demos"
+    playbook: playbooks/netlab_incident.yml
+    execution_environment: "Network Lab EE"
+    instance_groups: ["Network Lab"]
+    prevent_instance_group_fallback: true
+    credentials:
+      - "Sales Demos - ServiceNow"
+    extra_vars:
+      incident_action: open
+      aap_url: "https://{{ aap_hostname }}"
+    # The workflow passes incident_device and incident_commands.
+    ask_variables_on_launch: true
+
+  - name: "Network Lab Day 2 - Close Incident"
+    description: "Resolve the ServiceNow incident once the fix is proven. Used by the Fix Drift workflow."
+    labels:
+      - network
+      - day-2
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Network Lab"
+    project: "Sales Demos"
+    playbook: playbooks/netlab_incident.yml
+    execution_environment: "Network Lab EE"
+    instance_groups: ["Network Lab"]
+    prevent_instance_group_fallback: true
+    credentials:
+      - "Sales Demos - ServiceNow"
+    extra_vars:
+      incident_action: close
+      aap_url: "https://{{ aap_hostname }}"
+    # The workflow passes incident_device and incident_number.
+    ask_variables_on_launch: true
+
+  - name: "Network Lab Day 2 - Note Rejection"
+    description: "Leave the ServiceNow incident open, with a note that the fix was rejected. Used by the Fix Drift workflow."
+    labels:
+      - network
+      - day-2
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Network Lab"
+    project: "Sales Demos"
+    playbook: playbooks/netlab_incident.yml
+    execution_environment: "Network Lab EE"
+    instance_groups: ["Network Lab"]
+    prevent_instance_group_fallback: true
+    credentials:
+      - "Sales Demos - ServiceNow"
+    extra_vars:
+      incident_action: reject
+      aap_url: "https://{{ aap_hostname }}"
+    # The workflow passes incident_device and incident_number.
+    ask_variables_on_launch: true
+
+  - name: "Network Lab Day 2 - Set Banner"
+    description: "Set the message people see when they log in to a device: Cisco, Arista or Juniper. Changes the devices in the limit, rtr1 unless you change it. A second run changes nothing."
+    labels:
+      - network
+      - day-2
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Network Lab"
+    project: "Sales Demos"
+    playbook: playbooks/netlab_banner.yml
+    execution_environment: "Network Lab EE"
+    instance_groups: ["Network Lab"]
+    prevent_instance_group_fallback: true
+    credentials:
+      - "Sales Demos - Network Lab"
+    limit: "rtr1"
+    # `network` is all four devices.
+    ask_limit_on_launch: true
+    survey_enabled: true
+    survey_spec:
+      name: ""
+      description: "What people see at login"
+      spec:
+        - question_name: Banner text
+          question_description: "One line, 3 to 100 characters: letters, digits, spaces and simple punctuation."
+          variable: banner_text
+          type: text
+          required: true
+          default: "Managed by Ansible. Changes made by hand will be found."
+          min: 3
+          max: 100
+
+  - name: "Network Lab Day 2 - Check Standards"
+    description: "Compare time servers on the Cisco and Arista devices with the standard, and show the commands that would fix them. Changes nothing."
+    labels:
+      - network
+      - day-2
+      - read-only
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Network Lab"
+    project: "Sales Demos"
+    playbook: playbooks/netlab_standards.yml
+    execution_environment: "Network Lab EE"
+    instance_groups: ["Network Lab"]
+    prevent_instance_group_fallback: true
+    credentials:
+      - "Sales Demos - Network Lab"
+    limit: "network"
+    # Automation Orchestrator passes the one device its run is about.
+    ask_limit_on_launch: true
+
+  - name: "Network Lab Day 2 - Report"
+    description: "Build a web page of every router's interfaces, addresses and routing. Changes nothing on the routers."
+    labels:
+      - network
+      - day-2
+      - read-only
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Network Lab"
+    project: "Sales Demos"
+    playbook: playbooks/netlab_report.yml
+    execution_environment: "Network Lab EE"
+    instance_groups: ["Network Lab"]
+    prevent_instance_group_fallback: true
+    credentials:
+      - "Sales Demos - Network Lab"
+      - "Sales Demos - Linux Machine"
+    limit: "network:netlab"
+
+  - name: "Network Lab Day 2 - Backup"
+    description: "Save every router's configuration to the private backup repository. Changes nothing on the routers."
+    labels:
+      - network
+      - day-2
+      - read-only
+    job_type: run
+    organization: "IT Service Automation"
+    inventory: "Network Lab"
+    project: "Sales Demos"
+    playbook: playbooks/netlab_backup.yml
+    execution_environment: "Network Lab EE"
+    instance_groups: ["Network Lab"]
+    prevent_instance_group_fallback: true
+    credentials:
+      - "Sales Demos - Network Lab"
+      - "Sales Demos - Network Backups"
+    limit: "network"

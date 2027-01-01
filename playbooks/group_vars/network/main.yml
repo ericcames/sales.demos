@@ -1,0 +1,27 @@
+---
+# ============================================================================
+# group_vars/network — how the playbooks reach the network lab's routers
+# (#1071). The group and each router's address and port are registered in AAP's
+# "Network Lab" inventory by netlab_provision.yml.
+#
+# The platform names are the short ones (ios, eos, junos) because the
+# network-automation/toolkit roles pick their task file by that name.
+# ============================================================================
+ansible_connection: network_cli
+ansible_user: admin
+ansible_password: "{{ netlab_password }}"
+ansible_become: "{{ ansible_network_os == 'eos' }}"
+ansible_become_method: ansible.netcommon.enable
+
+# The standard for time servers, in the shape the vendors' own modules take
+# (#1081). The check and the fix both read this. rtr1 keeps its management
+# network in a separate routing table, clab-mgmt.
+netlab_standard_hosts: [rtr1, rtr2, rtr4]
+netlab_standard_ntp:
+  ios:
+    servers:
+      - server: "{{ netlab_time_server }}"
+        vrf: clab-mgmt
+  eos:
+    servers:
+      - server: "{{ netlab_time_server }}"

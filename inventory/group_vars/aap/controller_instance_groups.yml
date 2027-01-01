@@ -1,0 +1,10 @@
+---
+# ============================================================================
+# group_vars/aap/controller_instance_groups.yml — where jobs run (#1071)
+#
+# "Network Lab" holds one execution node, a VM on Azure beside the routers.
+# netlab_join_node.yml puts it in. Members are deliberately not listed here:
+# the node's name changes with every build.
+# ============================================================================
+controller_instance_groups_all:
+  - name: "Network Lab"

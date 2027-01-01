@@ -34,6 +34,9 @@ warn_list:
   - yaml[line-length]
 
 mock_modules:
+  # ServiceNow incidents (#1096, #1101): the servicenow_incident role.
+  - servicenow.itsm.incident
+  - servicenow.itsm.incident_info
   # Platform gateway — token lifecycle and OAuth applications.
   - ansible.platform.token
   - ansible.platform.application
@@ -130,6 +133,18 @@ mock_modules:
   # Stopping and starting servers on AWS (#1004, playbooks/aws_power.yml).
   - amazon.aws.ec2_instance
   - amazon.aws.ec2_instance_info
+  # The network lab (#1071, playbooks/netlab_*.yml).
+  - ansible.controller.instance
+  - ansible.controller.instance_group
+  - ansible.netcommon.cli_command
+  - arista.eos.eos_facts
+  - arista.eos.eos_ntp_global
+  - cisco.ios.ios_banner
+  - arista.eos.eos_banner
+  - junipernetworks.junos.junos_banner
+  - cisco.ios.ios_facts
+  - cisco.ios.ios_ntp_global
+  - junipernetworks.junos.junos_facts
   # Guest configuration (Phase 4, playbooks/run_demo.yml).
   - ansible.posix.firewalld
   # Agentic drift remediation (#665, playbooks/remediate_selinux.yml).
@@ -157,6 +172,7 @@ mock_modules:
   - ansible.windows.win_powershell
   - ansible.windows.win_reboot
   - ansible.windows.win_regedit
+  - ansible.windows.win_stat
   - ansible.windows.win_template
   - ansible.windows.win_updates
   - ansible.windows.win_uri
@@ -186,6 +202,8 @@ mock_modules:
 
 mock_roles:
   - infra.aap_configuration.dispatch
+  # AAP's own subscription (#1103): playbooks/tasks/attach_subscription.yml.
+  - infra.aap_configuration.controller_license
   # Registers the guest to the Red Hat CDN. The CNV rhel9 image has no
   # repositories, so nothing installs until this runs.
   - redhat.rhel_system_roles.rhc

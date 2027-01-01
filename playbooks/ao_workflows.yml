@@ -138,7 +138,7 @@
         ao_integration_ids: "{{ ao_lookups.results[1].json.resources | items2dict(key_name='name', value_name='id') }}"
         ao_credential_ids: "{{ ao_lookups.results[2].json.resources | items2dict(key_name='name', value_name='id') }}"
         ao_jt_ids: "{{ ao_lookups.results[3].json.results | items2dict(key_name='name', value_name='id') }}"
-        ao_sso_users: "{{ ao_lookups.results[4].json.resources | default([]) }}"
+        ao_sso_users: "{{ ao_lookups.results[4].json.resources | default([]) | selectattr('auth_type', 'equalto', 'federated') | list }}"
         ao_existing_workflow_ids: >-
           {{ ao_lookups.results[5].json.resources | rejectattr('is_builtin') | list
              | items2dict(key_name='name', value_name='id') }}

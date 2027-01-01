@@ -1,0 +1,16 @@
+---
+# netlab_grow_var.yml — give /var the disk space Azure's RHEL image leaves
+# unused (#1071). Container images live there. Needs netlab_var_gb.
+- name: Grow /var
+  when: (ansible_facts.mounts | selectattr('mount', 'equalto', '/var') | first).size_total < (netlab_var_gb - 5) * 1024 ** 3
+  ansible.builtin.shell: |
+    set -euo pipefail
+    pv=$(pvs --noheadings -o pv_name -S vg_name=rootvg | tr -d ' ')
+    part=$(cat "/sys/class/block/$(basename "$pv")/partition")
+    # growpart exits 1 when the partition already fills the disk.
+    growpart "/dev/$(lsblk -no PKNAME "$pv" | head -1)" "$part" || test $? -eq 1
+    pvresize "$pv"
+    lvextend -r -L {{ netlab_var_gb }}G /dev/rootvg/varlv
+  args:
+    executable: /bin/bash
+  changed_when: true

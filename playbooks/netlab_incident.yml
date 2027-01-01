@@ -1,0 +1,88 @@
+---
+# ===========================================================================
+# netlab_incident.yml — the incident steps of the Fix Drift workflow, in
+# ServiceNow. Issues #1083 and #1096.
+#
+#   open    create an incident with the proposed commands, publish its number
+#   close   resolve it, once the fix is proven
+#   reject  leave it open, and note that the fix was rejected
+#
+# This playbook holds the words. The servicenow_incident role (#1101) talks to
+# ServiceNow, and changes only incidents that carry this demo's marker.
+#
+# THE REPAIR NEVER WAITS FOR SERVICENOW. With no credential, or no answer, the
+# job says so and stays green.
+#
+# Inputs, from the workflow: incident_action, incident_device,
+# incident_commands (open) and incident_number (close, reject).
+# Credential: Sales Demos - ServiceNow (SN_HOST, SN_USERNAME, SN_PASSWORD).
+# ===========================================================================
+- name: Record the drift as an incident
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    servicenow_incident_marker: sales-demos-netlab
+    servicenow_incident_category: network
+    servicenow_incident_number: "{{ incident_number | default('', true) }}"
+    # One command on each line. Double quotes, so that \n is a new line.
+    incident_lines: "{{ incident_commands | default('not given', true) | replace('; ', '\n') }}"
+    incident_job: "{{ (aap_url | default('', true)) ~ '/execution/jobs/playbook/' ~ (awx_job_id | default('')) ~ '/output' }}"
+
+  tasks:
+    - name: Assert the inputs
+      ansible.builtin.assert:
+        that:
+          - incident_action | default('') in ['open', 'close', 'reject']
+          - incident_device | default('') | length > 0
+        fail_msg: "incident_action must be open, close or reject, and incident_device must name a device."
+        quiet: true
+
+    - name: Open an incident
+      when: incident_action == 'open'
+      ansible.builtin.include_role:
+        name: servicenow_incident
+        tasks_from: open
+      vars:
+        servicenow_incident_summary: "Network Lab demo: time server on {{ incident_device }} differs from the standard"
+        servicenow_incident_description: |-
+          Ansible Automation Platform compared {{ incident_device }} with the time server standard and found a difference.
+
+          Commands that would fix it, waiting for an approval:
+          {{ incident_lines }}
+
+          AAP job: {{ incident_job }}
+
+          This is a demo incident from a lab.
+
+    # Always published, because the approval message shows it.
+    - name: Publish the incident for the next steps
+      when: incident_action == 'open'
+      ansible.builtin.set_stats:
+        data:
+          netlab_incident:
+            number: "{{ servicenow_incident_result.number }}"
+            label: "{{ 'Incident ' ~ servicenow_incident_result.number if servicenow_incident_result.ok else 'No incident was opened' }}"
+
+    - name: Resolve the incident this run opened
+      when: incident_action == 'close'
+      ansible.builtin.include_role:
+        name: servicenow_incident
+        tasks_from: resolve
+      vars:
+        servicenow_incident_notes: |-
+          The fix was approved, sent to {{ incident_device }}, and checked again. The device matches the time server standard.
+          AAP job: {{ incident_job }}
+
+    - name: Note the rejection
+      when: incident_action == 'reject'
+      ansible.builtin.include_role:
+        name: servicenow_incident
+        tasks_from: note
+      vars:
+        servicenow_incident_notes: "The fix was rejected, so nothing was sent. {{ incident_device }} still differs from the time server standard."
+
+    - name: Say what happened
+      ansible.builtin.debug:
+        msg: "{{ servicenow_incident_result.message }}"

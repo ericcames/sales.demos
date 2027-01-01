@@ -54,3 +54,9 @@ demo_ssh_public_key: "ssh-rsa CHANGEME"
 # idm_user_ssh_keys_extra:
 #   mlowcher:
 #     - "ssh-ed25519 AAAA... mlowcher@example"
+
+# AAP's subscription (#1103) — settings in inventory/group_vars/aap/subscription.yml.
+# RHDP supplies one. To have config.yml replace it when it ends, name one of YOUR
+# Red Hat subscriptions that includes AAP, and how many nodes to allow.
+# aap_subscription_sku: "ES0113909"   # Red Hat's Employee SKU
+# aap_subscription_quantity: 30

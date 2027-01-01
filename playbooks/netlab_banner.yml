@@ -1,0 +1,85 @@
+---
+# ===========================================================================
+# netlab_banner.yml — set the message people see when they log in to a device,
+# on Cisco, Arista and Juniper. Issues #1082 and #1099. The job template's limit is
+# rtr1 unless the launcher changes it, so the first change stays small.
+#
+# THE FIRST JOB IN THE LAB THAT CHANGES A DEVICE. A banner carries no traffic,
+# so it is a safe first write. A second run with the same text changes nothing.
+# The devices forget it when the lab stops.
+#
+# Input: banner_text (survey), one line of plain text. It goes inside a standard
+# message, the same on every device: who may use it, and how to ask for a change (#1091).
+# ===========================================================================
+- name: Set the login banner
+  hosts: network
+  gather_facts: false
+
+  vars:
+    # No `^` or `@` in here: IOS or the banner module would end the text early.
+    netlab_login_message: |-
+      ****************************************************************
+
+        Network Lab
+
+        AUTHORIZED USERS ONLY
+        If you were not given access to this device, log out now.
+        Activity on this device may be recorded.
+
+        {{ banner_text }}
+
+        Need a change? Ask the network team to run it from
+        Ansible Automation Platform.
+
+      ****************************************************************
+
+  tasks:
+    # `^` would end the banner early, because IOS uses it as the end mark.
+    - name: Assert the text is one plain line
+      ansible.builtin.assert:
+        that:
+          - banner_text | default('') is match('^[A-Za-z0-9 .,:;!?()/_-]{3,100}$')
+        fail_msg: "banner_text must be 3 to 100 letters, digits, spaces or simple punctuation."
+        quiet: true
+
+    - name: Set the banner on Cisco
+      when: ansible_network_os == 'ios'
+      cisco.ios.ios_banner:
+        banner: login
+        text: "{{ netlab_login_message }}"
+        state: present
+      register: netlab_banner_ios
+
+    - name: Set the banner on Arista
+      when: ansible_network_os == 'eos'
+      arista.eos.eos_banner:
+        banner: login
+        text: "{{ netlab_login_message }}"
+        state: present
+      register: netlab_banner_eos
+
+    # The Juniper module speaks NETCONF only.
+    - name: Set the banner on Juniper
+      when: ansible_network_os == 'junos'
+      vars:
+        ansible_connection: netconf
+      junipernetworks.junos.junos_banner:
+        banner: login
+        text: "{{ netlab_login_message }}"
+        state: present
+      register: netlab_banner_junos
+
+    - name: Read it back from the device
+      ansible.netcommon.cli_command:
+        command: "{{ 'show configuration system login message' if ansible_network_os == 'junos' else 'show banner login' }}"
+      register: netlab_shown
+      changed_when: false
+      failed_when: banner_text not in netlab_shown.stdout
+
+    - name: Say what happened
+      vars:
+        netlab_changed: "{{ netlab_banner_ios is changed or netlab_banner_eos is changed or netlab_banner_junos is changed }}"
+      ansible.builtin.debug:
+        msg: >-
+          {{ [('Changed' if netlab_changed | bool else 'Already set, nothing changed')
+              ~ '. Log in to ' ~ inventory_hostname ~ ' to see:'] + netlab_login_message.splitlines() }}

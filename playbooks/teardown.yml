@@ -25,7 +25,7 @@
 # WHY THIS RUNS AGAINST THE CONTROL INVENTORY IN AAP. It removes hosts from
 # `Sales Demo VMs`, and AAP locks the hosts of the inventory a running job is
 # using — a job cannot delete hosts out from under itself. `Sales Demo VMs -
-# Control` exists empty for exactly this. dc1.azure hit the same wall as AB#73.
+# Control` holds no VMs for exactly this. dc1.azure hit the same wall as AB#73.
 # Any OTHER job on `Sales Demo VMs` holds the same lock, so
 # tasks/deregister_hosts.yml waits for those to finish (#616).
 # ===========================================================================
