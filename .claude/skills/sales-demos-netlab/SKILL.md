@@ -92,6 +92,14 @@ ssh -o ServerAliveInterval=30 -p 2322 admin@<lab_fqdn>     # rtr1, Cisco. The ot
 
 Try `show version`, then `show ip interface brief`, then `exit`.
 
+**`REMOTE HOST IDENTIFICATION HAS CHANGED`?** The devices make new SSH keys each time
+the lab starts (#1111). Save the current ones, or have it done at each login:
+
+```bash
+./utilities/netlab-ssh-keys.sh <lab_fqdn>
+./utilities/netlab-ssh-keys.sh --install      # once, from the main checkout
+```
+
 **Cannot connect any more?** The laptop's address changed. Launch
 `Network Lab Day 1 - Set Laptop Address` with the one
 <https://checkip.amazonaws.com> shows. It rebuilds nothing.
