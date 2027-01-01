@@ -428,40 +428,6 @@
     - name: Deregister the VMs from the AAP inventory
       ansible.builtin.include_tasks: tasks/deregister_hosts.yml
 
-    - name: Clean up Host Metrics entries (#354)
-      block:
-        - name: Look up Host Metrics entries for deregistered hosts
-          ansible.builtin.uri:
-            url: "{{ provision_aap_url }}/api/controller/v2/host_metrics/?hostname={{ item | urlencode }}"
-            user: "{{ provision_aap_user }}"
-            password: "{{ provision_aap_pass }}"
-            force_basic_auth: true
-            validate_certs: "{{ aap_validate_certs | default(false) }}"
-            return_content: true
-          loop: "{{ teardown_hosts }}"
-          loop_control:
-            label: "{{ item }}"
-          register: hm_lookup
-          no_log: true
-
-        - name: Soft-delete each Host Metrics entry
-          ansible.builtin.uri:
-            url: "{{ provision_aap_url }}/api/controller/v2/host_metrics/{{ item.json.results[0].id }}/"
-            method: DELETE
-            user: "{{ provision_aap_user }}"
-            password: "{{ provision_aap_pass }}"
-            force_basic_auth: true
-            validate_certs: "{{ aap_validate_certs | default(false) }}"
-            status_code: [204, 404]
-          loop: "{{ hm_lookup.results | selectattr('json.count', 'gt', 0) | list }}"
-          loop_control:
-            label: "{{ item.item }}"
-          no_log: true
-      rescue:
-        - name: Host Metrics cleanup failed (non-fatal)
-          ansible.builtin.debug:
-            msg: "Host Metrics cleanup failed — entries may need manual removal."
-
     # --- Garbage-collect a state key that holds nothing (#783) -------------
     # MEASURED ON SANDBOX 2026-09-21, not assumed. `terraform init` ALONE --
     # no apply -- creates both `tfstate-default-<suffix>` and

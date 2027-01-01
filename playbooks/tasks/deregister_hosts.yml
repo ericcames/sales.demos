@@ -2,7 +2,7 @@
 # ===========================================================================
 # deregister_hosts.yml — remove a destroyed build's hosts from AAP. Issue #616.
 #
-# CALLERS: tasks/teardown_ocpvirt.yml and tasks/teardown_aws.yml, after
+# CALLERS: tasks/teardown_ocpvirt.yml, teardown_aws.yml and teardown_azure.yml, after
 # `terraform destroy` succeeds. Runs once per role under all_roles=true.
 #
 # AAP refuses to delete a host while ANY job uses its inventory, whatever that
@@ -123,3 +123,11 @@
             ~ (' In use by ' ~ (_blockers | join(', ')) if _blockers else '')] -%}
       {%- endfor -%}
       {{ ns.rows }}
+
+- name: Stop AAP counting the destroyed servers
+  ansible.builtin.include_tasks: tasks/remove_host_metrics.yml
+  vars:
+    host_metrics_names: "{{ teardown_hosts }}"
+    host_metrics_url: "{{ provision_aap_url }}"
+    host_metrics_user: "{{ provision_aap_user }}"
+    host_metrics_pass: "{{ provision_aap_pass }}"

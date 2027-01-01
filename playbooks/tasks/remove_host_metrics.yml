@@ -1,0 +1,60 @@
+---
+# ===========================================================================
+# remove_host_metrics.yml — stop AAP counting servers that no longer exist.
+# Issues #354 and #1106.
+#
+# CALLERS: tasks/deregister_hosts.yml (every server teardown) and
+# netlab_teardown.yml.
+#
+# AAP counts each host it has automated towards the subscription's node limit,
+# and removing the host from the inventory does not change that. AAP keeps the
+# record marked as deleted, and counts it again if that name is automated again.
+#
+# IT NEVER FAILS THE TEARDOWN. The servers are already gone, and a count that is
+# too high can be put right by hand.
+#
+# Reads:  host_metrics_names, host_metrics_url, host_metrics_user,
+#         host_metrics_pass, aap_validate_certs.
+# ===========================================================================
+
+- name: Remove the servers from AAP's node count
+  when: host_metrics_names | length > 0
+  block:
+    - name: Find their records
+      ansible.builtin.uri:
+        url: "{{ host_metrics_url }}/api/controller/v2/host_metrics/?deleted=false&hostname={{ item | urlencode }}"
+        url_username: "{{ host_metrics_user }}"
+        url_password: "{{ host_metrics_pass }}"
+        force_basic_auth: true
+        validate_certs: "{{ aap_validate_certs | default(false) }}"
+      loop: "{{ host_metrics_names }}"
+      register: _host_metrics
+      no_log: true
+
+    - name: Remove their records
+      ansible.builtin.uri:
+        url: "{{ host_metrics_url }}/api/controller/v2/host_metrics/{{ item.id }}/"
+        method: DELETE
+        url_username: "{{ host_metrics_user }}"
+        url_password: "{{ host_metrics_pass }}"
+        force_basic_auth: true
+        validate_certs: "{{ aap_validate_certs | default(false) }}"
+        status_code: [204, 404]
+      loop: "{{ _host_metrics.results | map(attribute='json.results') | flatten }}"
+      loop_control:
+        label: "{{ item.hostname }}"
+      changed_when: true
+      no_log: true
+
+    - name: Report it
+      ansible.builtin.debug:
+        msg: >-
+          Removed from AAP's node count:
+          {{ _host_metrics.results | map(attribute='json.results') | flatten
+             | map(attribute='hostname') | join(', ') | default('nothing, none were counted', true) }}
+  rescue:
+    - name: Say what to do by hand
+      ansible.builtin.debug:
+        msg: >-
+          WARNING: AAP may still count {{ host_metrics_names | join(', ') }}. Remove them
+          under Automation Analytics > Host Metrics.
