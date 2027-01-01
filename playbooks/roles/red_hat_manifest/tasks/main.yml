@@ -1,0 +1,150 @@
+---
+- name: Assert the inputs
+  ansible.builtin.assert:
+    that:
+      - red_hat_manifest_name | default('', true) | length > 0
+      - red_hat_manifest_sku | default('', true) | length > 0
+      - red_hat_manifest_dest | default('', true) | length > 0
+      - red_hat_manifest_token | default('', true) | length > 0
+      - red_hat_manifest_quantity | int > 0
+    fail_msg: "red_hat_manifest needs a name, a SKU, a destination, a token and a quantity above 0."
+    quiet: true
+
+# no_log: the request holds the offline token and the answer holds another one.
+- name: Sign in to Red Hat
+  ansible.builtin.uri:
+    url: https://sso.redhat.com/auth/realms/redhat-external/protocol/openid-connect/token
+    method: POST
+    body_format: form-urlencoded
+    body:
+      grant_type: refresh_token
+      client_id: cloud-services
+      refresh_token: "{{ red_hat_manifest_token }}"
+    timeout: 30
+  register: red_hat_manifest_login
+  no_log: true
+
+- name: Work with the manifest
+  module_defaults:
+    ansible.builtin.uri:
+      headers:
+        Authorization: "Bearer {{ red_hat_manifest_login.json.access_token }}"
+        Accept: application/json
+      timeout: 60
+  block:
+    - name: List the manifests in the account
+      ansible.builtin.uri:
+        url: "{{ red_hat_manifest_api }}/allocations?limit=50"
+      register: red_hat_manifest_list
+
+    - name: Look for ours
+      ansible.builtin.set_fact:
+        red_hat_manifest_uuid: >-
+          {{ red_hat_manifest_list.json.body | selectattr('name', 'equalto', red_hat_manifest_name)
+             | map(attribute='uuid') | first | default('') }}
+
+    # The list stops at 50. Without this, a manifest beyond it would be made again.
+    - name: Refuse to guess when the list is cut short
+      ansible.builtin.assert:
+        that: red_hat_manifest_uuid | length > 0 or red_hat_manifest_list.json.body | length < 50
+        fail_msg: "The account has 50 or more manifests, so {{ red_hat_manifest_name }} may exist without being listed. Delete unused ones."
+        quiet: true
+
+    - name: Create it
+      ansible.builtin.uri:
+        url: >-
+          {{ red_hat_manifest_api }}/allocations?name={{ red_hat_manifest_name | urlencode
+          }}&version={{ red_hat_manifest_version }}&simpleContentAccess=enabled
+        method: POST
+      register: red_hat_manifest_created
+      changed_when: true
+      when: red_hat_manifest_uuid | length == 0
+
+    - name: Remember the new manifest
+      ansible.builtin.set_fact:
+        red_hat_manifest_uuid: "{{ red_hat_manifest_created.json.body.uuid }}"
+      when: red_hat_manifest_created is not skipped
+
+    - name: Read what is in it
+      ansible.builtin.uri:
+        url: "{{ red_hat_manifest_api }}/allocations/{{ red_hat_manifest_uuid }}?include=entitlements"
+      register: red_hat_manifest_detail
+
+    - name: Read what could be in it
+      ansible.builtin.uri:
+        url: "{{ red_hat_manifest_api }}/allocations/{{ red_hat_manifest_uuid }}/pools?limit=50"
+      register: red_hat_manifest_pools
+
+    # A renewed subscription is a new pool, so an ended one does not count.
+    - name: Pick the subscription that lasts longest
+      vars:
+        _now: "{{ now(utc=true).strftime('%Y-%m-%dT%H:%M:%S') }}"
+      ansible.builtin.set_fact:
+        red_hat_manifest_attached: >-
+          {{ ((red_hat_manifest_detail.json.body.entitlementsAttached | default({})).value | default([], true))
+             | selectattr('sku', 'equalto', red_hat_manifest_sku) | selectattr('endDate', 'gt', _now)
+             | sort(attribute='endDate') | last | default({}) }}
+        red_hat_manifest_pool: >-
+          {{ red_hat_manifest_pools.json.body
+             | selectattr('sku', 'equalto', red_hat_manifest_sku) | selectattr('endDate', 'gt', _now)
+             | sort(attribute='endDate') | last | default({}) }}
+
+    # entitlementsAvailable is -1 when there is no limit.
+    - name: Assert that the account has enough
+      vars:
+        _have: "{{ red_hat_manifest_attached.entitlementQuantity | default(0) | int }}"
+        _free: "{{ red_hat_manifest_pool.entitlementsAvailable | default(0) | int }}"
+      ansible.builtin.assert:
+        that: >-
+          red_hat_manifest_quantity | int <= _have | int
+          or _free | int == -1
+          or red_hat_manifest_quantity | int - _have | int <= _free | int
+        fail_msg: >-
+          {{ red_hat_manifest_name }} needs {{ red_hat_manifest_quantity }} of {{ red_hat_manifest_sku }}. It has
+          {{ _have }}, and the account has {{ _free }} more.
+        quiet: true
+
+    - name: Put the subscription in it
+      ansible.builtin.uri:
+        url: >-
+          {{ red_hat_manifest_api }}/allocations/{{ red_hat_manifest_uuid
+          }}/entitlements?pool={{ red_hat_manifest_pool.id }}&quantity={{ red_hat_manifest_quantity }}
+        method: POST
+      changed_when: true
+      when: red_hat_manifest_attached | length == 0
+
+    - name: Change how many
+      ansible.builtin.uri:
+        url: >-
+          {{ red_hat_manifest_api }}/allocations/{{ red_hat_manifest_uuid
+          }}/entitlements/{{ red_hat_manifest_attached.id }}?quantity={{ red_hat_manifest_quantity }}
+        method: PUT
+      changed_when: true
+      when:
+        - red_hat_manifest_attached | length > 0
+        - red_hat_manifest_attached.entitlementQuantity | int != red_hat_manifest_quantity | int
+
+    - name: Ask for a copy
+      ansible.builtin.uri:
+        url: "{{ red_hat_manifest_api }}/allocations/{{ red_hat_manifest_uuid }}/export"
+      register: red_hat_manifest_export
+
+    # Usually under 10 seconds, but it has taken more than 20.
+    - name: Wait for the copy
+      ansible.builtin.uri:
+        url: >-
+          {{ red_hat_manifest_api }}/allocations/{{ red_hat_manifest_uuid
+          }}/exportJob/{{ red_hat_manifest_export.json.body.exportJobID }}
+        status_code: [200, 202]
+      register: red_hat_manifest_job
+      until: (red_hat_manifest_job.json | default({}, true)).body.exportID | default('') | length > 0
+      retries: 60
+      delay: 2
+
+    - name: Download it
+      ansible.builtin.uri:
+        url: >-
+          {{ red_hat_manifest_api }}/allocations/{{ red_hat_manifest_uuid
+          }}/export/{{ red_hat_manifest_job.json.body.exportID }}
+        dest: "{{ red_hat_manifest_dest }}"
+        mode: "0600"

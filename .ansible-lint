@@ -201,6 +201,8 @@ mock_modules:
 
 mock_roles:
   - infra.aap_configuration.dispatch
+  # AAP's own subscription (#1103): playbooks/tasks/attach_subscription.yml.
+  - infra.aap_configuration.controller_license
   # Registers the guest to the Red Hat CDN. The CNV rhel9 image has no
   # repositories, so nothing installs until this runs.
   - redhat.rhel_system_roles.rhc

@@ -1,0 +1,49 @@
+---
+# ===========================================================================
+# check_subscription.yml — is AAP's subscription current, and big enough?
+# Issue #1103. Used by config.yml and prepare_env.yml.
+#
+# It warns and never fails: AAP keeps running jobs with an ended subscription.
+#
+# Sets aap_subscription: name, seconds_left, days_left, and problems, a list of
+# sentences that is empty when all is well.
+# ===========================================================================
+- name: Read the subscription
+  ansible.builtin.uri:
+    url: "https://{{ aap_hostname }}/api/controller/v2/config/"
+    user: "{{ aap_username }}"
+    password: "{{ aap_password }}"
+    force_basic_auth: true
+    validate_certs: "{{ aap_validate_certs | default(false) | bool }}"
+  register: aap_subscription_config
+  check_mode: false
+  no_log: true
+
+- name: Work out what is wrong with it
+  vars:
+    _info: "{{ aap_subscription_config.json.license_info | default({}, true) }}"
+    _left: "{{ _info.time_remaining | default(0) | int }}"
+    _ends: "{{ '%Y-%m-%d' | strftime(_info.license_date | default(0) | int) }}"
+    _used: "{{ _info.automated_instances | default(0) | int }}"
+    _allowed: "{{ _info.instance_count | default(0) | int }}"
+    _missing: "{{ not (_info.valid_key | default(false) | bool) }}"
+  ansible.builtin.set_fact:
+    aap_subscription:
+      name: "{{ _info.subscription_name | default('none', true) }}"
+      seconds_left: "{{ 0 if _missing | bool else _left | int }}"
+      days_left: "{{ 0 if _missing | bool else [_left | int // 86400, 0] | max }}"
+      problems: >-
+        {{ ['AAP has no subscription.'] if _missing | bool else
+           (['It ended on ' ~ _ends ~ '.'] if _left | int <= 0
+            else ['It ends on ' ~ _ends ~ (', in ' ~ (_left | int // 86400) ~ ' days.' if _left | int >= 2 * 86400 else ', in less than 2 days.')]
+                 if _left | int < aap_subscription_warn_days | int * 86400
+            else [])
+           + (['AAP has automated ' ~ _used ~ ' nodes, and it allows ' ~ _allowed ~ '.'] if _used | int > _allowed | int else []) }}
+      summary: "{{ _info.subscription_name | default('none', true) }}, ends {{ _ends }}, {{ _used }} of {{ _allowed }} nodes used"
+
+- name: Report the subscription
+  ansible.builtin.debug:
+    msg: >-
+      {{ ['AAP subscription: ' ~ aap_subscription.summary] if aap_subscription.problems | length == 0
+         else ['WARNING: the AAP subscription on ' ~ aap_env_name ~ ' needs attention.',
+               'Subscription: ' ~ aap_subscription.name] + aap_subscription.problems }}

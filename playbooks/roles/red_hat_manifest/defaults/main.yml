@@ -1,0 +1,19 @@
+---
+# red_hat_manifest — get a subscription manifest from your Red Hat account.
+# Issue #1103. Creates it once, reuses it after that, and downloads a fresh copy.
+#
+# The caller must set:
+#   red_hat_manifest_name   its name in your account. It is how a later run finds it
+#   red_hat_manifest_sku    which of your subscriptions to put in it
+#   red_hat_manifest_dest   where to save the zip. The caller deletes it
+#   red_hat_manifest_token  your Red Hat offline token. An Automation Hub token works
+#
+# It never deletes a manifest from the account.
+
+# For AAP, this is how many nodes the manifest allows.
+red_hat_manifest_quantity: 1
+
+# Red Hat's name for the kind of manifest. AAP takes a Satellite one.
+red_hat_manifest_version: sat-6.18
+
+red_hat_manifest_api: https://api.access.redhat.com/management/v1

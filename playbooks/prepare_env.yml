@@ -535,3 +535,8 @@
       loop_control:
         label: "{{ item.name }}"
       when: prep_warm_inventory | bool
+
+    # A warning, not a failure (#1103): an ended subscription puts a red banner
+    # on every AAP page, and the audience sees it.
+    - name: Check the AAP subscription
+      ansible.builtin.include_tasks: tasks/check_subscription.yml

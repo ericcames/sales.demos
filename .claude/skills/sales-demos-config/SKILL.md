@@ -22,7 +22,10 @@ This skill contains **no logic**. All the work is in
    credentials, projects, inventories, job templates, workflow job templates,
    schedules, execution environments, gateway settings (branding, banner),
    hub remotes and repositories.
-5. Reports what was applied.
+5. Reports AAP's own subscription: when it ends and how many nodes are used.
+   Replaces it if it has ended, or will within 7 days, **and** the SE chose a
+   source in `local.yml` (see below).
+6. Reports what was applied.
 
 **Expect `changed` on every run.** AAP returns `SUBSCRIPTIONS_CLIENT_SECRET` as
 `$encrypted$` and never in the clear, so the controller_settings role rewrites
@@ -33,6 +36,21 @@ it each time. That is the platform refusing to hand back a secret, not drift.
 There is no `vars_files` or `include_vars`. `--limit sandbox` loads
 `group_vars/aap/*` (shared) merged with `group_vars/sandbox/*` (per-env deltas),
 combined by `dispatch_include_wildcard_vars` in `group_vars/aap/aap_settings.yml`.
+
+## AAP's own subscription
+
+RHDP supplies it, and it can end before the environment does. AAP then shows a
+red banner, but keeps running jobs. To replace it with your own, add to `local.yml`:
+
+```yaml
+aap_subscription_sku: "ES0113909"   # one of your Red Hat subscriptions that includes AAP
+aap_subscription_quantity: 30       # nodes to allow
+```
+
+`config.yml` then makes a manifest named `sales-demos-<env>-aap` in your Red Hat
+account, with the Automation Hub token you already have, and reuses it after that.
+From the EE this needs `--with-hub-token`, as `config.yml` always does. To use a
+manifest you downloaded, set `aap_subscription_manifest_file` instead.
 
 ## Preflight Check
 
@@ -162,6 +180,7 @@ config is applied.
 | `Attempting to decrypt but no vault secrets found` | `--vault-id` missing from the command | Add `--vault-id sales.demos@~/secrets/.vault_pass_sales_demos` |
 | `KeyError: 'id'` in `ah_ee_repository.py` | validate.yml on a never-configured environment — the registry hasn't been created yet (#106) | Run `config.yml` first, then `validate.yml --check` passes cleanly |
 | `TypeError: function() argument 'code' must be code, not str` from a `callback/*.py`, before any task runs | The laptop's Python or ansible-core can't load a callback plugin (seen with Python 3.14 and a local stdout callback that subclasses `community.general.yaml`, #853) | Run from the EE as shown above; nothing in the repo is wrong |
+| A warning that AAP has automated more nodes than it allows | AAP counts every server it has ever automated, including ones since removed | Raise `aap_subscription_quantity`, or remove old servers from the count in AAP. `config.yml` does not replace a subscription for this |
 | `401` / `Unauthorized` on the first task | RHDP bearer token expired, or wrong password in the vault | Refresh `openshift_api_token` / `aap_password` in the vault |
 
 ### Deleting a credential type that AAP refuses to modify
