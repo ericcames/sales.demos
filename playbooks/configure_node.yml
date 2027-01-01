@@ -157,6 +157,12 @@
 # explicitly. It is a security-posture change, not a cleanup.
 #
 # ---------------------------------------------------------------------------
+# IT ALSO TURNS OFF TWO OPERATOR CATALOGS NOTHING HERE USES (#1105).
+# ---------------------------------------------------------------------------
+# That needs no reboot. It freed about 1 GB on sandbox, 2027-01-01. To keep them:
+# `-e '{"node_unused_catalogs": []}'`.
+#
+# ---------------------------------------------------------------------------
 # LAPTOP-ONLY. THERE IS NO JOB TEMPLATE, AND THERE CANNOT BE.
 # ---------------------------------------------------------------------------
 # This reboots the node AAP runs on. A job template executing this playbook
@@ -191,6 +197,8 @@
     node_gc_low_percent: 79
     node_log_max_size: "10Mi"
     node_log_max_files: 3
+    # Operator catalogs to turn off. See tasks/operator_catalogs.yml.
+    node_unused_catalogs: [community-operators, redhat-marketplace]
     # The reboot budget. 60 x 20s = 20 minutes, against a measured 5-15 minute
     # rollout on SNO. Generous on purpose: the failure mode of being too short
     # is a red playbook over a cluster that is fine.
@@ -571,6 +579,13 @@
              if (node_rollout_started | bool)
              else 'Rollout: none — kubelet already reported these values, so no MachineConfig was rendered' }}
 
+    - name: Turn the unused operator catalogs off, or back on
+      when: node_unused_catalogs | length > 0
+      ansible.builtin.include_tasks: tasks/operator_catalogs.yml
+      vars:
+        operator_catalog_names: "{{ node_unused_catalogs }}"
+        operator_catalog_disabled: "{{ node_tuning_state == 'present' }}"
+
     - name: Report what changed
       # DELIBERATELY TWO PLAIN TASKS. This was one `debug` building its message
       # with a single Jinja list expression (`[...] + ([...] if x else [...])`).
@@ -585,6 +600,7 @@
           - "{{ node_rollout_note }}"
           - "image GC: {{ node_gc_high_percent }}% high / {{ node_gc_low_percent }}% low (was 85/80 — GC now has a band below the 85% eviction line)"
           - "container logs: {{ node_log_max_size }} x {{ node_log_max_files }} per container (~0.7 GB eventually; growth control, not reclaim)"
+          - "operator catalogs off: {{ node_unused_catalogs | join(', ') | default('none', true) }}"
           - "apiserver audit: UNCHANGED — deliberately, see this playbook header"
           - "Reverse with: -e node_tuning_state=absent"
       when: node_tuning_state == 'present'

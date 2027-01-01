@@ -1,0 +1,61 @@
+---
+# ===========================================================================
+# operator_catalogs.yml — turn OpenShift's default operator catalogs off or on.
+# Issue #1105.
+#
+# CALLER: configure_node.yml.
+#
+# OpenShift turns on four catalogs. Every operator this repo installs comes from
+# redhat-operators or certified-operators. Each of the others costs a container
+# image of about 1 GB, a running pod, and an unpacked copy, on the disk that
+# decides whether pods get evicted.
+#
+# A CATALOG IS SWITCHED IN TWO PLACES. OperatorHub feeds the web console and the
+# operators we install. ClusterCatalog is the newer operator service, which keeps
+# its own copy and ignores OperatorHub. Older clusters do not have it.
+#
+# Reads:  operator_catalog_names     e.g. [community-operators]
+#         operator_catalog_disabled  true or false
+# ===========================================================================
+
+- name: Read which operator catalogs are on
+  kubernetes.core.k8s_info:
+    api_version: config.openshift.io/v1
+    kind: OperatorHub
+    name: cluster
+  register: _operatorhub
+
+# The list is replaced as a whole, so keep the entries that are not ours.
+- name: Set the catalogs in OperatorHub
+  kubernetes.core.k8s:
+    state: patched
+    merge_type: merge
+    definition: >-
+      {%- set ns = namespace(rows=[]) -%}
+      {%- for s in (_operatorhub.resources[0].spec | default({}, true)).sources | default([], true) -%}
+      {%- if s.name not in operator_catalog_names -%}{%- set ns.rows = ns.rows + [s] -%}{%- endif -%}
+      {%- endfor -%}
+      {%- for n in operator_catalog_names -%}
+      {%- set ns.rows = ns.rows + [{'name': n, 'disabled': operator_catalog_disabled | bool}] -%}
+      {%- endfor -%}
+      {{ {'apiVersion': 'config.openshift.io/v1', 'kind': 'OperatorHub',
+          'metadata': {'name': 'cluster'}, 'spec': {'sources': ns.rows}} }}
+
+- name: Read the newer service's catalogs
+  kubernetes.core.k8s_info:
+    api_version: olm.operatorframework.io/v1
+    kind: ClusterCatalog
+  register: _clustercatalogs
+
+- name: Set the same catalogs in the newer service
+  kubernetes.core.k8s:
+    state: patched
+    merge_type: merge
+    api_version: olm.operatorframework.io/v1
+    kind: ClusterCatalog
+    name: "openshift-{{ item }}"
+    definition:
+      spec:
+        availabilityMode: "{{ 'Unavailable' if operator_catalog_disabled | bool else 'Available' }}"
+  loop: "{{ operator_catalog_names }}"
+  when: ('openshift-' ~ item) in (_clustercatalogs.resources | default([]) | map(attribute='metadata.name'))
