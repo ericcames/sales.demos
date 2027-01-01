@@ -44,6 +44,9 @@ than the bytes it reclaims: measured on sandbox, only **2.26 GB** of the 62.67 G
 image store is genuinely GC-eligible, because 170 of 174 images are held by
 running containers.
 
+It also turns off two operator catalogs nothing here uses, Community and Red Hat
+Marketplace (#1105). Keep them with `-e '{"node_unused_catalogs": []}'`.
+
 **This reboots the node**, which is why it runs first — on a bare environment
 there is nothing to disturb. It is also why it is laptop-only and has no job
 template: a job running it would kill its own pod. Skip with
