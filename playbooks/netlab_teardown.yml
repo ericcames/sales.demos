@@ -127,3 +127,11 @@
         inventory: "{{ netlab_inventory }}"
         state: absent
       loop: [netlab-node, netlab, rtr1, rtr2, rtr3, rtr4]
+
+    - name: Stop AAP counting the lab's hosts
+      ansible.builtin.include_tasks: tasks/remove_host_metrics.yml
+      vars:
+        host_metrics_names: [netlab-node, netlab, rtr1, rtr2, rtr3, rtr4]
+        host_metrics_url: "{{ netlab_aap.controller_host }}"
+        host_metrics_user: "{{ netlab_aap.controller_username }}"
+        host_metrics_pass: "{{ netlab_aap.controller_password }}"
