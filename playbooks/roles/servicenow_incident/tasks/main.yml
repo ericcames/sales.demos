@@ -1,0 +1,5 @@
+---
+# Without this, a call with no tasks_from would do nothing and stay green.
+- name: Ask for an action
+  ansible.builtin.fail:
+    msg: "Call servicenow_incident with tasks_from: open, resolve or note."

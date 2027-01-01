@@ -1,0 +1,39 @@
+---
+- name: Get ready
+  ansible.builtin.include_tasks: start.yml
+
+# The open step may have carried on without an incident.
+- name: Say that there is no incident
+  ansible.builtin.set_fact:
+    servicenow_incident_result: "{{ servicenow_incident_result | combine({'message': 'No incident to update: none was opened.'}) }}"
+  when:
+    - servicenow_incident_connected | bool
+    - servicenow_incident_number | default('', true) | length == 0
+
+- name: Resolve the incident
+  when:
+    - servicenow_incident_connected | bool
+    - servicenow_incident_number | default('', true) | length > 0
+  block:
+    - name: Find it, and check that it is ours
+      ansible.builtin.include_tasks: find.yml
+
+    - name: Resolve it
+      servicenow.itsm.incident:
+        number: "{{ servicenow_incident_number }}"
+        state: resolved
+        close_code: "{{ servicenow_incident_close_code }}"
+        close_notes: "{{ servicenow_incident_notes }}"
+      timeout: "{{ servicenow_incident_timeout }}"
+
+    - name: Record that it worked
+      ansible.builtin.set_fact:
+        servicenow_incident_result:
+          ok: true
+          number: "{{ servicenow_incident_number }}"
+          message: "Resolved {{ servicenow_incident_number }}."
+  rescue:
+    - name: Handle the failure
+      ansible.builtin.include_tasks: failed.yml
+      vars:
+        servicenow_incident_problem: "{{ servicenow_incident_number }} was not updated."

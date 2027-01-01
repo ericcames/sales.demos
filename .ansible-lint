@@ -34,7 +34,7 @@ warn_list:
   - yaml[line-length]
 
 mock_modules:
-  # ServiceNow incidents (#1096): playbooks/netlab_incident.yml.
+  # ServiceNow incidents (#1096, #1101): the servicenow_incident role.
   - servicenow.itsm.incident
   - servicenow.itsm.incident_info
   # Platform gateway — token lifecycle and OAuth applications.

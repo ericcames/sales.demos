@@ -1,0 +1,17 @@
+---
+# Runs in a rescue. Needs servicenow_incident_problem, a sentence.
+- name: Record that ServiceNow did not take it
+  ansible.builtin.set_fact:
+    servicenow_incident_result:
+      ok: false
+      number: "{{ servicenow_incident_number | default('', true) }}"
+      message: "{{ servicenow_incident_problem }} {{ ansible_failed_result.msg | default('') }}"
+
+- name: Say so
+  ansible.builtin.debug:
+    msg: "{{ servicenow_incident_result.message }}"
+
+- name: Stop if this demo needs ServiceNow
+  ansible.builtin.fail:
+    msg: "{{ servicenow_incident_result.message }}"
+  when: servicenow_incident_required | bool
